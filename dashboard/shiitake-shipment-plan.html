@@ -1775,6 +1775,38 @@
   // 見つかればその列の値を描画する。拠点が未対応（SITE_DATAに無い）・URLが無い・
   // 読み込み失敗・列が見つからない場合は、画面全体を壊さないよう空欄（「－」）に
   // フォールバックし、パネル見出し近くに理由を注記する
+  // その日の列に在庫が入力されているか（M・L・2L・袋の生在庫・製品在庫のどれかが0より大きい）
+  function stockColHasInput(json, colIdx){
+    var sizes = ['M', 'L', '2L', '袋'];
+    for (var i = 0; i < sizes.length; i++) {
+      var labels = STOCK_ROW_LABELS[sizes[i]];
+      var raw = readCellNumber(json, findRowIndexByLabel(json, labels.raw), colIdx);
+      var product = readCellNumber(json, findRowIndexByLabel(json, labels.product), colIdx);
+      if ((raw !== null && raw > 0) || (product !== null && product > 0)) return true;
+    }
+    return false;
+  }
+
+  // targetDateから最大maxBackDays日前まで1日ずつさかのぼり、在庫が入力済みの最初の列を返す
+  function findLatestStockCol(json, targetDate, maxBackDays){
+    for (var back = 0; back <= maxBackDays; back++) {
+      var d = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() - back);
+      var idx = findDateColIndex(json, d);
+      if (idx >= 0 && stockColHasInput(json, idx)) return { colIdx: idx, date: d };
+    }
+    return null;
+  }
+
+  var STOCK_WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+  function fmtMd(d){
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  // 製品在庫・生在庫列の日付見出し（data-offset="-1"）を、実際に表示している在庫の日付にする
+  function setStockDateLabel(d){
+    var text = String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + ' ' + STOCK_WEEKDAYS[d.getDay()];
+    document.querySelectorAll('.dcol[data-offset="-1"]').forEach(function(th){ th.textContent = text; });
+  }
+
   var stockRequestToken = 0;
   window.updateStockLiveData = async function(targetDate){
     // 基準日・拠点の切替で短時間に複数回呼ばれた場合に、後から完了した古い呼び出しの
@@ -1799,8 +1831,16 @@
       setTable1SiteNote('');
       var json = await fetchCsvSheet(stockInfo.sheetId, stockInfo.gid);
       if (isStale()) return;
-      var colIdx = findDateColIndex(json, targetDate);
-      if (colIdx < 0) { showStockFallback(); return; }
+      // 在庫は当日の夕方〜翌朝に入力されるため、読む日（基準日の前日）がまだ未入力
+      // （空欄、または式だけ入っていて0）のことがある。その場合は最大7日前まで
+      // さかのぼって、直近で入力済みの日の在庫を表示し、列見出しの日付と注記で示す
+      var found = findLatestStockCol(json, targetDate, 7);
+      if (!found) { showStockFallback(); return; }
+      var colIdx = found.colIdx;
+      setStockDateLabel(found.date);
+      if (!sameDate(found.date, targetDate)) {
+        setTable1SiteNote(fmtMd(targetDate) + 'の在庫が未入力のため、' + fmtMd(found.date) + 'の在庫を表示しています');
+      }
       var cells = getStockCells();
       ['M', 'L', '2L', '袋'].forEach(function(size){
         var labels = STOCK_ROW_LABELS[size];
