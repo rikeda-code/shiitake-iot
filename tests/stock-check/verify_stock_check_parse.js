@@ -2,7 +2,7 @@
 // 実際のスプレッドシートには触れず、実際のシートの形（拠点・月で見出しの位置が違う）に合わせた
 // モックのCSVを読ませる。
 // 確かめること：
-//  ① SOURCES が 2026年7〜11月（と、開始在庫を読むための6月）の gid を持ち、選べる月が7〜11月だけであること
+//  ① SOURCES（DB共有の表から読む）が 2026年7〜11月（と、開始在庫を読むための6月）の gid を持ち、選べる月が7〜11月だけであること。予備の一覧（FALLBACK_SOURCES）は前と同じ
 //  ② 見出し名で列を探すこと：7・8月の列（出荷実績=AN/AP・いなべはAP/AR）と9月以降の列（AR/AT・いなべはAT/AV）、
 //     群馬の8月以前（行が1行下）、いなべの在庫の表にある別の「出荷実績」の見出し（BI列）に惑わされないこと
 //     → 3拠点×8月・10月の全日の出荷・収穫・合計在庫が、元の値と一致する
@@ -25,8 +25,12 @@ const { check, near } = H;
   await page.waitForSelector('#tableWrap table.grid');
 
   // ① SOURCES
-  const src = await page.evaluate(() => ({ sources: window.__stockCheck.SOURCES, months: window.__stockCheck.selectableMonths() }));
-  check('① SOURCES が期待どおり（6月は開始在庫用、7〜11月に拠点3つのgidと対見込のgid）', JSON.stringify(src.sources) === JSON.stringify(H.EXPECTED_SOURCES), src.sources);
+  // 月ごとのタブは DB共有の表から読む（モックは 2026-12-02 の表の6〜11月）。予備の一覧（FALLBACK_SOURCES）も前と同じ内容で残す
+  const src = await page.evaluate(() => ({ sources: window.__stockCheck.SOURCES, fallback: window.__stockCheck.FALLBACK_SOURCES, months: window.__stockCheck.selectableMonths() }));
+  const asGids = S => { const o = {}; Object.keys(S).sort().forEach(k => { const e = S[k]; o[k] = Object.assign(e.anchorOnly ? { anchorOnly: true } : {}, { sites: Object.fromEntries(Object.entries(e.sites).map(([s, x]) => [s, x.id + ':' + x.gid])) }, e.taimi ? { taimi: e.taimi.id + ':' + e.taimi.gid } : {}); }); return o; };
+  const want = {}; Object.keys(H.EXPECTED_SOURCES).forEach(k => { const e = H.EXPECTED_SOURCES[k]; want[k] = { sites: e.sites, taimi: e.taimi || (k === '2026-06' ? '658403180' : undefined) }; if (e.anchorOnly) want[k].anchorOnly = true; });
+  check('① SOURCES（DB共有の表から）が期待どおり（6月は開始在庫用、7〜11月に拠点3つのgidと対見込のgid。ファイルは2026年ファーム売上高・収穫量）', JSON.stringify(asGids(src.sources)) === JSON.stringify(asGids(Object.fromEntries(Object.entries(want).map(([k, e]) => [k, Object.assign(e.anchorOnly ? { anchorOnly: true } : {}, { sites: Object.fromEntries(Object.entries(e.sites).map(([s, g]) => [s, { id: H.SALES_FILE_ID, gid: g }])) }, e.taimi ? { taimi: { id: H.SALES_FILE_ID, gid: e.taimi } } : {})])))), asGids(src.sources));
+  check('① 予備の一覧（FALLBACK_SOURCES）は前の SOURCES と同じ（6〜11月）', JSON.stringify(src.fallback) === JSON.stringify(H.EXPECTED_SOURCES), src.fallback);
   check('① 選べる月は 7〜11月だけ（6月は選べない）', JSON.stringify(src.months) === JSON.stringify(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']), src.months);
 
   // ② 見出し名で列を探す（拠点×8月・10月の全日の値を、元の値と突き合わせる）

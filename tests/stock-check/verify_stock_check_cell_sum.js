@@ -3,8 +3,8 @@
 // 実際のスプレッドシートには触れず、page.route() でCSVを実際のシートの形にモックする（今日は 2026-11-11 に固定）。
 // いなべ 11/3〜11/10 は、fixtures.js（11/3 に保存）に無いので、2026-11-11 に今のシートから読んだ値を差し替えで入れる。
 // 確かめること：
-//  ① いなべ・日・11/8〜11/10 の「収穫」3セルをドラッグ：合計 2,000・平均 666.7・個数 3・最小 598・最大 750
-//  ② 合計は丸める前の値（data-raw）：四角い範囲の合計が画面の計算の関数の値と同じ。調整 0.04kg×3日は表示「0.0」でも合計 0.1
+//  ① いなべ・日・11/8〜11/10 の「収穫」3セルをドラッグ：合計 2,000・平均 667・個数 3・最小 598・最大 750（kg の集計は整数）
+//  ② 合計は丸める前の値（data-raw）：四角い範囲の合計が画面の計算の関数の値と同じ。調整 0.4kg×3日は表示「0」でも合計 1
 //  ③ 率（前）・率（後）も選べる（% の値で集計し、率だけなら % を付ける。kg と混ざると「単位が混在」）。
 //     選べない列（移動・要確認・期間）と「計算できません」の行は選ばれない。「－」のセル（調整合計が無い日）は数えない
 //  ④ Shift＋クリックで範囲、Ctrl（⌘）＋クリック・ドラッグで追加
@@ -89,7 +89,8 @@ const bar = page => page.evaluate(() => {
 const picked = page => page.evaluate(() => Array.from(document.querySelectorAll('#tableWrap td.cell-selected')).map(c => [c.parentElement.getAttribute('data-id'), Array.prototype.indexOf.call(c.parentElement.children, c)]));
 const selectedRow = page => page.evaluate(() => window.__stockCheck.getState().selected);
 const cols = list => Array.from(new Set(list.map(p => p[1]))).sort((a, b) => a - b);
-const fmt1 = v => v.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmt1 = v => v.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); // 率（%）の集計は小数1桁
+const fmt0 = v => Math.round(v).toLocaleString('ja-JP'); // kg の集計は整数
 // 画面の計算の関数で、いなべの日ごとの値（丸める前）を出す
 const rawOf = (page, day) => page.evaluate(day => {
   const S = window.__stockCheck, st = S.getState(), r = S.computeCycle('いなべ', st.data['いなべ'], day, day, st.moves, st.adjustments, null);
@@ -108,7 +109,7 @@ const rawOf = (page, day) => page.evaluate(day => {
   await drag(page, td(D8, 3), td(D10, 3));
   let b = await bar(page), p = await picked(page);
   check('① 収穫 11/8〜11/10 をドラッグ：3セル（652・598・750）', p.length === 3 && cols(p).join() === '3', p);
-  check('① 合計 2,000・平均 666.7・個数 3・最小 598・最大 750（収穫だけは整数）', b.show && b.sum === '2,000' && b.avg === '666.7' && b.count === '3' && b.min === '598' && b.max === '750', b);
+  check('① 合計 2,000・平均 667・個数 3・最小 598・最大 750（kg の集計は整数）', b.show && b.sum === '2,000' && b.avg === '667' && b.count === '3' && b.min === '598' && b.max === '750', b);
   check('① 注意は出ない', !b.warnUnit && !b.warnMW && !b.warnCum, b);
 
   // ② 丸める前の値
@@ -118,19 +119,19 @@ const rawOf = (page, day) => page.evaluate(day => {
   const keys = ['S0', 'ship', 'harv', 'wk', 'expected', 'S1'];
   const rectSum = raws.reduce((a, r) => a + keys.reduce((s, k) => s + r[k], 0), 0);
   check('② 開始在庫〜実際の在庫の四角：18セル（列 1・2・3・5・6・7、移動の列4は入らない）', p.length === 18 && cols(p).join() === '1,2,3,5,6,7', cols(p));
-  check('② 合計 ＝ 画面の計算の関数の値（丸める前）を足したもの', b.sum === fmt1(rectSum) && b.count === '18', [b.sum, rectSum]);
+  check('② 合計 ＝ 画面の計算の関数の値（丸める前）を足したもの', b.sum === fmt0(rectSum) && b.count === '18', [b.sum, rectSum]);
   const dataRaw = await page.evaluate(sel => document.querySelector(sel).getAttribute('data-raw'), td(D9, 6));
   check('② セルには丸める前の値を持たせている（11/9 あるべき在庫 ' + raws[1].expected + '）', Number(dataRaw) === raws[1].expected, [dataRaw, raws[1].expected]);
   await drag(page, td(D8, 8), td(D10, 8));
   b = await bar(page);
-  check('② 調整前の差 3日：合計 −253.1（11/10 の累計の差と同じ）・最小 −252.0', b.sum === '-253.1' && b.min === '-252.0' && b.max === '0.0' && b.count === '3', b);
-  // 調整（手入力）0.04kg を3日：表示は 0.0 だが、丸める前の合計は 0.12 → 0.1
-  await page.evaluate(() => window.__stockCheck.setAdjustments(['2026-11-08', '2026-11-09', '2026-11-10'].map((d, i) => ({ id: 'r' + i, date: d, site: 'いなべ', kg: 0.04, category: 'その他', reason: 'テスト', deleted: false }))));
+  check('② 調整前の差 3日：合計 −253（11/10 の累計の差 −253.1 と同じ）・最小 −252', b.sum === '-253' && b.min === '-252' && b.max === '0' && b.count === '3', b);
+  // 調整（手入力）0.4kg を3日：表示は 0 だが、丸める前の合計は 1.2 → 1
+  await page.evaluate(() => window.__stockCheck.setAdjustments(['2026-11-08', '2026-11-09', '2026-11-10'].map((d, i) => ({ id: 'r' + i, date: d, site: 'いなべ', kg: 0.4, category: 'その他', reason: 'テスト', deleted: false }))));
   await waitRows(page, D8, D10);
   const shown = await page.evaluate(ids => ids.map(id => document.querySelector(`#tableWrap tbody tr[data-id="${id}"] > td:nth-child(10)`).textContent), [D8, D9, D10]);
   await drag(page, td(D8, 9), td(D10, 9));
   b = await bar(page);
-  check('② 調整 0.04kg×3日：表示はどれも「0.0」でも、合計は丸める前で 0.1（表示を足すと 0.0）', shown.every(s => s === '0.0') && b.sum === '0.1' && b.count === '3', [shown, b]);
+  check('② 調整 0.4kg×3日：表示はどれも「0」（符号なし）でも、合計は丸める前で 1（表示を足すと 0）', shown.every(s => s === '0') && b.sum === '1' && b.count === '3', [shown, b]);
   await page.evaluate(() => window.__stockCheck.setAdjustments([]));
   await waitRows(page, D8, D10);
 
@@ -189,7 +190,7 @@ const rawOf = (page, day) => page.evaluate(day => {
   check('⑤ 同じ行の中でドラッグしてもグラフは替わらない（11/9 の 収穫・廃棄+規格外・あるべき在庫 の3つ）', (await selectedRow(page)) === D8 && p.length === 3, [await selectedRow(page), p]);
   await clickCell(page, td(D10, 8));
   check('⑤ もう一度、動かさずにクリック：グラフが 11/10 に替わる', (await selectedRow(page)) === D10 && (await picked(page)).length === 1);
-  check('⑤ 行を選んでも表は描き直さない（選んだセルが残る）', (await page.evaluate(() => document.querySelector('#tableWrap tr.selected').getAttribute('data-id'))) === D10 && (await bar(page)).sum === '-252.0');
+  check('⑤ 行を選んでも表は描き直さない（選んだセルが残る）', (await page.evaluate(() => document.querySelector('#tableWrap tr.selected').getAttribute('data-id'))) === D10 && (await bar(page)).sum === '-252');
   await clickCell(page, td(D9, 0));
   check('⑤ 期間の列のクリックは今までどおりグラフを替える（選択は消える）', (await selectedRow(page)) === D9 && (await picked(page)).length === 0);
 

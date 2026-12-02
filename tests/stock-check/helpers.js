@@ -17,6 +17,34 @@ const EXPECTED_SOURCES = {
   '2026-10': { sites: { 'いなべ': '131485865',  '群馬': '1913253722', '南丹': '1061657376' }, taimi: '156359832' },
   '2026-11': { sites: { 'いなべ': '140203273',  '群馬': '60188881',   '南丹': '1898984985' }, taimi: '760891261' },
 };
+// DB共有「URL_ファーム売上高・収穫量」タブ（画面はここから月ごとのタブの URL を読む）
+const DB_SHARE_FILE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg';
+const DB_SOURCES_GID = '1551878149';
+// 2026-12-02 の表の中身（6〜11月。6月にも対見込の URL がある）。12月は opts.dbSources で足す
+const DB_DEFAULT_SOURCES = JSON.parse(JSON.stringify(EXPECTED_SOURCES));
+DB_DEFAULT_SOURCES['2026-06'].taimi = '658403180';
+delete DB_DEFAULT_SOURCES['2026-06'].anchorOnly;
+// 12月（実際の gid）
+const DEC_SOURCES = { sites: { 'いなべ': '422395622', '群馬': '961170751', '南丹': '1275227854' }, taimi: '2142588144' };
+const sheetUrl = (file, gid) => 'https://docs.google.com/spreadsheets/d/' + file + '/edit?gid=' + gid + '#gid=' + gid;
+// DB共有の表の CSV 行。実際の形：A1「ファーム売上高」、見出し「対見込・いなべ・群馬・南丹」、A列は 2025/10〜2027/1、
+// URL が無い月は空欄。sources：{ 月: { sites: {拠点: gid}, taimi: gid, file?: ファイルID } }。
+// opts.header：見出しの並び（列の位置を変えるとき）
+function makeDbRows(sources, opts) {
+  opts = opts || {};
+  const header = opts.header || ['ファーム売上高', '対見込', 'いなべ', '群馬', '南丹'];
+  const rows = [header.slice()];
+  for (let y = 2025, m = 10; y < 2027 || m <= 1; m === 12 ? (y++, m = 1) : m++) {
+    const key = y + '-' + String(m).padStart(2, '0'), src = sources[key], file = (src && src.file) || SALES_FILE_ID;
+    rows.push(header.map((h, i) => {
+      if (i === 0) return y + '/' + m;
+      if (!src) return '';
+      const g = h === '対見込' ? src.taimi : (src.sites || {})[h];
+      return g ? sheetUrl(file, g) : '';
+    }));
+  }
+  return rows;
+}
 const CHART_JS = fs.readFileSync(path.join(__dirname, '..', 'work-hours', 'vendor', 'chart.umd.js'), 'utf8');
 
 function colIdx(letters) { return letters.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1; }
@@ -88,10 +116,10 @@ function makeTaimiRows(monthKey, extraRows) {
 }
 
 // SOURCES（gid）→ モックの中身
-function gidTable(taimiExtra) {
-  const t = {};
-  Object.keys(EXPECTED_SOURCES).forEach(key => {
-    const src = EXPECTED_SOURCES[key];
+function gidTable(dbSources) {
+  const t = {}, all = Object.assign({}, EXPECTED_SOURCES, DB_DEFAULT_SOURCES, dbSources || {});
+  Object.keys(all).forEach(key => {
+    const src = all[key];
     Object.keys(src.sites).forEach(site => { t[src.sites[site]] = { kind: 'site', site, key }; });
     if (src.taimi) t[src.taimi] = { kind: 'taimi', key };
   });
@@ -100,18 +128,29 @@ function gidTable(taimiExtra) {
 
 // 全リクエストを記録しつつ、CSVとChart.jsをモックする。
 // opts.missing: 返さない（404にする）月（例 ['2026-07']）／opts.overrides: { 拠点: { 日付: [値] } }／opts.taimiExtra: { 月: [行] }
+// opts.db: DB共有の表。省略＝6〜11月の表（DB_DEFAULT_SOURCES）、'fail'＝404（読めない）、
+//          { sources: {月: …}（DB_DEFAULT_SOURCES に足す・上書き。null で消す）, header: [...] }
+// log.csvFiles には、読んだ CSV の「ファイルID:gid」を残す
 async function installMocks(page, opts) {
   opts = opts || {};
-  const log = { requests: [], csvGids: [] };
-  const table = gidTable();
+  const log = { requests: [], csvGids: [], csvFiles: [] };
+  const db = opts.db && opts.db !== 'fail' ? opts.db : {};
+  const dbSources = Object.assign({}, DB_DEFAULT_SOURCES, db.sources || {});
+  Object.keys(dbSources).forEach(k => { if (!dbSources[k]) delete dbSources[k]; });
+  const table = gidTable(dbSources);
   page.on('request', req => log.requests.push({ method: req.method(), url: req.url() }));
   await page.route('**/*', async route => {
     const url = route.request().url();
     if (url.startsWith('http://localhost')) return route.continue();
     if (url.includes('chart.umd')) return route.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: CHART_JS });
     const m = /\/spreadsheets\/d\/([^/]+)\/export\?format=csv&gid=(\d+)/.exec(url);
-    if (m && m[1] === SALES_FILE_ID) {
-      log.csvGids.push(m[2]);
+    if (m && m[1] === DB_SHARE_FILE_ID && m[2] === DB_SOURCES_GID) {
+      log.csvFiles.push(m[1] + ':' + m[2]);
+      if (opts.db === 'fail') return route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=utf-8', body: toCsvText(makeDbRows(dbSources, db)) });
+    }
+    if (m && table[m[2]]) { // 売上高・収穫量のタブ（ファイル ID は月ごとに DB共有の表のもの）
+      log.csvGids.push(m[2]); log.csvFiles.push(m[1] + ':' + m[2]);
       const ent = table[m[2]];
       if (!ent || (opts.missing || []).indexOf(ent.key) >= 0) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
       const rows = ent.kind === 'site'
@@ -145,4 +184,4 @@ function check(name, cond, extra) {
 function near(a, b, eps) { return a != null && Math.abs(a - b) <= (eps === undefined ? 0.05 : eps); }
 function finish() { console.log(allOk ? 'すべてOK' : 'NGあり'); console.log('DONE'); process.exit(allOk ? 0 : 1); }
 
-module.exports = { BASE_URL, SALES_FILE_ID, EXPECTED_SOURCES, FIX, colIdx, toCsvText, makeSiteRows, makeTaimiRows, installMocks, fixTodayTo, check, near, finish };
+module.exports = { BASE_URL, SALES_FILE_ID, EXPECTED_SOURCES, DB_SHARE_FILE_ID, DB_SOURCES_GID, DB_DEFAULT_SOURCES, DEC_SOURCES, makeDbRows, FIX, colIdx, toCsvText, makeSiteRows, makeTaimiRows, installMocks, fixTodayTo, check, near, finish };

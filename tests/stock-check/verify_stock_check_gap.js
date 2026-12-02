@@ -77,7 +77,7 @@ const { check, near } = H;
   check('③ kgに切り替えると、ギャップの点が加わる', cycKg && cycKg.sets.length === 4 && cycKg.sets[3].startsWith('ギャップ') && cycKg.y.includes('kg'), cycKg);
   const tbl = await page.evaluate(() => Array.from(document.querySelectorAll('#gapTableWrap tbody tr')).map(tr => Array.from(tr.children).map(td => td.textContent.trim())));
   const oct = tbl.filter(r => r[0].startsWith('2026年10月'))[0];
-  check('③ 一覧表：南丹10月のギャップ −2,332.5', oct && oct[2] === '−2,332.5', oct);
+  check('③ 一覧表：南丹10月のギャップ −2,333（−2,332.5 を整数で）', oct && oct[2] === '−2,333', oct);
   check('③ 一覧表：割合の列（水分 % ・過積載 % ・残り %）', oct && /%$/.test(oct[6]) && /%$/.test(oct[7]) && /%$/.test(oct[8]), oct);
 
   // ④ 係数の書きかえ
@@ -85,7 +85,7 @@ const { check, near } = H;
   await page.fill('#coefGrid input[data-site="南丹"][data-k="over"]', '0');
   await page.dispatchEvent('#coefGrid input[data-site="南丹"][data-k="over"]', 'change');
   const oct2 = await page.evaluate(() => Array.from(document.querySelectorAll('#gapTableWrap tbody tr')).map(tr => Array.from(tr.children).map(td => td.textContent.trim())).filter(r => r[0].startsWith('2026年10月'))[0]);
-  check('④ 過積載率を0にすると、過積載が 0 になる', oct2 && oct2[4] === '0.0' && before !== '0.0', [before, oct2 && oct2[4]]);
+  check('④ 過積載率を0にすると、過積載が 0 になる', oct2 && oct2[4] === '0' && before !== '0', [before, oct2 && oct2[4]]);
   await page.click('#coefReset');
   const oct3 = await page.evaluate(() => Array.from(document.querySelectorAll('#gapTableWrap tbody tr')).map(tr => Array.from(tr.children).map(td => td.textContent.trim())).filter(r => r[0].startsWith('2026年10月'))[0]);
   check('④ 「測定値に戻す」で元に戻る', oct3 && oct3[4] === before, [before, oct3 && oct3[4]]);
