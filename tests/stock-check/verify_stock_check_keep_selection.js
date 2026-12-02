@@ -83,8 +83,8 @@ async function newPage(browser) {
   const p = params(v.search);
   check('② URL：site=inabe kind=day unit=kg from=2026-11-08 to=2026-11-10（日に入る前 pstart=2026-09 pend=2026-11 punit=pct）',
     p.site === 'inabe' && p.kind === 'day' && p.unit === 'kg' && p.from === '2026-11-08' && p.to === '2026-11-10' && p.pstart === '2026-09' && p.pend === '2026-11' && p.punit === 'pct' && !p.start && !p.end, p);
-  check('② 再読み込み前の一覧：11/8 0.0・11/9 −1.1・11/10 −252.0、累計 −253.1',
-    before.length === 3 && before[0][0] === '11/8（日）' && before[0][8] === '0.0' && before[1][8] === '−1.1' && before[2][8] === '−252.0' && before[2][13] === '−253.1', before);
+  check('② 再読み込み前の一覧：11/8 0・11/9 −1（−1.1）・11/10 −252、累計 −253（−253.1）',
+    before.length === 3 && before[0][0] === '11/8（日）' && before[0][8] === '0' && before[1][8] === '−1' && before[2][8] === '−252' && before[2][13] === '−253', before);
 
   await page.reload();
   await waitRows(page, 'D:2026-11-08', 'D:2026-11-10');

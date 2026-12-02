@@ -67,13 +67,13 @@ const NOTE_DEC = '2026年12月の URL が DB共有（URL_ファーム売上高�
     check('① お知らせ（DB共有が読めない・12月が未登録）は出ない', s.msg.indexOf(NOTE_FALLBACK) < 0 && s.msg.indexOf('登録されていない') < 0, s.msg);
     check('① 12月の拠点3つと対見込のタブを読む', DEC_GIDS.concat(['2142588144']).every(g => log.csvGids.indexOf(g) >= 0), log.csvGids);
     const rows = await readRows(page), w = byId(rows, 'W:2026-11-30'), dm = byId(rows, 'M:2026-12');
-    check('① 11/30〜12/6 の週に 12/1 が入る：暫定〜12/1・あるべき 1,850.0・実際 1,800.0・差 −50.0',
-      w && w.cells[0].indexOf('暫定〜12/1') >= 0 && w.cells[6] === '1,850.0' && w.cells[7] === '1,800.0' && w.cells[8] === '−50.0', w);
+    check('① 11/30〜12/6 の週に 12/1 が入る：暫定〜12/1・あるべき 1,850・実際 1,800・差 −50',
+      w && w.cells[0].indexOf('暫定〜12/1') >= 0 && w.cells[6] === '1,850' && w.cells[7] === '1,800' && w.cells[8] === '−50', w);
     check('① 12月の月の行が出る', !!dm, rows.map(r => r.id).slice(-4));
     await page.click('#kindSeg button:text-is("日")');
     await page.waitForFunction(() => document.querySelector('#tableWrap tbody tr:last-child') && document.querySelector('#tableWrap tbody tr:last-child').getAttribute('data-id') === 'D:2026-12-01');
     const drows = await readRows(page), d1 = byId(drows, 'D:2026-12-01');
-    check('① サイクル「日」：最後の行が 12/1（前日 11/30 の在庫 1,950 から、差 −50.0）', d1 && d1.cells[1] === '1,950.0' && d1.cells[8] === '−50.0', d1);
+    check('① サイクル「日」：最後の行が 12/1（前日 11/30 の在庫 1,950 から、差 −50）', d1 && d1.cells[1] === '1,950' && d1.cells[8] === '−50', d1);
     await page.close();
   }
 
@@ -134,7 +134,7 @@ const NOTE_DEC = '2026年12月の URL が DB共有（URL_ファーム売上高�
     check('⑤ 12月のファイル ID は表の URL のもの', s.dec && s.dec.sites['いなべ'].id === OTHER && s.dec.taimi.id === OTHER && s.nov.sites['いなべ'].id === H.SALES_FILE_ID, s.dec);
     check('⑤ 12月のタブはそのファイルから読み、11月は今までのファイルから読む', DEC_GIDS.every(g => log.csvFiles.indexOf(OTHER + ':' + g) >= 0) && log.csvFiles.indexOf(H.SALES_FILE_ID + ':140203273') >= 0, log.csvFiles);
     const w = byId(await readRows(page), 'W:2026-11-30');
-    check('⑤ 11/30〜12/6 の週は同じ数字（差 −50.0）', w && w.cells[8] === '−50.0', w);
+    check('⑤ 11/30〜12/6 の週は同じ数字（差 −50）', w && w.cells[8] === '−50', w);
     await page.close();
   }
 

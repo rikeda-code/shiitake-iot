@@ -6,7 +6,7 @@
 //  ② 数字：南丹10月・10/26〜11/1（-2,332.5・-824.0・率）。調整が無いので調整合計は「－」、調整後の差・率（後）は調整前と同じ
 //  ③ 暫定：最終日の在庫が未入力の南丹11月・11/2〜11/8は、最新の入力日（11/2）までで計算して薄く表示（バッジ「暫定〜11/2」）
 //  ④ グラフ：差のグラフ（調整前・調整後の2本、%／kg切替、暫定の棒は薄い色）と、行クリックで出る日別のグラフ
-//  ⑤ 切り替え：週／月／すべて、拠点（群馬の10/26〜11/1は +15.8）
+//  ⑤ 切り替え：週／月／すべて、拠点（群馬の10/26〜11/1は +16（+15.8））
 //  ⑥ 表示期間：開始月・終了月（終了月＜開始月にならない）。登録の無い月のタブが読めないときは警告を出し、
 //     読めた分は表示する（開始在庫が無い月は「計算できません」）
 //  ⑦ 今日の月（12月）の URL が DB共有の表に無いときは注意を出し、11月までを表示する
@@ -49,16 +49,16 @@ const chartData = (page, id) => page.evaluate(id => { const c = Chart.getChart(i
 
   // ② 数字
   const oct = byId(rows, 'M:2026-10'), wk = byId(rows, 'W:2026-10-26');
-  check('② 南丹10月：開始在庫1,314.7・出荷15,533.8・収穫17,708・移動100/50', oct.cells[1] === '1,314.7' && oct.cells[2] === '15,533.8' && oct.cells[3] === '17,708' && oct.cells[4] === '100 / 50', oct.cells);
-  check('② 南丹10月：あるべき3,538.9・実際1,206.4・差−2,332.5・率−13.2%', oct.cells[6] === '3,538.9' && oct.cells[7] === '1,206.4' && oct.cells[8] === '−2,332.5' && oct.cells[11] === '−13.2%', oct.cells);
-  check('② 南丹10/26〜11/1：出荷3,910.3・収穫4,504・差−824.0・率−18.3%', wk.cells[2] === '3,910.3' && wk.cells[3] === '4,504' && wk.cells[8] === '−824.0' && wk.cells[11] === '−18.3%', wk.cells);
+  check('② 南丹10月：開始在庫1,315（1,314.7）・出荷15,534（15,533.8）・収穫17,708・移動100/50', oct.cells[1] === '1,315' && oct.cells[2] === '15,534' && oct.cells[3] === '17,708' && oct.cells[4] === '100 / 50', oct.cells);
+  check('② 南丹10月：あるべき3,539・実際1,206・差−2,333（−2,332.5）・率−13.2%（率は小数1桁のまま）', oct.cells[6] === '3,539' && oct.cells[7] === '1,206' && oct.cells[8] === '−2,333' && oct.cells[11] === '−13.2%', oct.cells);
+  check('② 南丹10/26〜11/1：出荷3,910・収穫4,504・差−824・率−18.3%', wk.cells[2] === '3,910' && wk.cells[3] === '4,504' && wk.cells[8] === '−824' && wk.cells[11] === '−18.3%', wk.cells);
   const complete = rows.filter(r => r.cls.indexOf('prov') < 0);
   check('② 調整が無いので、確定の行は調整合計「－」・調整後の差＝調整前の差・率（後）＝率（前）', complete.length === 10 && complete.every(r => r.cells[9] === '－' && r.cells[10] === r.cells[8] && r.cells[12] === r.cells[11]), complete.map(r => r.cells.slice(8, 13)));
 
   // ③ 暫定
   const nov = byId(rows, 'M:2026-11'), wkNow = byId(rows, 'W:2026-11-02');
-  check('③ 南丹11月は暫定（薄く表示・バッジ「暫定〜11/2」）。出荷1,070.0・収穫962・差−50.8', nov.cls.indexOf('prov') >= 0 && nov.cells[0].indexOf('暫定〜11/2') >= 0 && nov.cells[2] === '1,070.0' && nov.cells[3] === '962' && nov.cells[8] === '−50.8', nov);
-  check('③ 南丹11/2〜11/8も暫定。開始在庫907.3・差+62.0', wkNow.cls.indexOf('prov') >= 0 && wkNow.cells[0].indexOf('暫定〜11/2') >= 0 && wkNow.cells[1] === '907.3' && wkNow.cells[8] === '+62.0', wkNow);
+  check('③ 南丹11月は暫定（薄く表示・バッジ「暫定〜11/2」）。出荷1,070・収穫962・差−51（−50.8）', nov.cls.indexOf('prov') >= 0 && nov.cells[0].indexOf('暫定〜11/2') >= 0 && nov.cells[2] === '1,070' && nov.cells[3] === '962' && nov.cells[8] === '−51', nov);
+  check('③ 南丹11/2〜11/8も暫定。開始在庫907・差+62', wkNow.cls.indexOf('prov') >= 0 && wkNow.cells[0].indexOf('暫定〜11/2') >= 0 && wkNow.cells[1] === '907' && wkNow.cells[8] === '+62', wkNow);
   check('③ 確定の行には「暫定」を付けない', complete.every(r => r.cells[0].indexOf('暫定') < 0));
 
   // ④ グラフ
@@ -69,13 +69,13 @@ const chartData = (page, id) => page.evaluate(id => { const c = Chart.getChart(i
   check('④ 暫定の棒は薄い色（rgba）・確定の棒は濃い色', iNov >= 0 && String(mc.sets[0].bg[iNov]).indexOf('rgba') === 0 && mc.sets[1].bg[iOct] === '#7a4a26', [mc.sets[0].bg[iNov], mc.sets[1].bg[iOct]]);
   await page.click('#unitSeg button[data-v="kg"]');
   const mcKg = await chartData(page, 'mainChart');
-  check('④ kg表示に切り替えると、10月は -2332.5', mcKg.sets[0].data[iOct] === -2332.5, mcKg.sets[0].data[iOct]);
+  check('④ kg表示に切り替えると、10月は -2333（-2332.5 を表と同じく整数で）', mcKg.sets[0].data[iOct] === -2333, mcKg.sets[0].data[iOct]);
   await page.click('#unitSeg button[data-v="pct"]');
   await page.click('#tableWrap tr[data-id="W:2026-10-26"]');
   const dt = await page.textContent('#dailyTitle');
   const dc = await chartData(page, 'dailyChart');
   check('④ 行をクリックすると日別のタイトルが出る（南丹 10/26〜11/1（週））', dt.indexOf('南丹 10/26〜11/1（週）') >= 0, dt);
-  check('④ 日別のグラフ：「あるべき在庫」と「実際の在庫」の2本・7日分・最終日 1731.3 / 907.3', dc && dc.sets.length === 2 && dc.labels.length === 7 && dc.sets[0].label === 'あるべき在庫' && dc.sets[0].data[6] === 1731.3 && dc.sets[1].data[6] === 907.3, dc);
+  check('④ 日別のグラフ：「あるべき在庫」と「実際の在庫」の2本・7日分・最終日 1731 / 907（整数）', dc && dc.sets.length === 2 && dc.labels.length === 7 && dc.sets[0].label === 'あるべき在庫' && dc.sets[0].data[6] === 1731 && dc.sets[1].data[6] === 907, dc);
   const sel = await page.evaluate(() => document.querySelector('#tableWrap tr.selected').getAttribute('data-id'));
   check('④ 選んだ行が強調される', sel === 'W:2026-10-26', sel);
   const flagsTxt = await page.textContent('#dailyFlags');
@@ -95,10 +95,10 @@ const chartData = (page, id) => page.evaluate(id => { const c = Chart.getChart(i
   await page.click('#siteSeg button[data-v="群馬"]');
   rows = await readRows(page);
   const gwk = byId(rows, 'W:2026-10-26');
-  check('⑤ 拠点を群馬に切り替え：10/26〜11/1 は差+15.8・率+0.4%', gwk.cells[8] === '+15.8' && gwk.cells[11] === '+0.4%', gwk.cells);
+  check('⑤ 拠点を群馬に切り替え：10/26〜11/1 は差+16（+15.8）・率+0.4%', gwk.cells[8] === '+16' && gwk.cells[11] === '+0.4%', gwk.cells);
   await page.click('#siteSeg button[data-v="いなべ"]');
   rows = await readRows(page);
-  check('⑤ いなべ：10/26〜11/1 は差−1,332.4', byId(rows, 'W:2026-10-26').cells[8] === '−1,332.4', byId(rows, 'W:2026-10-26').cells);
+  check('⑤ いなべ：10/26〜11/1 は差−1,332（−1,332.4）', byId(rows, 'W:2026-10-26').cells[8] === '−1,332', byId(rows, 'W:2026-10-26').cells);
   await page.click('#siteSeg button[data-v="南丹"]');
 
   // ⑥ 表示期間
