@@ -20,7 +20,7 @@ function colLetter(c) { let s = ''; while (c > 0) { const m = (c - 1) % 26; s = 
 class Sheet {
   constructor(ss, name, maxRows, maxCols) {
     this.ss = ss; this.name = name; this.maxRows = maxRows; this.maxCols = maxCols;
-    this.cells = new Map(); this.merges = []; this.hiddenCols = new Set(); this.frozenRows = 0;
+    this.cells = new Map(); this.merges = []; this.floating = []; this.hiddenCols = new Set(); this.frozenRows = 0;
   }
   k(r, c) { return r + ',' + c; }
   cell(r, c) { return this.cells.get(this.k(r, c)) || { v: '', f: '' }; }
@@ -39,19 +39,40 @@ class Sheet {
     return new Range(this, r, c, nr || 1, nc || 1);
   }
   getDataRange() { return new Range(this, 1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
+  // 行番号の付け替え（セル・結合・式の行番号を、Sheets と同じく一緒に直す）。map(旧行) → 新行
+  remapRows(map) {
+    const fix = (f) => (f && !f.startsWith('R1C1:') ? f.replace(/([A-Z]+)(\d+)/g, (_, col, rr) => col + map(+rr)) : f);
+    const moved = new Map();
+    for (const [k, o] of this.cells) { const [r, c] = k.split(',').map(Number); moved.set(this.k(map(r), c), { ...o, f: fix(o.f) }); }
+    this.cells = moved;
+    this.merges.forEach((m) => { m.r = map(m.r); });
+  }
   insertRowsBefore(row, n) {
     this.ss.log.push(['insertRowsBefore', this.name, row, n]);
-    const moved = new Map();
-    // Sheets と同じく、足した行より下を指す式の行番号もずらす
-    const fix = (f) => (f && !f.startsWith('R1C1:') ? f.replace(/([A-Z]+)(\d+)/g, (_, col, rr) => col + (+rr >= row ? +rr + n : +rr)) : f);
-    for (const [k, o] of this.cells) { const [r, c] = k.split(',').map(Number); moved.set(this.k(r >= row ? r + n : r, c), { ...o, f: fix(o.f) }); }
-    this.cells = moved;
-    this.merges.forEach((m) => {
-      if (m.r < row && m.r + m.nr > row) throw new Error('結合の途中に行を足しています');
-      if (m.r >= row) m.r += n;
-    });
+    this.merges.forEach((m) => { if (m.r < row && m.r + m.nr > row) throw new Error('結合の途中に行を足しています'); });
+    this.remapRows((r) => (r >= row ? r + n : r));
     this.maxRows += n;
+    // 行を足すと、浮いている物も一緒にずれる（2026-12-02 に本物で確認）
+    this.floating.forEach((f) => { if (f.row >= row) f.row += n; });
   }
+  // Sheets の moveRows：range の行を、動かす前の行番号 dest の前へ動かす
+  moveRows(range, dest) {
+    const r = range.r, n = range.nr;
+    this.ss.log.push(['moveRows', this.name, r, n, dest]);
+    if (dest >= r && dest <= r + n) throw new Error('moveRows の行き先が動かす範囲の中です');
+    this.merges.forEach((m) => {
+      const inside = m.r >= r && m.r + m.nr <= r + n, outside = m.r + m.nr <= r || m.r >= r + n;
+      if (!inside && !outside) throw new Error('結合をまたいで行を動かしています');
+    });
+    const map = dest < r
+      ? (x) => (x >= r && x < r + n ? dest + (x - r) : x >= dest && x < r ? x + n : x)
+      : (x) => (x >= r && x < r + n ? dest - n + (x - r) : x >= r + n && x < dest ? x - n : x);
+    this.remapRows(map);
+    // 浮いている物はついて来ない（2026-12-02 に本物で確認）ので、ここでは何もしない
+  }
+  getImages() { return this.floating.filter((f) => f.kind === 'image').map((f) => ({ getAnchorCell: () => ({ getRow: () => f.row }) })); }
+  getCharts() { return this.floating.filter((f) => f.kind === 'chart').map((f) => ({ getContainerInfo: () => ({ getAnchorRow: () => f.row }) })); }
+  getDrawings() { return this.floating.filter((f) => f.kind === 'drawing').map((f) => ({ getContainerInfo: () => ({ getAnchorRow: () => f.row }) })); }
   insertColumnsAfter(col, n) { this.ss.log.push(['insertColumnsAfter', this.name, col, n]); if (col !== this.maxCols) throw new Error('モックは右端への追加だけ'); this.maxCols += n; }
   hideColumns(c) { this.hiddenCols.add(c); }
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.put(r, i + 1, { v, f: '' })); }
@@ -59,7 +80,7 @@ class Sheet {
   // テスト用：状態のコピー
   snapshot() {
     return JSON.stringify({ cells: [...this.cells.entries()].sort().map(([k, o]) => [k, o.v instanceof Date ? 'D' + o.v.toISOString() : o.v, o.f]),
-      merges: this.merges.map((m) => [m.r, m.c, m.nr, m.nc]).sort(), maxRows: this.maxRows, maxCols: this.maxCols, hidden: [...this.hiddenCols] });
+      merges: this.merges.map((m) => [m.r, m.c, m.nr, m.nc]).sort(), floating: this.floating.map((f) => [f.kind, f.row]), maxRows: this.maxRows, maxCols: this.maxCols, hidden: [...this.hiddenCols] });
   }
   addMerge(r, c, nr, nc) { this.merges.push({ r, c, nr, nc }); }
 }
@@ -103,22 +124,26 @@ class Spreadsheet {
 }
 
 // ── 実際の形に合わせた書き込み先のシート ─────────────────────────
-// blocks: [{label, date}]（新しい順）。お手本はその下。maxRows は実際の行数。
-function makeTargetSheet(ss, name, blocks, maxRows) {
-  const sh = ss.addSheet(name, maxRows, 26);
+// blocks: [{label, date, key?, memo?}]（上から）。お手本はその下。maxRows は実際の行数。
+// withKeys：AA列（取込キー、非表示）がある形（いなべ・群馬は 2026-12-02 時点でこの形）
+function makeTargetSheet(ss, name, blocks, maxRows, withKeys) {
+  const sh = ss.addSheet(name, maxRows, withKeys ? 27 : 26);
   sh.put(1, 1, { v: '', f: '' });
   for (let d = 1; d <= 25; d++) sh.put(1, d + 1, { v: 'day' + d, f: '' });
-  const addBlock = (row, label, date) => {
+  if (withKeys) { sh.put(1, 27, { v: '取込キー', f: '' }); sh.hiddenCols.add(27); }
+  const addBlock = (row, b) => {
     sh.addMerge(row, 1, 20, 1);
     for (let c = 2; c <= 26; c++) sh.addMerge(row + 1, c, 19, 1);
-    if (label) sh.put(row, 1, { v: label, f: '' });
-    if (date) {
-      sh.put(row, 2, { v: date, f: '' });
+    if (b.label) sh.put(row, 1, { v: b.label, f: '' });
+    if (b.date) {
+      sh.put(row, 2, { v: b.date, f: '' });
       for (let c = 3; c <= 26; c++) sh.put(row, c, { v: '', f: `=${colLetter(c - 1)}${row}+1` });
     }
+    if (withKeys && b.key) sh.put(row, 27, { v: b.key, f: '' });
+    if (b.memo) sh.put(row + 1, 4, { v: b.memo, f: '' }); // かたまりの中のメモ（写真の代わり。セルの中身として一緒に動く）
   };
-  blocks.forEach((b, i) => addBlock(2 + i * 20, b.label, b.date));
-  addBlock(2 + blocks.length * 20, '', null); // お手本
+  blocks.forEach((b, i) => addBlock(2 + i * 20, b));
+  addBlock(2 + blocks.length * 20, { key: 'お手本' }); // お手本
   return sh;
 }
 
@@ -167,11 +192,11 @@ function loadGas(opts) {
   const alerts = [];
   const buttons = (opts.buttons || []).slice();
   const ui = {
-    ButtonSet: { OK_CANCEL: 'OK_CANCEL' },
-    Button: { OK: 'OK', CANCEL: 'CANCEL' },
+    ButtonSet: { OK_CANCEL: 'OK_CANCEL', YES_NO: 'YES_NO' },
+    Button: { OK: 'OK', CANCEL: 'CANCEL', YES: 'YES', NO: 'NO' },
     alert(title, msg, set) {
       alerts.push({ title, msg: msg === undefined ? null : msg, set: set || null });
-      if (set === 'OK_CANCEL') { const b = buttons.shift(); if (!b) throw new Error('確認画面が出たがボタンの指定が無い'); return b; }
+      if (set === 'OK_CANCEL' || set === 'YES_NO') { const b = buttons.shift(); if (!b) throw new Error('確認画面が出たがボタンの指定が無い：' + title); if ((set === 'YES_NO') !== (b === 'YES' || b === 'NO')) throw new Error('ボタンの種類が違う：' + set + ' / ' + b); return b; }
       return 'OK';
     },
     createMenu(name) { const m = { name, items: [], addItem(l, f) { m.items.push([l, f]); return m; }, addToUi() { alerts.menu = m; } }; return m; },
@@ -198,7 +223,7 @@ function loadGas(opts) {
   for (const s of opts.target.sheets) for (const [, o] of s.cells) if (o.v instanceof RealDate) Object.setPrototypeOf(o.v, FakeDate.prototype);
   vm.createContext(ctx);
   const code = fs.readFileSync(path.join(__dirname, '..', '..', 'gas', 'germination-container-blocks.gs'), 'utf8');
-  vm.runInContext(code + '\n;this.__api = { onOpen, gcbImport };', ctx);
+  vm.runInContext(code + '\n;this.__api = { onOpen, gcbImport, gcbSort };', ctx);
   return { api: ctx.__api, alerts, jst: (y, m, d) => { const x = jst(y, m, d); Object.setPrototypeOf(x, FakeDate.prototype); return x; } };
 }
 

@@ -1,5 +1,5 @@
-// gas/germination-container-blocks.gs（メニュー「発芽進捗」＞「取込」）の検証。
-// 実際のシートには触れず、mock.js のモック（2026-12-01 時点の実際の形と値）で動かす。
+// gas/germination-container-blocks.gs（メニュー「🔴発芽進捗」＞「取込」「並べ直す」）の検証。
+// 実際のシートには触れず、mock.js のモック（2026-12-02 時点の実際の形と値）で動かす。
 // 実行：node tests/germination/verify_germination_import.js
 const M = require('./mock');
 const { jst } = M;
@@ -9,25 +9,27 @@ function check(name, cond, detail) {
   if (cond) { ok++; console.log('OK  ' + name); } else { ng++; console.log('NG  ' + name + (detail ? '  … ' + detail : '')); }
 }
 
-// 2026-12-01 に読み取った読む元（号機別サマリー）の上の方の行と、少し古い行
+// ── 2026-12-02 に読み取った読む元（号機別サマリー、上から）────────────
+//   群馬は 10号機の開始日が 12/1 → 12/2 に直されている（本物で起きていること）
 const SRC = {
   'いなべ': [
+    { c: jst(2026, 12, 2), f: '13(12/2)七河L3', v: '13' },
     { c: jst(2026, 12, 1), f: '11(12/1)七河L3', v: '11' },
     { c: jst(2026, 11, 27), f: '12(11/27)七河L3', v: '12' },
     { c: jst(2026, 11, 26), f: '16(11/26)七河L3', v: '16' },
     { c: jst(2026, 11, 25), f: '27(11/25)七河L3', v: '27' },
-    { c: jst(2026, 11, 24), f: '32(11/24)七河L3', v: '32' },
     { c: jst(2026, 10, 8), f: '36(10/8)自社菌床', i: '6M', v: '36', w: '自社菌床' },
-    { c: jst(2026, 9, 30), f: '34(9/30)七河L3', v: '34' },
   ],
   '群馬': [
-    { c: jst(2026, 12, 1), f: '10(12/1)七河L3', v: '10' },
+    { c: jst(2026, 12, 2), f: '10(12/2)七河L3', v: '10' },
+    { c: jst(2026, 12, 1), f: '7(12/1)七河L3', v: '7' },
     { c: jst(2026, 11, 30), f: '3-6(11/30)七河L3', v: '3-6' },
     { c: jst(2026, 11, 29), f: '9(11/29)七河L3', v: '9' },
     { c: jst(2026, 11, 25), f: '3-17(11/25)七河L3', v: '3-17' },
     { c: jst(2026, 11, 23), f: '15(11/23)七河L3', v: '15' },
   ],
   '南丹': [
+    { c: jst(2026, 12, 2), f: '2-3(12/2)七河L3', v: '2-3' },
     { c: jst(2026, 12, 1), f: '5(12/1)七河L3', v: '5' },
     { c: jst(2026, 12, 1), f: '2-2(12/1)七河L3', v: '2-2' },
     { c: jst(2026, 11, 30), f: '4(11/30)七河L3', v: '4' },
@@ -37,35 +39,47 @@ const SRC = {
     { c: jst(2026, 11, 24), f: '1-8(11/24)七河L3', v: '1-8' },
   ],
 };
-// 2026-12-01 時点の書き込み先のかたまり（新しい順）と、シートの行数
+// ── 2026-12-02 時点の書き込み先（上から）。いなべ・群馬は AA列にキーがある。南丹はまだ無い ──
+const B = (label, y, m, d, key, memo) => ({ label, date: jst(y, m, d), key, memo });
 const TARGET = {
-  'いなべ': { rows: 967, blocks: [['11(12/1)七河L3', jst(2026, 12, 1)]] },
-  '群馬': { rows: 987, blocks: [['10(12/1)七河L3', jst(2026, 12, 1)], ['3-6(11/30)七河L3', jst(2026, 11, 30)]] },
-  '南丹': { rows: 1027, blocks: [['5(12/1)七河L3', jst(2026, 12, 1)], ['2-2(12/1)七河L3', jst(2026, 12, 1)], ['4(11/30)七河L3', jst(2026, 11, 30)], ['2-1(11/30)七河L3', jst(2026, 11, 30)]] },
+  'いなべ': { rows: 967, keys: true, blocks: [B('11(12/1)七河L3', 2026, 12, 1, '11|2026-12-01')] },
+  '群馬': { rows: 1027, keys: true, blocks: [
+    B('7(12/1)七河L3', 2026, 12, 1, '7|2026-12-01', '7のメモ'),
+    B('9(11/29)七河L3', 2026, 11, 29, '9|2026-11-29', '9のメモ'),
+    B('10(12/1)七河L3', 2026, 12, 1, '10|2026-12-01', '10のメモ'),
+    B('3-6(11/30)七河L3', 2026, 11, 30, '3-6|2026-11-30', '3-6のメモ'),
+  ] },
+  '南丹': { rows: 1027, keys: false, blocks: [
+    B('5(12/1)七河L3', 2026, 12, 1), B('2-2(12/1)七河L3', 2026, 12, 1), B('4(11/30)七河L3', 2026, 11, 30), B('2-1(11/30)七河L3', 2026, 11, 30),
+  ] },
 };
 
-function world(srcOverride) {
+const cloneDate = (d) => (d instanceof Date ? new Date(d) : d);
+// over：{ src: {拠点: rows}, target: {拠点: {blocks, keys}} } で一部を差し替える
+function world(over) {
+  over = over || {};
   const target = new M.Spreadsheet('1E6DoSyqfzVYzGW82pRcnKcA1TBdiV5WfWSD-K4Df9HY');
   const sheets = {};
   for (const site of ['いなべ', '群馬', '南丹']) {
-    const t = TARGET[site];
-    sheets[site] = M.makeTargetSheet(target, 'コンテナ/日別_' + site, t.blocks.map(([label, date]) => ({ label, date: new Date(date) })), t.rows);
+    const t = { ...TARGET[site], ...((over.target || {})[site] || {}) };
+    sheets[site] = M.makeTargetSheet(target, 'コンテナ/日別_' + site, t.blocks.map((b) => ({ ...b, date: cloneDate(b.date) })), t.rows, t.keys);
   }
-  target.addSheet('コンテナ/日別写真 6I、6J', 1045, 26);
+  target.addSheet('取込ログ', 1000, 26);
+  target.getSheetByName('取込ログ').appendRow(['日時', '押した人', '拠点', '号機名', 'したこと']);
   target.addSheet('実温度と設定温度', 949, 26);
-  const files = { [M.idOf(M.URLS['いなべ'])]: null };
+  const files = {};
   const db = M.makeDbShare();
   files[db.id] = db;
   for (const site of ['いなべ', '群馬', '南丹']) {
-    const rows = (srcOverride && srcOverride[site]) || SRC[site];
-    files[M.idOf(M.URLS[site])] = M.makeSourceSpreadsheet(M.idOf(M.URLS[site]), site, rows.map((r) => ({ ...r, c: r.c instanceof Date ? new Date(r.c) : r.c })));
+    const rows = ((over.src || {})[site]) || SRC[site];
+    files[M.idOf(M.URLS[site])] = M.makeSourceSpreadsheet(M.idOf(M.URLS[site]), site, rows.map((r) => ({ ...r, c: cloneDate(r.c) })));
   }
   return { target, sheets, files };
 }
-function run(w, site, buttons, activeName) {
+function run(w, site, buttons, fn, activeName) {
   w.target.active = activeName ? w.target.getSheetByName(activeName) : w.sheets[site];
   const g = M.loadGas({ target: w.target, files: w.files, buttons });
-  g.api.gcbImport();
+  g.api[fn || 'gcbImport']();
   return g.alerts;
 }
 const A = (sh, r, c) => sh.cell(r, c).v;
@@ -73,7 +87,24 @@ const F = (sh, r, c) => sh.cell(r, c).f;
 const hasMerge = (sh, r, c, nr) => sh.merges.some((m) => m.r === r && m.c === c && m.nr === nr && m.nc === 1);
 const blockOk = (sh, row) => hasMerge(sh, row, 1, 20) && [...Array(25)].every((_, i) => hasMerge(sh, row + 1, i + 2, 19));
 const dstr = (d) => (d instanceof Date ? M.fmtJst(d, 'yyyy-MM-dd') : String(d));
-const logRows = (w) => { const l = w.target.getSheetByName('取込ログ'); if (!l) return []; const out = []; for (let r = 2; r <= l.getLastRow(); r++) out.push([1, 2, 3, 4, 5].map((c) => A(l, r, c))); return out; };
+// 上から順に [A列1行目の号機名, B列の日付, AA列] を、お手本まで並べる
+function blocksOf(sh) {
+  const out = [];
+  for (let r = 2; r <= sh.getMaxRows(); r += 20) {
+    const key = A(sh, r, 27);
+    out.push([String(A(sh, r, 1)).split('\n')[0], dstr(A(sh, r, 2)), key]);
+    if (key === 'お手本' || (!A(sh, r, 1) && !key)) break;
+  }
+  return out;
+}
+const names = (sh) => blocksOf(sh).map((b) => b[0] || '(お手本)');
+// かたまりの中身がそろって動いたか：A列・B列の日付・式（自分の行の B を指す）・メモ・結合
+function blockIntact(sh, row, name, memo) {
+  const fOk = [...Array(24)].every((_, i) => { const f = F(sh, row, i + 3); return f === `=${String.fromCharCode(65 + i + 1)}${row}+1` || f === 'R1C1:=RC[-1]+1'; });
+  return String(A(sh, row, 1)).split('\n')[0] === name && fOk && blockOk(sh, row) && (memo === undefined || A(sh, row + 1, 4) === memo);
+}
+const logRows = (w) => { const l = w.target.getSheetByName('取込ログ'); const out = []; for (let r = 2; r <= l.getLastRow(); r++) out.push([1, 2, 3, 4, 5].map((c) => A(l, r, c))); return out; };
+const NOTICE = '並びが崩れています。「並べ直す」を使ってください';
 
 // ── 1. メニュー ───────────────────────────────────────────────
 {
@@ -82,164 +113,224 @@ const logRows = (w) => { const l = w.target.getSheetByName('取込ログ'); if (
   const g = M.loadGas({ target: w.target, files: w.files });
   g.api.onOpen();
   const m = g.alerts.menu;
-  check('メニュー「発芽進捗」に「取込」がある', m && m.name === '発芽進捗' && m.items.length === 1 && m.items[0][0] === '取込' && m.items[0][1] === 'gcbImport');
+  check('メニュー「🔴発芽進捗」に「取込」「並べ直す」', m && m.name === '🔴発芽進捗' && JSON.stringify(m.items) === JSON.stringify([['取込', 'gcbImport'], ['並べ直す', 'gcbSort']]), JSON.stringify(m));
 }
 
-// ── 2. 今あるかたまりで押す → 新しい号機はありません（キーの書き足しだけ）──
-const expectKeys = {
-  'いなべ': [[2, '11|2026-12-01'], [22, 'お手本']],
-  '群馬': [[2, '10|2026-12-01'], [22, '3-6|2026-11-30'], [42, 'お手本']],
-  '南丹': [[2, '5|2026-12-01'], [22, '2-2|2026-12-01'], [42, '4|2026-11-30'], [62, '2-1|2026-11-30'], [82, 'お手本']],
-};
-for (const site of ['いなべ', '群馬', '南丹']) {
-  const w = world();
-  const sh = w.sheets[site];
-  const beforeA = expectKeys[site].map(([r]) => [A(sh, r, 1), dstr(A(sh, r, 2))]);
-  const alerts = run(w, site, []);
-  check(`${site}：確認画面を出さずに「新しい号機はありません」`, alerts.length === 1 && alerts[0].title === '新しい号機はありません' && alerts[0].set === null, JSON.stringify(alerts));
-  check(`${site}：AA列を足して隠し、見出し「取込キー」`, sh.getMaxColumns() === 27 && sh.hiddenCols.has(27) && A(sh, 1, 27) === '取込キー');
-  const got = expectKeys[site].map(([r]) => [r, A(sh, r, 27)]);
-  check(`${site}：各かたまりの1行目にキー、お手本に「お手本」`, JSON.stringify(got) === JSON.stringify(expectKeys[site]), JSON.stringify(got));
-  const afterA = expectKeys[site].map(([r]) => [A(sh, r, 1), dstr(A(sh, r, 2))]);
-  check(`${site}：A列・B列は変わらない、行も増えない`, JSON.stringify(beforeA) === JSON.stringify(afterA) && sh.getMaxRows() === TARGET[site].rows);
-  const logs = logRows(w);
-  check(`${site}：取込ログにキーの書き足しを残す`, logs.length === TARGET[site].blocks.length && logs.every((l) => l[1] === 'tester@example.com' && l[2] === site && l[4] === 'キーを書き足した'), JSON.stringify(logs));
-  // 2回目
-  const alerts2 = run(w, site, []);
-  check(`${site}：2回目も「新しい号機はありません」`, alerts2.length === 1 && alerts2[0].title === '新しい号機はありません');
-  const logs2 = logRows(w);
-  check(`${site}：2回目のログは「新しい号機なし」1行`, logs2.length === logs.length + 1 && logs2[logs2.length - 1][4] === '新しい号機なし');
-}
-
-// ── 3. 新しい号機が1台増えた（いなべ 14(12/2)七河L3）→ OK ─────────
+// ── 2. 新しい号機が上に入る（12/2 の本物：いなべ 13、南丹 2-3）────────────
 {
-  const src = { 'いなべ': [{ c: jst(2026, 12, 2), f: '14(12/2)七河L3', v: '14' }, ...SRC['いなべ']] };
-  const w = world(src);
+  const w = world();
   const sh = w.sheets['いなべ'];
   const alerts = run(w, 'いなべ', ['OK']);
-  const conf = alerts[0];
-  check('1台増えた：確認画面に「足す号機（1件）」と号機名', conf.set === 'OK_CANCEL' && /■ 足す号機（1件）\n　・14\(12\/2\)七河L3（開始 2026-12-02）/.test(conf.msg), conf.msg);
-  check('1台増えた：確認画面の他の一覧は「なし」', /■ A列を書き直す号機（0件）\n　なし/.test(conf.msg) && /■ 飛ばした行と理由（0件）\n　なし/.test(conf.msg));
-  check('1台増えた：終わりに「1台足しました」', alerts[1].title === '1台足しました', JSON.stringify(alerts[1]));
-  check('1台増えた：2行目に新しいかたまり（A=号機名、B=開始日、AA=キー）', A(sh, 2, 1) === '14(12/2)七河L3' && dstr(A(sh, 2, 2)) === '2026-12-02' && A(sh, 2, 27) === '14|2026-12-02');
-  check('1台増えた：C〜Z列は「前の列＋1日」の式', [...Array(24)].every((_, i) => F(sh, 2, i + 3) === 'R1C1:=RC[-1]+1'));
-  check('1台増えた：新しいかたまりの結合がお手本と同じ（A列20行、B〜Z列19行）', blockOk(sh, 2));
-  check('1台増えた：前のかたまりは 22行目へ（号機名・キー・式・結合）', A(sh, 22, 1) === '11(12/1)七河L3' && A(sh, 22, 27) === '11|2026-12-01' && F(sh, 22, 3) === '=B22+1' && blockOk(sh, 22));
-  check('1台増えた：お手本は 42行目で空のまま「お手本」', A(sh, 42, 1) === '' && A(sh, 42, 2) === '' && A(sh, 42, 27) === 'お手本' && blockOk(sh, 42));
-  check('1台増えた：行は20行だけ増える', sh.getMaxRows() === 967 + 20);
-  const logs = logRows(w);
-  check('1台増えた：ログに「足した」', logs.some((l) => l[3] === '14(12/2)七河L3' && l[4] === '足した（開始 2026-12-02）'), JSON.stringify(logs));
-  // もう一度押すと新しい号機は無い
-  const again = run(w, 'いなべ', []);
-  check('1台増えた：続けて押すと「新しい号機はありません」', again.length === 1 && again[0].title === '新しい号機はありません');
+  check('いなべ 13(12/2)：確認画面に「足す号機（1件）」', /■ 足す号機（1件）\n　・13\(12\/2\)七河L3（開始 2026-12-02）/.test(alerts[0].msg), alerts[0].msg);
+  check('いなべ 13(12/2)：「1台足しました」（並びの案内は出ない）', alerts[1].title === '1台足しました', alerts[1].title);
+  check('いなべ 13(12/2)：一番上に入り、11 は 22行目、お手本は 42行目', JSON.stringify(blocksOf(sh)) === JSON.stringify([['13(12/2)七河L3', '2026-12-02', '13|2026-12-02'], ['11(12/1)七河L3', '2026-12-01', '11|2026-12-01'], ['', '', 'お手本']]), JSON.stringify(blocksOf(sh)));
+  check('いなべ 13(12/2)：新しいかたまりの式と結合、前のかたまりの式', blockIntact(sh, 2, '13(12/2)七河L3') && blockIntact(sh, 22, '11(12/1)七河L3') && blockOk(sh, 42));
 }
-
-// ── 4. 南丹：同じ日の2台が増えた → 読む元と同じ順（新しい順）で上に並ぶ ──
 {
-  const src = { '南丹': [{ c: jst(2026, 12, 3), f: '1-1(12/3)七河L3', v: '1-1' }, { c: jst(2026, 12, 3), f: '3-3(12/3)自社菌床', i: '7B', v: '3-3' }, ...SRC['南丹']] };
-  const w = world(src);
+  const w = world();
   const sh = w.sheets['南丹'];
   const alerts = run(w, '南丹', ['OK']);
-  check('同じ日に2台：「2台足しました」', alerts[1].title === '2台足しました');
-  check('同じ日に2台：上から 1-1、3-3（読む元の順）、その下に今までの 5(12/1)', A(sh, 2, 1) === '1-1(12/3)七河L3' && A(sh, 22, 1) === '3-3(12/3)自社菌床\n7B' && A(sh, 42, 1) === '5(12/1)七河L3');
-  check('同じ日に2台：お手本は 122行目', A(sh, 122, 27) === 'お手本' && blockOk(sh, 122) && A(sh, 102, 1) === '2-1(11/30)七河L3');
+  check('南丹 2-3(12/2)：「1台足しました」', alerts[1].title === '1台足しました', alerts[1].title);
+  check('南丹 2-3(12/2)：一番上に入り、今までの4台はその下に同じ順。キーも書き足す', JSON.stringify(blocksOf(w.sheets['南丹'])) === JSON.stringify([
+    ['2-3(12/2)七河L3', '2026-12-02', '2-3|2026-12-02'], ['5(12/1)七河L3', '2026-12-01', '5|2026-12-01'], ['2-2(12/1)七河L3', '2026-12-01', '2-2|2026-12-01'],
+    ['4(11/30)七河L3', '2026-11-30', '4|2026-11-30'], ['2-1(11/30)七河L3', '2026-11-30', '2-1|2026-11-30'], ['', '', 'お手本']]), JSON.stringify(blocksOf(sh)));
+  check('南丹 2-3(12/2)：AA列を足して隠す', sh.getMaxColumns() === 27 && sh.hiddenCols.has(27));
 }
 
-// ── 5. 自社ロットが後から入った（いなべ 11 に 6P）→ A列を書き直す ─────
+// ── 3. 新しい号機が無い → 「新しい号機はありません」（キーの書き足しだけ）─────
 {
+  const src = { 'いなべ': SRC['いなべ'].slice(1), '南丹': SRC['南丹'].slice(1) };
+  for (const site of ['いなべ', '南丹']) {
+    const w = world({ src });
+    const sh = w.sheets[site];
+    const before = names(sh);
+    const alerts = run(w, site, []);
+    check(`${site}（新しい号機なし）：確認画面を出さずに「新しい号機はありません」`, alerts.length === 1 && alerts[0].title === '新しい号機はありません', JSON.stringify(alerts));
+    check(`${site}（新しい号機なし）：並びも行数も変わらない`, JSON.stringify(names(sh)) === JSON.stringify(before) && sh.getMaxRows() === TARGET[site].rows);
+    const again = run(w, site, []);
+    check(`${site}（新しい号機なし）：2回目も同じ`, again.length === 1 && again[0].title === '新しい号機はありません');
+  }
+}
+
+// ── 4. 開始日が変わった（群馬 10：12/1 → 12/2、本物と同じ）─────────────
+{
+  // はい
   const w = world();
-  run(w, 'いなべ', []); // まずキーを書き足しておく
-  const src = SRC['いなべ'].map((r) => (r.v === '11' ? { ...r, i: '6P' } : r));
-  const w2 = { ...w, files: { ...w.files } };
-  const id = M.idOf(M.URLS['いなべ']);
-  w2.files[id] = M.makeSourceSpreadsheet(id, 'いなべ', src.map((r) => ({ ...r, c: new Date(r.c) })));
+  const sh = w.sheets['群馬'];
+  const alerts = run(w, '群馬', ['OK', 'YES']);
+  check('群馬 10 はい：確認画面に「開始日が変わった号機（1件）」', /■ 開始日が変わった号機（OK のあと1台ずつ聞きます）（1件）\n　・10\(12\/1\)七河L3：2026-12-01 → 2026-12-02/.test(alerts[0].msg) && /■ 足す号機（0件）/.test(alerts[0].msg), alerts[0].msg);
+  check('群馬 10 はい：号機ごとの「はい／いいえ」の文', alerts[1].set === 'YES_NO' && alerts[1].msg === '10(12/1)七河L3 の開始日が 2026-12-01 → 2026-12-02 に変わっています。かたまりを書き換えますか？', JSON.stringify(alerts[1]));
+  const bl = blocksOf(sh);
+  check('群馬 10 はい：A列・B列・AA列が書き換わり、一番上（12/2 が一番新しい）へ動く', JSON.stringify(bl[0]) === JSON.stringify(['10(12/2)七河L3', '2026-12-02', '10|2026-12-02']), JSON.stringify(bl));
+  check('群馬 10 はい：中身（メモ・式・結合）もそのまま一緒に動く', blockIntact(sh, 2, '10(12/2)七河L3', '10のメモ'));
+  check('群馬 10 はい：ほかのかたまりの並びはそのまま（7・9・3-6）', JSON.stringify(names(sh)) === JSON.stringify(['10(12/2)七河L3', '7(12/1)七河L3', '9(11/29)七河L3', '3-6(11/30)七河L3', '(お手本)']) &&
+    blockIntact(sh, 22, '7(12/1)七河L3', '7のメモ') && blockIntact(sh, 42, '9(11/29)七河L3', '9のメモ') && blockIntact(sh, 62, '3-6(11/30)七河L3', '3-6のメモ') && blockOk(sh, 82), JSON.stringify(names(sh)));
+  check('群馬 10 はい：終わりの文に件数と「並びが崩れています」の案内（9 が 3-6 より上のため）', alerts[2].title === '0台足しました（開始日を書き換えた号機：1台）\n\n' + NOTICE, alerts[2].title);
+  check('群馬 10 はい：ログに「開始日を書き換えた（12/1 → 12/2）」', logRows(w).some((l) => l[2] === '群馬' && l[3] === '10(12/2)七河L3' && l[4] === '開始日を書き換えた（12/1 → 12/2）'), JSON.stringify(logRows(w)));
+  check('群馬 10 はい：行数は変わらない', sh.getMaxRows() === 1027);
+}
+{
+  // いいえ
+  const w = world();
+  const sh = w.sheets['群馬'];
+  const before = sh.snapshot();
+  const alerts = run(w, '群馬', ['OK', 'NO']);
+  check('群馬 10 いいえ：シートは何も変わらない', sh.snapshot() === before);
+  check('群馬 10 いいえ：ログに「書き換えなかった」', logRows(w).some((l) => l[3] === '10(12/1)七河L3' && l[4] === '書き換えなかった（開始日 12/1 → 読む元 12/2）'), JSON.stringify(logRows(w)));
+  check('群馬 10 いいえ：終わりの文に「並びが崩れています」の案内', alerts[2].title === '0台足しました（開始日を書き換えた号機：0台）\n\n' + NOTICE, alerts[2].title);
+}
+{
+  // 書き換えで下へ動く：いなべ [13(12/2), 11(12/1)] の 13 が 11/30 に直された → 11 の下へ
+  const target = { 'いなべ': { blocks: [B('13(12/2)七河L3', 2026, 12, 2, '13|2026-12-02', '13のメモ'), B('11(12/1)七河L3', 2026, 12, 1, '11|2026-12-01', '11のメモ')] } };
+  const src = { 'いなべ': [SRC['いなべ'][1], { c: jst(2026, 11, 30), f: '13(11/30)七河L3', v: '13' }, ...SRC['いなべ'].slice(2)] };
+  const w = world({ target, src });
   const sh = w.sheets['いなべ'];
-  const alerts = run(w2, 'いなべ', ['OK']);
-  check('自社ロットが後から入った：確認画面の「A列を書き直す号機（1件）」', /■ A列を書き直す号機（1件）\n　・11\(12\/1\)七河L3 → 11\(12\/1\)七河L3 \/ 6P/.test(alerts[0].msg) && /■ 足す号機（0件）/.test(alerts[0].msg), alerts[0].msg);
-  check('自社ロットが後から入った：A列が「号機名（改行）6P」、行は増えない', A(sh, 2, 1) === '11(12/1)七河L3\n6P' && sh.getMaxRows() === 967 && A(sh, 2, 27) === '11|2026-12-01');
+  const alerts = run(w, 'いなべ', ['OK', 'YES']);
+  check('書き換えで下へ：13 が 11 の下へ動く', JSON.stringify(blocksOf(sh)) === JSON.stringify([['11(12/1)七河L3', '2026-12-01', '11|2026-12-01'], ['13(11/30)七河L3', '2026-11-30', '13|2026-11-30'], ['', '', 'お手本']]), JSON.stringify(blocksOf(sh)));
+  check('書き換えで下へ：中身もそろって動く、並びの案内は出ない', blockIntact(sh, 2, '11(12/1)七河L3', '11のメモ') && blockIntact(sh, 22, '13(11/30)七河L3', '13のメモ') && alerts[2].title === '0台足しました（開始日を書き換えた号機：1台）', alerts[2].title);
+}
+
+// ── 5. 古い日付の号機が後から来た → その日付の位置に入る ──────────────
+{
+  // いなべ [13(12/2), 11(12/1)] に、後から 21(11/30) と 22(12/2)（読む元で 13 より下）が来た
+  const target = { 'いなべ': { blocks: [B('13(12/2)七河L3', 2026, 12, 2, '13|2026-12-02', '13のメモ'), B('11(12/1)七河L3', 2026, 12, 1, '11|2026-12-01', '11のメモ')] } };
+  const src = { 'いなべ': [SRC['いなべ'][0], { c: jst(2026, 12, 2), f: '22(12/2)七河L3', v: '22' }, SRC['いなべ'][1], { c: jst(2026, 11, 30), f: '21(11/30)七河L3', v: '21' }, ...SRC['いなべ'].slice(2)] };
+  const w = world({ target, src });
+  const sh = w.sheets['いなべ'];
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('古い日付が後から：確認画面の「足す号機」は新しい順', /■ 足す号機（2件）\n　・22\(12\/2\)七河L3（開始 2026-12-02）\n　・21\(11\/30\)七河L3（開始 2026-11-30）/.test(alerts[0].msg), alerts[0].msg);
+  check('古い日付が後から：21(11/30) は 11 の下、22(12/2) は 13 の下（読む元の順）', JSON.stringify(names(sh)) === JSON.stringify(['13(12/2)七河L3', '22(12/2)七河L3', '11(12/1)七河L3', '21(11/30)七河L3', '(お手本)']), JSON.stringify(names(sh)));
+  check('古い日付が後から：どのかたまりも中身がそろっている', blockIntact(sh, 2, '13(12/2)七河L3', '13のメモ') && blockIntact(sh, 22, '22(12/2)七河L3') && blockIntact(sh, 42, '11(12/1)七河L3', '11のメモ') && blockIntact(sh, 62, '21(11/30)七河L3') && blockOk(sh, 82) && A(sh, 82, 27) === 'お手本');
+  check('古い日付が後から：「2台足しました」', alerts[1].title === '2台足しました', alerts[1].title);
+}
+{
+  // 南丹：同じ日の 1-1(12/1) が読む元で 5 と 2-2 の間に来た
+  const src = { '南丹': [SRC['南丹'][1], { c: jst(2026, 12, 1), f: '1-1(12/1)七河L3', v: '1-1' }, ...SRC['南丹'].slice(2)] };
+  const w = world({ src });
+  run(w, '南丹', ['OK']);
+  check('同じ日の号機：読む元の並びどおり 5 と 2-2 の間に入る', JSON.stringify(names(w.sheets['南丹'])) === JSON.stringify(['5(12/1)七河L3', '1-1(12/1)七河L3', '2-2(12/1)七河L3', '4(11/30)七河L3', '2-1(11/30)七河L3', '(お手本)']), JSON.stringify(names(w.sheets['南丹'])));
+}
+
+// ── 6. 並べ直す（群馬の今の並び：7・9・10・3-6）─────────────────────
+{
+  // 12/1 時点の読む元（10 は 12/1 で、読む元では 7 より上）で並べ直す → 10・7（同じ 12/1、読む元の順）・3-6・9
+  const src = { '群馬': [{ c: jst(2026, 12, 1), f: '10(12/1)七河L3', v: '10' }, ...SRC['群馬'].slice(1)] };
+  const w = world({ src });
+  const sh = w.sheets['群馬'];
+  const alerts = run(w, '群馬', ['OK'], 'gcbSort');
+  check('並べ直す：確認画面に並べ直したあとの順', alerts[0].set === 'OK_CANCEL' && /1\. 10\(12\/1\)七河L3（開始 2026-12-01）　← 42行目から\n2\. 7\(12\/1\)七河L3（開始 2026-12-01）　← 2行目から\n3\. 3-6\(11\/30\)七河L3（開始 2026-11-30）　← 62行目から\n4\. 9\(11\/29\)七河L3（開始 2026-11-29）　← 22行目から/.test(alerts[0].msg), alerts[0].msg);
+  check('並べ直す：10・7・3-6・9 の順になる', JSON.stringify(names(sh)) === JSON.stringify(['10(12/1)七河L3', '7(12/1)七河L3', '3-6(11/30)七河L3', '9(11/29)七河L3', '(お手本)']), JSON.stringify(names(sh)));
+  check('並べ直す：どのかたまりも中身（メモ・式・結合・キー）がそろって動く', blockIntact(sh, 2, '10(12/1)七河L3', '10のメモ') && blockIntact(sh, 22, '7(12/1)七河L3', '7のメモ') && blockIntact(sh, 42, '3-6(11/30)七河L3', '3-6のメモ') && blockIntact(sh, 62, '9(11/29)七河L3', '9のメモ') &&
+    A(sh, 2, 27) === '10|2026-12-01' && A(sh, 62, 27) === '9|2026-11-29' && A(sh, 82, 27) === 'お手本' && blockOk(sh, 82));
+  check('並べ直す：「並べ直しました（動かしたかたまり：2個）」', alerts[1].title === '並べ直しました（動かしたかたまり：2個）', alerts[1].title);
+  check('並べ直す：ログに動かしたかたまり', logRows(w).filter((l) => /^並べ直しで動かした/.test(l[4])).length === 2);
+  const again = run(w, '群馬', [], 'gcbSort');
+  check('並べ直す：もう一度押すと「並びはそろっています（4台）」', again.length === 1 && again[0].title === '並びはそろっています（4台）', JSON.stringify(again));
+  const imp = run(w, '群馬', [], 'gcbImport');
+  check('並べ直したあとの取込：「新しい号機はありません」で、並びの案内は出ない', imp.length === 1 && imp[0].title === '新しい号機はありません', JSON.stringify(imp));
+}
+{
+  const src = { '群馬': [{ c: jst(2026, 12, 1), f: '10(12/1)七河L3', v: '10' }, ...SRC['群馬'].slice(1)] };
+  const w = world({ src });
+  const before = w.sheets['群馬'].snapshot();
+  const n = logRows(w).length;
+  const alerts = run(w, '群馬', ['CANCEL'], 'gcbSort');
+  check('並べ直す キャンセル：何も変わらず、ログも増えない', alerts.length === 1 && w.sheets['群馬'].snapshot() === before && logRows(w).length === n);
+  // 取込で並びの崩れを案内する（新しい号機なし）
+  const imp = run(w, '群馬', [], 'gcbImport');
+  check('取込で並びの崩れを案内：「新しい号機はありません」＋案内', imp.length === 1 && imp[0].title === '新しい号機はありません\n\n' + NOTICE, JSON.stringify(imp));
+}
+
+// ── 7. 安全装置：浮いている画像・グラフ・図形があるときは動かさない ─────────
+const GUNMA_SRC_121 = { '群馬': [{ c: jst(2026, 12, 1), f: '10(12/1)七河L3', v: '10' }, ...SRC['群馬'].slice(1)] };
+for (const kind of ['image', 'chart', 'drawing']) {
+  const w = world({ src: GUNMA_SRC_121 });
+  const sh = w.sheets['群馬'];
+  sh.floating.push({ kind, row: 47 }); // 42行目のかたまり（10）の中
+  const before = sh.snapshot();
+  const alerts = run(w, '群馬', [], 'gcbSort');
+  check(`安全装置（並べ直す・${kind}）：動かさずに止めて案内`, alerts.length === 1 && alerts[0].title === '42行目のかたまりに、セルの上に置いたままの写真があります。写真を右クリック →「選択したセルに画像を置く」でセルに入れてから、もう一度押してください\n（並べ直しは行っていません）', JSON.stringify(alerts));
+  check(`安全装置（並べ直す・${kind}）：シートは何も変わらない`, sh.snapshot() === before);
+}
+{
+  // 動かさない範囲（一番上の 7 のかたまり）にある浮いている画像は止めない（読む元で 7 が 10 より上の場合）
+  const w = world({ src: { '群馬': [SRC['群馬'][1], { c: jst(2026, 12, 1), f: '10(12/1)七河L3', v: '10' }, ...SRC['群馬'].slice(2)] } });
+  const sh = w.sheets['群馬'];
+  sh.floating.push({ kind: 'image', row: 5 });
+  const alerts = run(w, '群馬', ['OK'], 'gcbSort');
+  check('安全装置：動かさないかたまりの画像なら並べ直す', alerts[1] && alerts[1].title === '並べ直しました（動かしたかたまり：2個）' && sh.floating[0].row === 5, JSON.stringify(alerts));
+}
+{
+  // 開始日の書き換えで位置を直すとき：動く範囲に浮いている画像 → 何も書かずに止める
+  const w = world();
+  const sh = w.sheets['群馬'];
+  sh.floating.push({ kind: 'image', row: 30 }); // 22行目のかたまり（9）。10 が 42行目から2行目へ動くと、間の 9 もずれる
+  const before = sh.snapshot();
+  const n = logRows(w).length;
+  const alerts = run(w, '群馬', ['OK', 'YES']);
+  check('安全装置（開始日の書き換え）：止めて案内（取込は行っていません）', alerts[2].title === '22行目のかたまりに、セルの上に置いたままの写真があります。写真を右クリック →「選択したセルに画像を置く」でセルに入れてから、もう一度押してください\n（取込は行っていません）', JSON.stringify(alerts[2]));
+  check('安全装置（開始日の書き換え）：シートは何も変わらない', sh.snapshot() === before);
+  check('安全装置（開始日の書き換え）：ログに「止めた」', logRows(w).length === n + 1 && /^止めた：22行目のかたまりに浮いている写真/.test(logRows(w)[n][4]), JSON.stringify(logRows(w)));
+}
+{
+  // 新しい号機を足すだけのときは、浮いている画像があっても止めない（画像は一緒に下へずれる）
+  const w = world();
+  const sh = w.sheets['いなべ'];
+  sh.floating.push({ kind: 'image', row: 10 });
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('安全装置：足すだけなら止めない。画像も20行下へずれて 11 のかたまりに残る', alerts[1].title === '1台足しました' && sh.floating[0].row === 30 && A(sh, 22, 1) === '11(12/1)七河L3', JSON.stringify(alerts));
+}
+
+// ── 8. 前からある確かめ（自社ロット・空の行・エラー・キャンセル・拠点以外・1月・形の崩れ）────
+{
+  const src = { 'いなべ': SRC['いなべ'].slice(1).map((r) => (r.v === '11' ? { ...r, i: '6P' } : r)) };
+  const w = world({ src });
+  const sh = w.sheets['いなべ'];
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('自社ロットが後から入った：A列を「号機名（改行）6P」に書き直す', /■ A列を書き直す号機（1件）\n　・11\(12\/1\)七河L3 → 11\(12\/1\)七河L3 \/ 6P/.test(alerts[0].msg) && A(sh, 2, 1) === '11(12/1)七河L3\n6P' && sh.getMaxRows() === 967, alerts[0].msg);
   check('自社ロットが後から入った：「0台足しました（A列を書き直した号機：1台）」', alerts[1].title === '0台足しました（A列を書き直した号機：1台）', alerts[1].title);
 }
-
-// ── 6. 開始日が直された（いなべ 11 を 12/1 → 12/2）→ 足さずに要確認 ─────
 {
-  const w = world();
-  run(w, 'いなべ', []);
-  const src = SRC['いなべ'].map((r) => (r.v === '11' ? { ...r, c: jst(2026, 12, 2), f: '11(12/2)七河L3' } : r));
-  const id = M.idOf(M.URLS['いなべ']);
-  w.files[id] = M.makeSourceSpreadsheet(id, 'いなべ', src.map((r) => ({ ...r, c: new Date(r.c) })));
-  const sh = w.sheets['いなべ'];
-  const before = sh.snapshot();
-  const alerts = run(w, 'いなべ', ['OK']);
-  check('開始日が直された：足さずに「要確認」として一覧に出す', /■ 足す号機（0件）/.test(alerts[0].msg) && /11\(12\/2\)七河L3：要確認：開始日が直された可能性があります（かたまり「11\(12\/1\)七河L3」の日付 2026-12-01 と、読む元の 2026-12-02 が違います）/.test(alerts[0].msg), alerts[0].msg);
-  check('開始日が直された：シートは変わらない', sh.snapshot() === before);
-  check('開始日が直された：ログに要確認を残す', logRows(w).some((l) => l[3] === '11(12/2)七河L3' && /^要確認/.test(l[4])));
+  const src = { '南丹': [SRC['南丹'][0], { c: jst(2026, 12, 2), f: '', v: '' }, ...SRC['南丹'].slice(1)] };
+  const w = world({ src });
+  const alerts = run(w, '南丹', ['OK']);
+  check('途中の行（V列が空）：理由付きで飛ばし、ほかの新しい号機は足す', /■ 飛ばした行と理由（1件）\n　・\(号機名なし\)：2026年 5行目：F列（号機）が空・V列（号機番号）が空/.test(alerts[0].msg) && alerts[1].title === '1台足しました' && A(w.sheets['南丹'], 2, 1) === '2-3(12/2)七河L3', alerts[0].msg);
 }
-
-// ── 7. 途中の行（V列が空）→ 飛ばして理由を出す。ほかの号機は足す ─────────
 {
-  const src = { '群馬': [
-    { c: jst(2026, 12, 2), f: '7(12/2)七河L3', v: '7' },
-    { c: jst(2026, 12, 2), f: '', v: '' }, // 入力途中（V列が空なので F列の式も空）
-    ...SRC['群馬'],
-  ] };
-  const w = world(src);
-  const sh = w.sheets['群馬'];
-  const alerts = run(w, '群馬', ['OK']);
-  check('V列が空の行：「飛ばした行と理由」に行番号と理由', /■ 飛ばした行と理由（1件）\n　・\(号機名なし\)：2026年 5行目：F列（号機）が空・V列（号機番号）が空/.test(alerts[0].msg), alerts[0].msg);
-  check('V列が空の行：ほかの新しい号機（7）は足す', alerts[1].title === '1台足しました' && A(sh, 2, 1) === '7(12/2)七河L3' && A(sh, 22, 1) === '10(12/1)七河L3');
-}
-
-// ── 8. C列がエラー・F列がエラーの行は飛ばす。対象外の日付の行は出さない ─────
-{
-  const src = { 'いなべ': [{ c: '#REF!', f: '#REF!', v: '20' }, { c: jst(2026, 11, 29), f: '#N/A', v: '21' }, ...SRC['いなべ']] };
-  const w = world(src);
+  const src = { 'いなべ': [{ c: '#REF!', f: '#REF!', v: '20' }, { c: jst(2026, 11, 28), f: '#N/A', v: '21' }, ...SRC['いなべ']] };
+  const w = world({ src });
   const alerts = run(w, 'いなべ', ['CANCEL']);
-  check('エラーの行：C列がエラーの行は理由付きで出す', /C列（栽培開始日）がエラー/.test(alerts[0].msg), alerts[0].msg);
-  check('エラーの行：11/29（対象外の日付）の行は一覧に出さない', !/2026年 5行目/.test(alerts[0].msg));
+  check('エラーの行：C列がエラーの行は理由付きで出し、11/28（対象外）の行は出さない', /C列（栽培開始日）がエラー/.test(alerts[0].msg) && !/2026年 5行目/.test(alerts[0].msg), alerts[0].msg);
 }
-
-// ── 9. キャンセル → 何も変わらない ────────────────────────────
-{
-  const src = { 'いなべ': [{ c: jst(2026, 12, 2), f: '14(12/2)七河L3', v: '14' }, ...SRC['いなべ']] };
-  const w = world(src);
-  const snaps = Object.fromEntries(Object.entries(w.sheets).map(([k, s]) => [k, s.snapshot()]));
-  const sheetCount = w.target.sheets.length;
-  const alerts = run(w, 'いなべ', ['CANCEL']);
-  check('キャンセル：確認画面のあと何も出さない', alerts.length === 1 && alerts[0].set === 'OK_CANCEL');
-  check('キャンセル：3つのシートとも変わらない（AA列も足さない）', Object.entries(w.sheets).every(([k, s]) => s.snapshot() === snaps[k]));
-  check('キャンセル：取込ログのシートも作らない', w.target.sheets.length === sheetCount && !w.target.getSheetByName('取込ログ'));
-}
-
-// ── 10. 拠点のシート以外で押す → 案内だけ ───────────────────────
 {
   const w = world();
   const snaps = Object.fromEntries(Object.entries(w.sheets).map(([k, s]) => [k, s.snapshot()]));
-  const alerts = run(w, null, [], '実温度と設定温度');
-  check('拠点以外のシート：「拠点のシートを開いてから押してください」', alerts.length === 1 && alerts[0].title === '拠点のシートを開いてから押してください');
-  check('拠点以外のシート：何も変わらない', Object.entries(w.sheets).every(([k, s]) => s.snapshot() === snaps[k]) && !w.target.getSheetByName('取込ログ'));
+  const n = logRows(w).length;
+  const alerts = run(w, '群馬', ['CANCEL']);
+  check('取込 キャンセル：はい／いいえも聞かず、3シートともログも変わらない', alerts.length === 1 && Object.entries(w.sheets).every(([k, s]) => s.snapshot() === snaps[k]) && logRows(w).length === n);
 }
-
-// ── 11. 1月は前の年の行も読む / URL が空の年は飛ばす ───────────────
-{
+for (const fn of ['gcbImport', 'gcbSort']) {
   const w = world();
-  const g = M.loadGas({ target: w.target, files: w.files, now: jst(2027, 1, 10) }); // 2027年の行は URL が空
+  const snaps = Object.fromEntries(Object.entries(w.sheets).map(([k, s]) => [k, s.snapshot()]));
+  const alerts = run(w, null, [], fn, '実温度と設定温度');
+  check(`拠点以外のシート（${fn}）：案内だけで何も変わらない`, alerts.length === 1 && alerts[0].title === '拠点のシートを開いてから押してください' && Object.entries(w.sheets).every(([k, s]) => s.snapshot() === snaps[k]));
+}
+{
+  const w = world({ src: { 'いなべ': SRC['いなべ'].slice(1) } });
+  const g = M.loadGas({ target: w.target, files: w.files, now: jst(2027, 1, 10) });
   w.target.active = w.sheets['いなべ'];
   g.api.gcbImport();
-  check('1月：2027年の URL が空でも 2026年の行を読む（新しい号機なし）', g.alerts.length === 1 && g.alerts[0].title === '新しい号機はありません', JSON.stringify(g.alerts));
-  const w2 = world();
-  const g2 = M.loadGas({ target: w2.target, files: w2.files, now: jst(2027, 2, 1) });
-  w2.target.active = w2.sheets['いなべ'];
+  check('1月：2027年の URL が空でも 2026年の行を読む', g.alerts.length === 1 && g.alerts[0].title === '新しい号機はありません', JSON.stringify(g.alerts));
+  const g2 = M.loadGas({ target: w.target, files: w.files, now: jst(2027, 2, 1) });
   g2.api.gcbImport();
-  check('2月：今年（2027年）の URL が空なら案内を出して何も変えない', g2.alerts.length === 1 && /今年の読む元（URL）が見つかりません/.test(g2.alerts[0].title) && w2.sheets['いなべ'].getMaxColumns() === 26);
+  check('2月：今年の URL が空なら案内', g2.alerts.length === 1 && /今年の読む元（URL）が見つかりません/.test(g2.alerts[0].title));
 }
-
-// ── 12. かたまりの形が崩れているときは止める ───────────────────────
 {
   const w = world();
   const sh = w.sheets['群馬'];
   sh.merges = sh.merges.filter((m) => !(m.r === 22 && m.c === 1));
   const before = sh.snapshot();
-  const alerts = run(w, '群馬', []);
+  const alerts = run(w, '群馬', [], 'gcbSort');
   check('形が崩れている：22行目を名指しして止め、何も変えない', alerts.length === 1 && /^22行目からのかたまりの形が崩れています/.test(alerts[0].title) && sh.snapshot() === before);
 }
 
