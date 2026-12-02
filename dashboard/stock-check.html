@@ -379,11 +379,20 @@
 (function(){
   'use strict';
 
-  /* ===================== 読み取り元（月が増えるたびに足す） ===================== */
-  // 「2026年ファーム売上高・収穫量」。拠点×月のタブ（gid）と、移動表がある「○月対見込」タブ（gid）。
-  // anchorOnly:true の月は、翌月の開始在庫（前月末の在庫）を読むためだけに使う（表示の月には選べない）。
-  var SALES_FILE_ID = '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c';
-  var SOURCES = {
+  /* ===================== 読み取り元 ===================== */
+  // 月ごとのタブの URL は、DB共有の「URL_ファーム売上高・収穫量」タブから読む（月が増えたら、その表に1行足すだけ）。
+  //   1行目が見出し（列は位置ではなく見出し「対見込」「いなべ」「群馬」「南丹」で探す）、A列が年月（「2026/12」の形）。
+  //   各セルはタブの URL。URL からファイル ID と gid を取り出す（年が替わって別のファイルになっても動くように、行ごとに読む）。
+  //   拠点3つの URL がそろっていない行は「登録なし」。対見込が空の月は移動なしとして扱う。
+  //   いちばん古い登録の月は、翌月の開始在庫（前月末の在庫）を読むためだけに使う（anchorOnly。表示の月には選べない）。
+  // DB共有が読めないときは、下の FALLBACK_SOURCES（2026年6〜11月）で表示を続ける。
+  var DB_SHARE_FILE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
+  var DB_SOURCES_GID = '1551878149'; // 「URL_ファーム売上高・収穫量」タブ
+  var SALES_FILE_ID = '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c'; // 2026年ファーム売上高・収穫量（FALLBACK_SOURCES の gid のファイル）
+  // 月 → { anchorOnly?, sites: { 拠点: {id, gid} }, taimi: {id, gid} | null }。loadSources() で入れる
+  var SOURCES = {};
+  var sourcesFallback = false; // DB共有が読めず FALLBACK_SOURCES を使っているとき true
+  var FALLBACK_SOURCES = {
     '2026-06': { anchorOnly: true, sites: { 'いなべ': '790288201', '群馬': '1365732734', '南丹': '1827976353' } },
     '2026-07': { sites: { 'いなべ': '893422909',  '群馬': '449316865',  '南丹': '2085953171' }, taimi: '2010023692' },
     '2026-08': { sites: { 'いなべ': '1717849701', '群馬': '1821704623', '南丹': '1035249366' }, taimi: '1072966250' },
@@ -392,6 +401,53 @@
     '2026-11': { sites: { 'いなべ': '140203273',  '群馬': '60188881',   '南丹': '1898984985' }, taimi: '760891261' }
   };
   var SITES = ['いなべ', '群馬', '南丹'];
+
+  // タブの URL（…/spreadsheets/d/<ファイルID>/edit?gid=<gid>#gid=<gid>）→ { id, gid }。読めなければ null
+  function srcFromUrl(url){
+    var s = String(url == null ? '' : url).trim();
+    var id = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(s), gid = /[?#&]gid=(\d+)/.exec(s);
+    return id && gid ? { id: id[1], gid: gid[1] } : null;
+  }
+  // FALLBACK_SOURCES（gid だけ）を SOURCES の形（{id, gid}）にする
+  function fallbackSources(){
+    var out = {};
+    Object.keys(FALLBACK_SOURCES).forEach(function(k){
+      var f = FALLBACK_SOURCES[k], e = { sites: {}, taimi: f.taimi ? { id: SALES_FILE_ID, gid: f.taimi } : null };
+      if (f.anchorOnly) e.anchorOnly = true;
+      SITES.forEach(function(s){ e.sites[s] = { id: SALES_FILE_ID, gid: f.sites[s] }; });
+      out[k] = e;
+    });
+    return out;
+  }
+  // DB共有「URL_ファーム売上高・収穫量」の表（CSV の2次元配列）→ SOURCES。
+  // 見出しに拠点の列が無い・登録のある月が1つも無いときはエラーにする（呼び出し側で FALLBACK_SOURCES に切り替える）
+  function parseSourcesTable(rows){
+    var head = (rows[0] || []).map(normText);
+    var cTaimi = head.indexOf('対見込'), cSite = {};
+    SITES.forEach(function(s){ cSite[s] = head.indexOf(s); });
+    var lack = SITES.filter(function(s){ return cSite[s] < 0; });
+    if (lack.length) throw new Error('見出しに ' + lack.join('・') + ' の列がありません');
+    var out = {};
+    rows.slice(1).forEach(function(row){
+      var m = /^(\d{4})\/(\d{1,2})(?:\/\d{1,2})?$/.exec(String(row[0] == null ? '' : row[0]).trim());
+      if (!m || +m[2] < 1 || +m[2] > 12) return;
+      var e = { sites: {}, taimi: cTaimi >= 0 ? srcFromUrl(row[cTaimi]) : null }, ok = true;
+      SITES.forEach(function(s){ var x = srcFromUrl(row[cSite[s]]); if (x) e.sites[s] = x; else ok = false; });
+      if (ok) out[m[1] + '-' + pad2(+m[2])] = e; // 拠点の URL がそろっていない行は「登録なし」
+    });
+    var keys = Object.keys(out).sort();
+    if (!keys.length) throw new Error('URL が登録されている月がありません');
+    out[keys[0]].anchorOnly = true;
+    return out;
+  }
+  // 起動時に1回だけ読む。読めなければ FALLBACK_SOURCES を使う
+  function loadSources(){
+    return fetchCsv({ id: DB_SHARE_FILE_ID, gid: DB_SOURCES_GID }).then(function(rows){
+      SOURCES = parseSourcesTable(rows); sourcesFallback = false;
+    }).catch(function(){
+      SOURCES = fallbackSources(); sourcesFallback = true;
+    });
+  }
   var OUTLIER_FACTOR = 3; // 中央値のこの倍数を超えたら要確認
 
   /* ===================== ギャップの内訳の係数（測定値） ===================== */
@@ -447,8 +503,9 @@
   var csvCache = {};
   // gviz/tq(sheet=名前指定)は古い内容を長時間キャッシュするため、gid指定のexportを使う
   // （shiitake-shipment-plan.htmlのfetchCsvSheet()と同じ理由）
-  function fetchCsv(gid){
-    var url = 'https://docs.google.com/spreadsheets/d/' + SALES_FILE_ID + '/export?format=csv&gid=' + gid;
+  // src：{ id: ファイルID, gid }
+  function fetchCsv(src){
+    var url = 'https://docs.google.com/spreadsheets/d/' + src.id + '/export?format=csv&gid=' + src.gid;
     if (!csvCache[url]){
       csvCache[url] = fetch(url, { cache: 'no-store' }).then(function(res){
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -840,7 +897,8 @@
           Object.keys(days).forEach(function(d){ data[s][d] = days[d]; });
         }).catch(function(err){ failed.push(s + ' ' + monthLabel(key) + '：' + (err && err.message || err)); }));
       });
-      if (SOURCES[key].taimi){
+      // 開始在庫を読むためだけの月（anchorOnly）の移動表は使わない（その月の日は表示しないため）
+      if (SOURCES[key].taimi && !SOURCES[key].anchorOnly){
         jobs.push(fetchCsv(SOURCES[key].taimi).then(function(rows){
           var r = parseMovementTable(rows, key);
           moves = moves.concat(r.moves); direct = direct.concat(r.direct);
@@ -1194,9 +1252,10 @@
     }
     var msg = document.getElementById('msg'), h = '';
     if (state.failed.length) h += '<div class="warn">読み込めなかったタブがあります：<br>' + state.failed.map(esc).join('<br>') + '</div>';
+    if (sourcesFallback) h += '<div class="warn">DB共有が読めないため、登録済みの月だけ表示しています。</div>';
     var latest = Object.keys(SOURCES).sort().filter(function(k){ return !SOURCES[k].anchorOnly; }).pop();
     var tk = todayIso().slice(0, 7);
-    if (tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'のタブが SOURCES に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
+    if (latest && tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'の URL が DB共有（URL_ファーム売上高・収穫量）に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
     msg.innerHTML = h;
     state.rows = buildRows();
     document.getElementById('adjCount').textContent = '登録済みの調整：' + state.adjustments.filter(function(a){ return !isDeleted(a); }).length + '件';
@@ -1566,7 +1625,8 @@
   // テスト用に、計算の関数を公開する（画面の動作には使わない）。
   // setAdjustments は画面上の一時的な差し替えのみ（保存はしない）。
   window.__stockCheck = {
-    SOURCES: SOURCES, parseCsv: parseCsv, parseSiteMonthTab: parseSiteMonthTab, parseMovementTable: parseMovementTable,
+    get SOURCES(){ return SOURCES; }, FALLBACK_SOURCES: FALLBACK_SOURCES, parseSourcesTable: parseSourcesTable,
+    isSourcesFallback: function(){ return sourcesFallback; }, parseCsv: parseCsv, parseSiteMonthTab: parseSiteMonthTab, parseMovementTable: parseMovementTable,
     computeFlags: computeFlags, computeCycle: computeCycle, computeDaily: computeDaily, sumAdjustments: sumAdjustments,
     moistureLoss: moistureLoss, computeGap: computeGap, measuredCoef: measuredCoef, GAP_MEASURED: GAP_MEASURED,
     buildCycles: buildCycles, buildDayCycles: buildDayCycles, weekOf: weekOf, dayBounds: dayBounds, selectableMonths: selectableMonths, getAdjustments: getAdjustments,
@@ -1574,7 +1634,7 @@
     getState: function(){ return state; }
   };
 
-  init();
+  loadSources().then(init); // 月ごとのタブの URL（DB共有）を読んでから始める
 })();
 </script>
 </body>
