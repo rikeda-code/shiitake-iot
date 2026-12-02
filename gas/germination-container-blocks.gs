@@ -21,7 +21,7 @@
  */
 
 // ── 設定（日付はここ1か所でまとめる）──────────────────────────
-const GCB_CUTOFF_DATE = '2026-11-30'; // 栽培開始日がこの日以降（この日を含む）の号機を取り込む
+const GCB_CUTOFF_DATE = '2026-11-29'; // 栽培開始日がこの日以降（この日を含む）の号機を取り込む
 
 const GCB_DB_SHARE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
 const GCB_URL_SHEET_NAME = 'URL_号機別_収穫実績集計';
@@ -51,7 +51,7 @@ const GCB_COL_V = 22; // 号機番号
 /** ファイルを開いたときに「発芽進捗」メニューを出す */
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('発芽進捗')
+    .createMenu('🔴発芽進捗')
     .addItem('取込', 'gcbImport')
     .addToUi();
 }
