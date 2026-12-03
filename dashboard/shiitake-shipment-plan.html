@@ -961,6 +961,7 @@
   var DB_SHARE_SHEET_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
   var GRADE_RATIO_SHEET_GID = '1773303848'; // 「収穫_秀優比率」タブ
   var STOCK_URL_SHEET_GID = '717295394'; // 「URL_在庫管理表」タブ（1行目=見出し:A「出荷量」・B以降に拠点名、以降の行=年×拠点のファイルURL）
+  var FARM_SALES_URL_SHEET_GID = '1551878149'; // 「ファーム売上高・収穫量」タブ（1行目=見出し:B以降に「対見込」・拠点名、A列=年月「2026/12」、セル=月ごとのタブのURL）
   var HARVEST_URL_SHEET_GID = '1996914203'; // 「URL_収穫管理表」タブ（1行目の見出しが拠点名の列を使う）
   var HARVEST_TARGET_GID = '676064999'; // 各月の外部スプレッドシート内「収獲目標値」タブ（固定。URLにgidがあればそちらを使う）
   var STOCK_DASH = '－';
@@ -970,7 +971,8 @@
   // gid（在庫ファイルは拠点ごとに別ファイルなのでgidも別）、orderGid＝販売抽出シート
   // (商品別)の拠点ごとの受注タブのgid、harvestUrlColumn＝「URL_収穫管理表」タブで読む見出し列名、
   // dailyTotal＝拠点ごとの日別の収穫合計予測値の取得先。{id, gid}なら「転写」タブ（年月の列×日番号の行）、
-  // {type:'monthlySheets', id, gids}なら月ごとのシート（日付・収穫見込の列。直近工数計画の南丹と同じ元）。
+  // {type:'monthlySheets', sourceColumn, id, gids}なら月ごとのシート（日付・収穫見込の列。直近工数計画の南丹と同じ元。
+  // 場所はDB共有「ファーム売上高・収穫量」のsourceColumn列から読み、id・gidsは読めないときの予備）。
   // 南丹だけ次の2つが違う：masterGid＝在庫ファイルの「マスターシート」タブのgid（あれば製品在庫を
   // 品目ごとの「箱数×1cs重量」で計算する。無ければallocationGidの按分ルール）、
   // productBreakdown2L＝パネル1の2Lの内訳（「2L」「3L」の行）の製品在庫の品目と係数（南丹は無し。品目の計算から出す）、
@@ -1004,10 +1006,11 @@
       masterGid: '1337213550', orderGid: '24647903',
       harvestUrlColumn: '南丹',
       gradeForecast: false,
-      // 「2026年ファーム売上高・収穫量」の月ごとのシート。月が増えるたびに年月→gidを足す
-      // （直近工数計画のFORECAST_HARVEST_SOURCES['南丹']と同じ元。そちらは今は2026.10のみ）
-      dailyTotal: { type: 'monthlySheets', id: '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c',
-        gids: { '2026.10': '1061657376', '2026.11': '1898984985' } },
+      // 「ファーム売上高・収穫量」の月ごとのシート（「南丹◯月売上高 ＆ 収穫量」）。場所はDB共有
+      // 「ファーム売上高・収穫量」タブのsourceColumn（「南丹」）列から読む（月が増えたら、その表に1行足すだけ）。
+      // id・gidsは、DB共有が読めないときだけ使う予備の一覧（直近工数計画のFORECAST_HARVEST_SOURCES['南丹']と同じ元）
+      dailyTotal: { type: 'monthlySheets', sourceColumn: '南丹', id: '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c',
+        gids: { '2026.10': '1061657376', '2026.11': '1898984985', '2026.12': '1275227854' } },
     },
   };
   // 詳細（収穫見込：手入力）のIIFEが、本体が対応している拠点の一覧を食い違いなく
@@ -1545,20 +1548,66 @@
     }
   }
 
+  // DB共有「ファーム売上高・収穫量」タブ（json）の column 列（1行目の見出しで探す）から、
+  // 年月（"2026.12"の形。A列の「2026/12」から作る）→{id, gid}（セルのURLから取り出す）を作る。
+  // 見出しにその列が無い・URLのある月が1つも無いときはエラー（呼び出し側で予備の一覧にする）
+  function parseFarmSalesSources(json, column){
+    var rows = (json && json.table && json.table.rows) || [];
+    var head = (rows[0] && rows[0].c) || [];
+    var col = -1;
+    for (var h = 1; h < head.length; h++) {
+      if (head[h] && String(head[h].v == null ? '' : head[h].v).replace(/\s+/g, '') === column) { col = h; break; }
+    }
+    if (col < 0) throw new Error('見出しに ' + column + ' の列がありません');
+    var map = {}, any = false;
+    for (var i = 1; i < rows.length; i++) {
+      var c = (rows[i] && rows[i].c) || [];
+      var ym = /^(\d{4})\/(\d{1,2})(?:\/\d{1,2})?$/.exec(String(c[0] && c[0].v != null ? c[0].v : '').trim());
+      if (!ym || +ym[2] < 1 || +ym[2] > 12) continue;
+      var url = String(c[col] && c[col].v != null ? c[col].v : '');
+      var id = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(url), gid = /[?#&]gid=(\d+)/.exec(url);
+      if (!id || !gid) continue; // URLが無い月は「登録なし」
+      map[+ym[1] + '.' + (+ym[2])] = { id: id[1], gid: gid[1] };
+      any = true;
+    }
+    if (!any) throw new Error('URL が登録されている月がありません');
+    return map;
+  }
+  // DB共有「ファーム売上高・収穫量」タブはページを開いている間1回だけ読む（拠点の列ごとに解釈する）
+  var farmSalesTablePromise = null;
+  // 月ごとのシートの場所 {id, gid}。DB共有から読めればその表だけを使い（その月の行が無ければnull）、
+  // 読めないときはdailyTotal.id・gids（予備の一覧）を使う
+  async function resolveMonthlySheetSource(key, dailyTotal){
+    if (dailyTotal.sourceColumn) {
+      if (!farmSalesTablePromise) farmSalesTablePromise = fetchCsvSheet(DB_SHARE_SHEET_ID, FARM_SALES_URL_SHEET_GID);
+      try {
+        var map = parseFarmSalesSources(await farmSalesTablePromise, dailyTotal.sourceColumn);
+        return map[key] || null;
+      } catch (e) {
+        console.warn('DB共有「ファーム売上高・収穫量」が読めないため、予備の一覧を使います：', e && e.message);
+      }
+    }
+    var gid = dailyTotal.gids && dailyTotal.gids[key];
+    return gid ? { id: dailyTotal.id, gid: gid } : null;
+  }
+
   // 指定日の収穫合計予測値を拠点ごとの「転写」タブ（dailyTotal＝{id, gid}）から取得する。
   // 「転写」タブは当日〜8日後の間で使い回すため、呼び出し側からcacheを渡す
   // （cacheは呼び出しごとに新規に作られるため、拠点が変わっても前の拠点の内容を
   // 引き継がない＝拠点ごとに分かれている）
   // 月ごとのシート（南丹）：見出し行（先頭10行以内で「日付」「収穫見込」の列がある行）の下から、
-  // "11/01(日)"形式の日付が一致する行の収穫見込を読む。その月のgidが未登録・見出しが無い・
+  // "11/01(日)"形式の日付が一致する行の収穫見込を読む。その月の場所が分からない・見出しが無い・
   // 日付が無い場合はnull
   async function fetchMonthlySheetHarvestTotal(date, cache, dailyTotal){
     var key = yearMonthKey(date);
-    var gid = dailyTotal.gids && dailyTotal.gids[key];
-    if (!gid) return null;
     cache.monthly = cache.monthly || {};
-    if (!cache.monthly[key]) cache.monthly[key] = fetchCsvSheet(dailyTotal.id, gid);
+    if (!cache.monthly[key]) {
+      cache.monthly[key] = resolveMonthlySheetSource(key, dailyTotal).then(function(src){
+        return src ? fetchCsvSheet(src.id, src.gid) : null;
+      });
+    }
     var json = await cache.monthly[key];
+    if (!json) return null;
     var rows = (json.table && json.table.rows) || [];
     var dateIdx = -1, kgIdx = -1, headerRow = -1;
     for (var r = 0; r < Math.min(rows.length, 10) && headerRow < 0; r++) {
@@ -1923,6 +1972,7 @@
     buildSalesPlanLayout: buildSalesPlanLayout,
     readSalesPlan: readSalesPlan,
     computeProductBreakdown2L: computeProductBreakdown2L,
+    parseFarmSalesSources: parseFarmSalesSources,
   });
 
   // targetDate（基準日の前日。M・L・2L・袋の製品在庫・生在庫列は、既存のHTML構造上

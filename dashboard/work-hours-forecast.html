@@ -652,6 +652,8 @@
   };
   var DB_SHARE_SHEET_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
   var STD_WORK_HOURS_SHEET = { id: DB_SHARE_SHEET_ID, gid: '264266810' }; // DB共有「標準工数設定」
+  // DB共有「ファーム売上高・収穫量」(1行目=見出し:B以降に「対見込」・拠点名、A列=年月「2026/12」、セル=月ごとのタブのURL)
+  var FARM_SALES_URL_SHEET = { id: DB_SHARE_SHEET_ID, gid: '1551878149' };
   // DB共有「販売抽出シート(商品別)」の参照先一覧(拠点／区分／URL)。ここから実績・受注の
   // タブのURL(id・gid)を取り出して使う(URL自体はコードに直接書かない)
   var SHIPPING_SALES_URL_SHEET = { id: DB_SHARE_SHEET_ID, gid: '1130067935' };
@@ -723,13 +725,14 @@
   // 日別収穫kgの取得先（拠点ごと）。typeで取得方式を切り替える：
   // 'yearMonthColumns'=いなべ・群馬(1シートの年月列×日番号行。群馬は転写シートに
   // 年月の列を追加すれば自動で反映)、
-  // 'monthlySheets'=南丹(「2026年ファーム売上高・収穫量」の月ごとのシートを
-  // 年月→gidで手動管理。シート一覧の仕組みができるまでは月を追加するたびにここに足す)
+  // 'monthlySheets'=南丹(「ファーム売上高・収穫量」の月ごとのシート。場所はDB共有
+  // 「ファーム売上高・収穫量」タブのsourceColumn列(「南丹」)から読む。月が増えたら、その表に1行足すだけ。
+  // id・gidsは、DB共有が読めないときだけ使う予備の一覧)
   var FORECAST_HARVEST_SOURCES = {
     'いなべ': { type: 'yearMonthColumns', id: '1B7XEllKSlCEfkBPmNf_fvAz48I6XvMS3hfT_Dy4w_Tw', gid: '1164843574' },
     '群馬': { type: 'yearMonthColumns', id: '1iZK3xgGkPhXTlnx_DGunW8YQ8bZZFE-r_5Si513r46Y', gid: '1272257227' }, // 2026.5群馬収穫計画「転写」
-    '南丹': { type: 'monthlySheets', id: '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c',
-             gids: { '2026.10': '1061657376', '2026.11': '1898984985' } }, // 南丹10月・11月売上高＆収穫量
+    '南丹': { type: 'monthlySheets', sourceColumn: '南丹', id: '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c',
+             gids: { '2026.10': '1061657376', '2026.11': '1898984985', '2026.12': '1275227854' } }, // 南丹10月〜12月売上高＆収穫量
   };
   // 勤務表の取得先（拠点ごと）。いなべは従来どおりSHIFT_SHEET_ID/SHIFT_SHEET_GID/
   // SHIFT_GAS_URLを使うため、ここにはエントリを持たない。群馬は月度（11日〜翌月10日）・
@@ -1582,7 +1585,51 @@
     if (cache.warnings.indexOf(msg) === -1) cache.warnings.push(msg);
   }
 
-  // 群馬型：「2026年ファーム売上高・収穫量」の年月ごとのシート(gids)から、該当日の
+  // DB共有「ファーム売上高・収穫量」タブ(json)のcolumn列(1行目の見出しで探す)から、
+  // 年月("2026.12"の形。A列の「2026/12」から作る)→{id, gid}(セルのURLから取り出す)を作る。
+  // 見出しにその列が無い・URLのある月が1つも無いときはエラー(呼び出し側で予備の一覧にする)
+  // (shiitake-shipment-plan.htmlのparseFarmSalesSources()と同じ)
+  function parseFarmSalesSources(json, column){
+    var rows = (json && json.table && json.table.rows) || [];
+    var head = (rows[0] && rows[0].c) || [];
+    var col = -1;
+    for (var h = 1; h < head.length; h++) {
+      if (head[h] && String(head[h].v == null ? '' : head[h].v).replace(/\s+/g, '') === column) { col = h; break; }
+    }
+    if (col < 0) throw new Error('見出しに ' + column + ' の列がありません');
+    var map = {}, any = false;
+    for (var i = 1; i < rows.length; i++) {
+      var c = (rows[i] && rows[i].c) || [];
+      var ym = /^(\d{4})\/(\d{1,2})(?:\/\d{1,2})?$/.exec(String(c[0] && c[0].v != null ? c[0].v : '').trim());
+      if (!ym || +ym[2] < 1 || +ym[2] > 12) continue;
+      var url = String(c[col] && c[col].v != null ? c[col].v : '');
+      var id = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(url), gid = /[?#&]gid=(\d+)/.exec(url);
+      if (!id || !gid) continue; // URLが無い月は「登録なし」
+      map[+ym[1] + '.' + (+ym[2])] = { id: id[1], gid: gid[1] };
+      any = true;
+    }
+    if (!any) throw new Error('URL が登録されている月がありません');
+    return map;
+  }
+  // DB共有「ファーム売上高・収穫量」タブはページを開いている間1回だけ読む
+  var farmSalesTablePromise = null;
+  // 月ごとのシートの場所{id, gid}。DB共有から読めればその表だけを使い(その月の行が無ければnull)、
+  // 読めないときはsrc.id・gids(予備の一覧)を使う
+  async function resolveMonthlySheetSource(monthKey, src){
+    if (src.sourceColumn) {
+      if (!farmSalesTablePromise) farmSalesTablePromise = fetchCsvSheet(FARM_SALES_URL_SHEET.id, FARM_SALES_URL_SHEET.gid);
+      try {
+        var map = parseFarmSalesSources(await farmSalesTablePromise, src.sourceColumn);
+        return map[monthKey] || null;
+      } catch (e) {
+        console.warn('DB共有「ファーム売上高・収穫量」が読めないため、予備の一覧を使います：', e && e.message);
+      }
+    }
+    var gid = src.gids && src.gids[monthKey];
+    return gid ? { id: src.id, gid: gid } : null;
+  }
+
+  // 南丹型：「ファーム売上高・収穫量」の年月ごとのシート(場所はresolveMonthlySheetSource)から、該当日の
   // 収穫見込kgを取得する。シートの取得・見出し探索は年月ごとに1回だけ行い、cacheに
   // 保持する（8日間が月をまたぐ場合は必要な月のシートをすべて取得することになる）
   async function fetchMonthlySheetHarvestKg(date, cache, src, site){
@@ -1590,12 +1637,12 @@
     if (!cache.monthlyStatus) cache.monthlyStatus = {};
     if (!cache.monthlyData) cache.monthlyData = {};
     if (cache.monthlyStatus[monthKey] === undefined) {
-      var gid = src.gids[monthKey];
-      if (!gid) {
+      var sheet = await resolveMonthlySheetSource(monthKey, src);
+      if (!sheet) {
         cache.monthlyStatus[monthKey] = 'no_gid';
       } else {
         try {
-          var json = await fetchCsvSheet(src.id, gid);
+          var json = await fetchCsvSheet(sheet.id, sheet.gid);
           var header = findHarvestPlanHeader(json.table.rows);
           if (!header) {
             cache.monthlyStatus[monthKey] = 'error';
@@ -4540,6 +4587,7 @@
     BASE_BEDS: BASE_BEDS,
     FORECAST_CULTIVATION_SHEETS: FORECAST_CULTIVATION_SHEETS,
     FORECAST_HARVEST_SOURCES: FORECAST_HARVEST_SOURCES,
+    parseFarmSalesSources: parseFarmSalesSources,
     normalizeCultivationContainerNo: normalizeCultivationContainerNo,
     isCultivationTargetRow: isCultivationTargetRow,
     parseCultivationDateCell: parseCultivationDateCell,
