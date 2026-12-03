@@ -1,5 +1,5 @@
 // 在庫の検証画面（dashboard/stock-check.html）の「月ごとのタブの URL を DB共有の表から読む」検証。
-// DB共有「URL_ファーム売上高・収穫量」タブ（gid 1551878149）を、2026-12-02 の実際の表の形でモックする：
+// DB共有「ファーム売上高・収穫量」タブ（gid 1551878149）を、2026-12-02 の実際の表の形でモックする：
 //   A1「ファーム売上高」、見出し「対見込・いなべ・群馬・南丹」、A列が年月（2025/10〜2027/1、「2026/12」の形）、
 //   各セルはタブの URL（…/spreadsheets/d/<ファイルID>/edit?gid=<gid>#gid=<gid>）。URL の無い月は空欄。
 // 実際のスプレッドシートには触れず、page.route() でCSVを返す（今日は 2026-12-02 に固定）。
@@ -50,7 +50,7 @@ async function open(browser, opts, query) {
 }
 const DEC_GIDS = [H.DEC_SOURCES.sites['いなべ'], H.DEC_SOURCES.sites['群馬'], H.DEC_SOURCES.sites['南丹']];
 const NOTE_FALLBACK = 'DB共有が読めないため、登録済みの月だけ表示しています';
-const NOTE_DEC = '2026年12月の URL が DB共有（URL_ファーム売上高・収穫量）に登録されていないため、2026年11月までを表示します';
+const NOTE_DEC = '2026年12月の URL が DB共有（ファーム売上高・収穫量）に登録されていないため、2026年11月までを表示します';
 
 (async () => {
   const browser = await chromium.launch();
@@ -59,7 +59,7 @@ const NOTE_DEC = '2026年12月の URL が DB共有（URL_ファーム売上高�
   {
     const { page, log } = await open(browser, { db: { sources: { '2026-12': H.DEC_SOURCES } } });
     const s = await info(page);
-    check('① DB共有の表（URL_ファーム売上高・収穫量、gid 1551878149）を読む', log.csvFiles.indexOf(H.DB_SHARE_FILE_ID + ':' + H.DB_SOURCES_GID) >= 0, log.csvFiles.slice(0, 3));
+    check('① DB共有の表（ファーム売上高・収穫量、gid 1551878149）を読む', log.csvFiles.indexOf(H.DB_SHARE_FILE_ID + ':' + H.DB_SOURCES_GID) >= 0, log.csvFiles.slice(0, 3));
     check('① 登録は 6〜12月（URL の無い 2025/10〜2026/5・2027/1 は入らない）、6月だけが開始在庫用', JSON.stringify(s.keys) === JSON.stringify(['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']) && JSON.stringify(s.anchor) === JSON.stringify(['2026-06']), s);
     check('① 12月は表の URL の ファイルID・gid（いなべ 422395622・群馬 961170751・南丹 1275227854・対見込 2142588144）',
       s.dec && s.dec.sites['いなべ'].id === H.SALES_FILE_ID && s.dec.sites['いなべ'].gid === '422395622' && s.dec.sites['群馬'].gid === '961170751' && s.dec.sites['南丹'].gid === '1275227854' && s.dec.taimi.gid === '2142588144', s.dec);

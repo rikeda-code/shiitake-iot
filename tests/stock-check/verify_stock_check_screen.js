@@ -141,7 +141,7 @@ const chartData = (page, id) => page.evaluate(id => { const c = Chart.getChart(i
   const msg2 = await page2.textContent('#msg');
   const rows2 = await readRows(page2);
   const e2 = await page2.evaluate(() => document.getElementById('endMonth').value);
-  check('⑦ 12月の URL が DB共有の表に無いときは注意を出し、11月までを表示する', msg2.indexOf('2026年12月の URL が DB共有（URL_ファーム売上高・収穫量）に登録されていないため、2026年11月までを表示します') >= 0 && e2 === '2026-11' && rows2.some(r => r.id === 'M:2026-11'), [msg2, e2]);
+  check('⑦ 12月の URL が DB共有の表に無いときは注意を出し、11月までを表示する', msg2.indexOf('2026年12月の URL が DB共有（ファーム売上高・収穫量）に登録されていないため、2026年11月までを表示します') >= 0 && e2 === '2026-11' && rows2.some(r => r.id === 'M:2026-11'), [msg2, e2]);
   const w1109 = byId(rows2, 'W:2026-11-09');
   check('⑦ 入力が全く無い週は「データなし」', w1109 && w1109.cells[1].indexOf('データなし') >= 0, w1109);
 

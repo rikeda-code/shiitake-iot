@@ -380,14 +380,14 @@
   'use strict';
 
   /* ===================== 読み取り元 ===================== */
-  // 月ごとのタブの URL は、DB共有の「URL_ファーム売上高・収穫量」タブから読む（月が増えたら、その表に1行足すだけ）。
+  // 月ごとのタブの URL は、DB共有の「ファーム売上高・収穫量」タブから読む（月が増えたら、その表に1行足すだけ）。
   //   1行目が見出し（列は位置ではなく見出し「対見込」「いなべ」「群馬」「南丹」で探す）、A列が年月（「2026/12」の形）。
   //   各セルはタブの URL。URL からファイル ID と gid を取り出す（年が替わって別のファイルになっても動くように、行ごとに読む）。
   //   拠点3つの URL がそろっていない行は「登録なし」。対見込が空の月は移動なしとして扱う。
   //   いちばん古い登録の月は、翌月の開始在庫（前月末の在庫）を読むためだけに使う（anchorOnly。表示の月には選べない）。
   // DB共有が読めないときは、下の FALLBACK_SOURCES（2026年6〜11月）で表示を続ける。
   var DB_SHARE_FILE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
-  var DB_SOURCES_GID = '1551878149'; // 「URL_ファーム売上高・収穫量」タブ
+  var DB_SOURCES_GID = '1551878149'; // 「ファーム売上高・収穫量」タブ
   var SALES_FILE_ID = '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c'; // 2026年ファーム売上高・収穫量（FALLBACK_SOURCES の gid のファイル）
   // 月 → { anchorOnly?, sites: { 拠点: {id, gid} }, taimi: {id, gid} | null }。loadSources() で入れる
   var SOURCES = {};
@@ -419,7 +419,7 @@
     });
     return out;
   }
-  // DB共有「URL_ファーム売上高・収穫量」の表（CSV の2次元配列）→ SOURCES。
+  // DB共有「ファーム売上高・収穫量」の表（CSV の2次元配列）→ SOURCES。
   // 見出しに拠点の列が無い・登録のある月が1つも無いときはエラーにする（呼び出し側で FALLBACK_SOURCES に切り替える）
   function parseSourcesTable(rows){
     var head = (rows[0] || []).map(normText);
@@ -1266,7 +1266,7 @@
     if (sourcesFallback) h += '<div class="warn">DB共有が読めないため、登録済みの月だけ表示しています。</div>';
     var latest = Object.keys(SOURCES).sort().filter(function(k){ return !SOURCES[k].anchorOnly; }).pop();
     var tk = todayIso().slice(0, 7);
-    if (latest && tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'の URL が DB共有（URL_ファーム売上高・収穫量）に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
+    if (latest && tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'の URL が DB共有（ファーム売上高・収穫量）に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
     msg.innerHTML = h;
     state.rows = buildRows();
     document.getElementById('adjCount').textContent = '登録済みの調整：' + state.adjustments.filter(function(a){ return !isDeleted(a); }).length + '件';
