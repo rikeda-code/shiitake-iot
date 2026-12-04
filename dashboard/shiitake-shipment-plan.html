@@ -39,11 +39,13 @@
   .wrap{ max-width:1180px; margin:0 auto; }
 
   /* ---------- Header ---------- */
+  /* 拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、タイトルの文字の高さの真ん中にそろえて並べる
+     （直近工数計画 #592 と同じ形）。幅が足りないときは折り返してタイトルの下に出る（折り返したときの上下のすき間は今までどおり 20px） */
   header{
     display:flex;
-    align-items:flex-end;
-    justify-content:space-between;
-    gap:20px;
+    align-items:center;
+    justify-content:flex-start;
+    gap:20px 28px;
     padding-bottom:6px;
     border-bottom:2px solid var(--brown);
     margin-bottom:8px;
@@ -431,7 +433,7 @@
           <input type="date" id="refDateInput">
           <button id="nextDay" aria-label="翌日">›</button>
           <button id="nextMonth" aria-label="翌月">»</button>
-          <button id="todayBtn" class="today-btn">今日</button>
+          <button id="todayBtn" class="today-btn">明日</button>
         </div>
       </div>
     </div>
@@ -808,9 +810,9 @@
 // ── 表示状態（拠点・詳細の開閉）をページのURLのクエリに保ち、リロードしても同じ状態で開く ──
 // クエリ：site＝いなべ／群馬／南丹（いなべは省略）、harvestDetail＝open（収穫予測の詳細を開く。
 // 閉じているときは省略）、stockDetail＝open（在庫予測の詳細を開く。閉じているときは省略）、
-// base＝基準日（YYYY-MM-DD。明日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）。
+// base＝基準日（YYYY-MM-DD。今日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）。
 // 拠点の切り替え・詳細の開閉・日付の変更のたびに history.replaceState で書き換える（履歴は増やさない）。
-// クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は明日・実績日は前日
+// クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は今日・実績日は前日
 // （日付がおかしいときは、その日付だけ既定に戻す）。翌日以降に開き直しても、クエリの日付のまま表示する。
 // htmlpreview（URLが「?https://github.com/…/shiitake-shipment-plan.html」の形）で開いた場合は、
 // 表示するファイルのURLの後ろに「?site=…」を付ける（htmlpreviewはその後ろのクエリを付けたまま
@@ -894,11 +896,11 @@
     Object.keys(DETAILS).forEach(function(key){
       if (state[key]) params.set(key, 'open'); else params.delete(key);
     });
-    // 日付：既定（基準日＝明日、実績日＝前日）のときはクエリを付けない。日付の入力欄が
-    // 空・おかしいときも付けない
+    // 日付：既定（基準日＝今日、実績日＝前日）のときはクエリを付けない。日付の入力欄が
+    // 空・おかしいときも付けない（基準日は明日まで選べる）
     var todayISO = toISO(new Date());
     var tomorrowISO = addDaysISO(todayISO, 1);
-    if (validDate(state.base, tomorrowISO) && state.base !== tomorrowISO) params.set('base', state.base); else params.delete('base');
+    if (validDate(state.base, tomorrowISO) && state.base !== todayISO) params.set('base', state.base); else params.delete('base');
     if (validDate(state.actual, todayISO) && state.actual !== addDaysISO(todayISO, -1)) params.set('actual', state.actual); else params.delete('actual');
     var url = location.pathname + joinSearch(parts.prefix, params.toString()) + location.hash;
     try { history.replaceState(history.state, '', url); } catch (e) { console.warn('[表示状態] URLを書き換えられませんでした:', e); }
@@ -908,7 +910,7 @@
   // 読み込みは、本体の描画が終わった後のupdateHarvestStockDetail()が選ばれている拠点を見て行うため、
   // 本体が未対応の拠点ならそのままだと読み込み・保存・入力をしない（PR #515 の安全策）が働く）
   var initial = readStateFromSearch(location.search);
-  // 基準日・実績日の初期値。日付の入力欄を既定値（明日・前日）にする下のスクリプトが、
+  // 基準日・実績日の初期値。日付の入力欄を既定値（今日・前日）にする下のスクリプトが、
   // この値があればそれで上書きする（選べる範囲：基準日は明日まで・実績日は今日まで、はそちらのまま）
   window.__initialViewDates = { base: initial.base, actual: initial.actual };
   document.querySelectorAll('#siteToggle button').forEach(function(b){
@@ -2541,18 +2543,18 @@
   var today = new Date();
   today.setHours(0,0,0,0);
   var todayISO = toISO(today);
-  // 基準日は明日まで選べる。開いたときは明日
+  // 基準日は明日まで選べる。開いたときは今日
   var tomorrowISO = toISO(addDays(today, 1));
 
   var input = document.getElementById('refDateInput');
   input.max = tomorrowISO;
-  input.value = tomorrowISO;
+  input.value = todayISO;
   // URLのクエリ（base）に日付があれば、その日付で開く（リロード・翌日以降に開き直したとき）
   if (window.__initialViewDates && window.__initialViewDates.base) input.value = window.__initialViewDates.base;
 
-  // 「今日／明日」ボタン：基準日が明日なら「今日」（押すと今日）、今日・過去の日なら「明日」（押すと明日）
+  // 「今日／明日」ボタン：基準日が今日なら「明日」（押すと明日）、明日・過去の日なら「今日」（押すと今日）
   var dayBtn = document.getElementById('todayBtn');
-  function dayButtonTarget(){ return input.value === tomorrowISO ? 'today' : 'tomorrow'; }
+  function dayButtonTarget(){ return input.value === todayISO ? 'tomorrow' : 'today'; }
   function updateDayButton(){ dayBtn.textContent = dayButtonTarget() === 'today' ? '今日' : '明日'; }
   updateDayButton();
 
