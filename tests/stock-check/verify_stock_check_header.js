@@ -2,7 +2,8 @@
 // 直近工数計画ダッシュボード（work-hours-forecast.html）と同じ作り・同じ固定の仕方であることを確かめる。
 // 実際のスプレッドシートには触れず、CSVをモックする（今日は 2026-11-03）。
 // 確かめること：
-//  ① 構成：左に大きなタイトル「在庫検証ダッシュボード」、右に拠点の切り替え（いなべ・群馬・南丹）、
+//  ① 構成：左に大きなタイトル「在庫検証ダッシュボード」、そのすぐ右（28px あけて、タイトルの文字の高さの真ん中にそろえて）に
+//     拠点の切り替え（いなべ・群馬・南丹。直近工数計画 #592・過不足確認シート #593 と同じ形）、
 //     その下の枠に 開始月・終了月・サイクル・グラフの単位
 //  ② 固定：タイトルと枠は position:sticky で画面の上に固定され、枠の下に2pxの罫線。スクロールしても
 //     固定部分は動かず、罫線より下（グラフ・一覧表・日別グラフ）だけが動く。固定部分が下の内容を隠さない
@@ -58,6 +59,9 @@ function collect(page, sel) {
     return {
       title: document.querySelector('h1').textContent.trim(), docTitle: document.title,
       titleRight: r('h1').right, toggleLeft: r('#siteSeg').left, toggleRight: r('#siteSeg').right, wrapRight: r('.wrap').right,
+      // タイトルの文字（h1 の中身）の上下の真ん中と、拠点の切り替えの上下の真ん中
+      textMid: (() => { const g = document.createRange(); g.selectNodeContents(document.querySelector('h1')); const b = g.getBoundingClientRect(); return (b.top + b.bottom) / 2; })(),
+      toggleMid: (r('#siteSeg').top + r('#siteSeg').bottom) / 2, titleBottom: r('h1').bottom, toggleTop: r('#siteSeg').top,
       siteBtns: Array.from(document.querySelectorAll('#siteSeg button')).map(b => b.textContent.trim()),
       headerBottom: r('header').bottom, navTop: r('.day-nav').top,
       navInHead: !!head.querySelector('.day-nav') && !!head.querySelector('header'),
@@ -68,7 +72,8 @@ function collect(page, sel) {
     };
   });
   check('① タイトルは「在庫検証ダッシュボード」（ページのタイトルも同じ）', st.title === '在庫検証ダッシュボード' && st.docTitle === '在庫検証ダッシュボード', [st.title, st.docTitle]);
-  check('① 拠点の切り替え（いなべ・群馬・南丹）が、タイトルの右（右端そろえ）にある', JSON.stringify(st.siteBtns) === JSON.stringify(['いなべ', '群馬', '南丹']) && st.toggleLeft > st.titleRight && Math.abs(st.toggleRight - st.wrapRight) < 2, st);
+  check('① 拠点の切り替え（いなべ・群馬・南丹）が、タイトルのすぐ右（28px あけて、同じ行）にある', JSON.stringify(st.siteBtns) === JSON.stringify(['いなべ', '群馬', '南丹']) && Math.abs(st.toggleLeft - st.titleRight - 28) < 1 && st.toggleTop < st.titleBottom && st.toggleRight < st.wrapRight - 100, st);
+  check('① 拠点の切り替えの上下の真ん中が、タイトルの文字の高さの真ん中にそろっている（ずれ 1px 未満）', Math.abs(st.textMid - st.toggleMid) < 1, [st.textMid, st.toggleMid]);
   check('① その下の枠に 開始月・終了月・サイクル・グラフの単位（固定領域の中）', st.navInHead && st.navTop >= st.headerBottom && JSON.stringify(st.labels) === JSON.stringify(['開始月', '終了月', 'サイクル', 'グラフの単位']) && st.ctl.every(Boolean), st);
   check('① 枠の中の選択肢：サイクル（日・週・月・すべて）・単位（kg・%）', JSON.stringify(st.kindBtns) === JSON.stringify(['日', '週', '月', 'すべて']) && JSON.stringify(st.unitBtns) === JSON.stringify(['kg', '%']), [st.kindBtns, st.unitBtns]);
 
