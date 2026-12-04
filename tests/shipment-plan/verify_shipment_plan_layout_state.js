@@ -2,8 +2,8 @@
 //  ・タイトル部分（タイトル・拠点ボタン・下の罫線）の画面上部への固定
 //  ・表（table1・table2・table3・収穫予測／在庫予測の詳細）の行の高さを約10%詰めたこと
 //  ・表示状態（拠点・詳細の開閉）のURLのクエリへの保持（リロードしても同じ状態で開く）
-//  ・基準日（明日まで選べる・開いたときは明日）と「今日／明日」ボタンの表示の切り替え
-// の検証。モック・日付固定（今日＝2026/11/14。基準日は明日の 2026/11/15）・範囲選択の操作の補助関数は
+//  ・基準日（明日まで選べる・開いたときは今日）と「今日／明日」ボタンの表示の切り替え
+// の検証。モック・日付固定（今日＝2026/11/14。開いたときの基準日は今日の 2026/11/14）・範囲選択の操作の補助関数は
 // verify_shipment_plan_cell_selection.js と同じものをこのファイルに複製して使う（他ファイルへの依存なし）。
 const { chromium } = require('playwright');
 
@@ -59,7 +59,7 @@ const SALES_MONTH_GID = '111111111';
 const FAKE_GAS_URL = 'https://script.google.com/macros/s/TEST_SHIPMENT_HARVEST_FORECAST/exec';
 const PAGE_URL = 'http://localhost:8812/shiitake-shipment-plan.html';
 
-// 今日＝2026/11/14。2026/11/15(基準日＝明日)〜2026/11/23(8日後)。実績日は既定で今日の前日=11/13。
+// 今日＝2026/11/14。モックの日付は 2026/11/15(明日)〜2026/11/23 を基準に作っている（開いたときの基準日は今日の 11/14）。実績日は既定で今日の前日=11/13。
 // シナリオ：
 //   - 収穫実績(11/13, 収獲目標値シート): M=100,L=200,2L=50,袋=50 (合計400, 比率 M.25/L.5/2L.125/袋.125)
 //   - 収穫_秀優比率: 収穫予測パネル 秀=60%,優=40%(Lに対して) / 在庫予測パネル 秀=30%,優=20%(Lの在庫実績に対して)
@@ -177,7 +177,7 @@ function removeNantanSiteData(src) {
 
 async function setupPage(browser, opts) {
   opts = opts || {};
-  // 基準日の既定は明日。今日を 2026/11/14 にして、開いたときの基準日を 2026/11/15（baseline）にする
+  // 今日を 2026/11/14 にする（開いたときの基準日は今日の 11/14）。モックの日付は明日の 2026/11/15（baseline）を基準に作る
   const baseline = new Date(2026, 10, 15); // 2026/11/15
   const page = opts.mobile
     ? await (await browser.newContext({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })).newPage()
@@ -619,7 +619,7 @@ async function viewState(page) {
     const { page, loadQueries } = await setupPage(browser, { keepDetails: true });
     await settle(page);
     let d = await dates(page);
-    check('既定：基準日＝明日（2026-11-15）・実績日＝前日（2026-11-13）で、クエリに日付は付かない', d.base === '2026-11-15' && d.actual === '2026-11-13' && d.firstCol.startsWith('11/15') && !('base' in await qp(page)) && !('actual' in await qp(page)), d);
+    check('既定：基準日＝今日（2026-11-14）・実績日＝前日（2026-11-13）で、クエリに日付は付かない', d.base === '2026-11-14' && d.actual === '2026-11-13' && d.firstCol.startsWith('11/14') && !('base' in await qp(page)) && !('actual' in await qp(page)), d);
     // 基準日を入力欄で、実績日を ‹ ボタンで変える（拠点・詳細も一緒に）
     await page.click('#siteToggle button[data-site="群馬"]');
     await page.click('#harvestDetailSection > summary');
@@ -659,32 +659,32 @@ async function viewState(page) {
     await settle(page);
     d = await dates(page);
     check('翌日に開き直しても、クエリの日付（2026-11-10・2026-11-12）のまま表示され、選べる範囲は 基準日＝新しい明日（2026-11-16）・実績日＝新しい今日（2026-11-15）まで', d.base === '2026-11-10' && d.actual === '2026-11-12' && d.baseMax === '2026-11-16' && d.actualMax === '2026-11-15', d);
-    // 基準日が過去の日なのでボタンは「明日」。押すと新しい明日になり、クエリから日付が消える
-    check('基準日が過去の日（2026-11-10）のときボタンの表示は「明日」', d.btn === '明日', d);
+    // 基準日が過去の日なのでボタンは「今日」。押すと新しい今日になり、クエリから日付が消える
+    check('基準日が過去の日（2026-11-10）のときボタンの表示は「今日」', d.btn === '今日', d);
     await page.click('#todayBtn');
     await page.waitForTimeout(100);
     q = await qp(page); d = await dates(page);
-    check('「明日」ボタンで基準日が新しい明日（2026-11-16）になり、クエリから base が消える（実績日はそのまま）。ボタンの表示は「今日」に変わる', d.base === '2026-11-16' && !('base' in q) && q.actual === '2026-11-12' && d.btn === '今日', { d, q });
+    check('「今日」ボタンで基準日が新しい今日（2026-11-15）になり、クエリから base が消える（実績日はそのまま）。ボタンの表示は「明日」に変わる', d.base === '2026-11-15' && !('base' in q) && q.actual === '2026-11-12' && d.btn === '明日', { d, q });
     await page.click('#harvestTodayBtn');
     await page.waitForTimeout(100);
     q = await qp(page); d = await dates(page);
     check('「前日」ボタンで実績日が新しい前日（2026-11-14）に戻り、クエリから actual も消える（拠点・詳細は残る）', d.actual === '2026-11-14' && !('actual' in q) && q.site === '群馬' && q.harvestDetail === 'open', { d, q });
-    // クエリに日付が無いまま翌日に開き直すと、新しい明日・前日
+    // クエリに日付が無いまま翌日に開き直すと、新しい今日・前日
     await page.reload();
     await settle(page);
     d = await dates(page);
-    check('クエリに日付が無ければ、翌日に開き直すと新しい明日・前日（2026-11-16・2026-11-14）で表示される', d.base === '2026-11-16' && d.actual === '2026-11-14', d);
+    check('クエリに日付が無ければ、翌日に開き直すと新しい今日・前日（2026-11-15・2026-11-14）で表示される', d.base === '2026-11-15' && d.actual === '2026-11-14', d);
     await page.close();
   }
   {
     // おかしな日付のクエリ：その日付だけ既定に戻る（他方・拠点・詳細は保たれる）。今日＝2026-11-14
     const cases = [
-      ['?base=2026-13-45&actual=abc', '2026-11-15', '2026-11-13'],
-      ['?base=2026-11-20&actual=2099-01-01', '2026-11-15', '2026-11-13'], // 基準日は明日より先、実績日は今日より先は選べない
+      ['?base=2026-13-45&actual=abc', '2026-11-14', '2026-11-13'], // 基準日の既定は今日
+      ['?base=2026-11-20&actual=2099-01-01', '2026-11-14', '2026-11-13'], // 基準日は明日より先、実績日は今日より先は選べない
       ['?base=2026-11-15&actual=2026-11-15', '2026-11-15', '2026-11-13'], // 基準日は明日まで使える。実績日の明日は既定
-      ['?base=2026-02-30&actual=2026-11-10', '2026-11-15', '2026-11-10'], // 実在しない日（base）だけ既定
+      ['?base=2026-02-30&actual=2026-11-10', '2026-11-14', '2026-11-10'], // 実在しない日（base）だけ既定
       ['?base=2026-11-10&actual=1999-12-31', '2026-11-10', '2026-11-13'], // 古すぎる日（actual）だけ既定
-      ['?base=&actual=2026-1-5', '2026-11-15', '2026-11-13'],
+      ['?base=&actual=2026-1-5', '2026-11-14', '2026-11-13'],
       ['?base=2026-11-10&actual=2026-11-08', '2026-11-10', '2026-11-08'], // 正しい値は両方使われる
     ];
     for (const [q, base, actual] of cases) {
@@ -732,32 +732,41 @@ async function viewState(page) {
     const { page } = await setupPage(browser, { keepDetails: true });
     await settle(page);
     let s = await st7(page);
-    check('開いたとき：基準日は明日（2026-11-15）で、ボタンの表示は「今日」、› » は押せない', s.base === '2026-11-15' && s.btn === '今日' && s.next && s.nextM, s);
+    check('開いたとき：基準日は今日（2026-11-14）で、ボタンの表示は「明日」、› » は押せる、クエリに base は付かない', s.base === '2026-11-14' && s.btn === '明日' && !s.next && !s.nextM && s.search === '', s);
     await page.click('#todayBtn');
     await page.waitForTimeout(150);
     s = await st7(page);
-    check('「今日」を押すと基準日が今日（2026-11-14）になり、ボタンの表示は「明日」、› » が押せる、クエリに base=2026-11-14', s.base === '2026-11-14' && s.btn === '明日' && !s.next && !s.nextM && s.search === '?base=2026-11-14', s);
+    check('「明日」を押すと基準日が明日（2026-11-15）になり、ボタンの表示は「今日」、› » は押せない、クエリに base=2026-11-15', s.base === '2026-11-15' && s.btn === '今日' && s.next && s.nextM && s.search === '?base=2026-11-15', s);
     await page.click('#todayBtn');
     await page.waitForTimeout(150);
     s = await st7(page);
-    check('基準日が今日のとき「明日」を押すと基準日が明日（2026-11-15）になり、ボタンの表示は「今日」、クエリから base が消える', s.base === '2026-11-15' && s.btn === '今日' && s.next && s.search === '', s);
+    check('基準日が明日のとき「今日」を押すと基準日が今日（2026-11-14）になり、ボタンの表示は「明日」、クエリから base が消える', s.base === '2026-11-14' && s.btn === '明日' && !s.next && s.search === '', s);
     await page.click('#prevDay');
     await page.click('#prevDay');
     await page.waitForTimeout(150);
     s = await st7(page);
-    check('基準日が過去の日（2026-11-13）のとき、ボタンの表示は「明日」', s.base === '2026-11-13' && s.btn === '明日', s);
+    check('基準日が過去の日（2026-11-12）のとき、ボタンの表示は「今日」', s.base === '2026-11-12' && s.btn === '今日', s);
     await page.click('#todayBtn');
     await page.waitForTimeout(150);
     s = await st7(page);
-    check('基準日が過去の日のとき「明日」を押すと、基準日が明日（2026-11-15）になり、ボタンの表示は「今日」', s.base === '2026-11-15' && s.btn === '今日', s);
-    await page.click('#prevDay'); // 11/14（今日）
-    await page.waitForTimeout(100);
+    check('基準日が過去の日のとき「今日」を押すと、基準日が今日（2026-11-14）になり、ボタンの表示は「明日」、クエリから base が消える', s.base === '2026-11-14' && s.btn === '明日' && s.search === '', s);
+    await page.click('#prevMonth'); // 10/14（過去の日）
+    await page.waitForTimeout(150);
     s = await st7(page);
-    check('‹ で今日（2026-11-14）にすると、ボタンの表示は「明日」', s.base === '2026-11-14' && s.btn === '明日', s);
+    check('« で1か月前（2026-10-14）にすると、ボタンの表示は「今日」', s.base === '2026-10-14' && s.btn === '今日', s);
+    await page.click('#todayBtn');
+    await page.waitForTimeout(150);
+    s = await st7(page);
+    check('1か月前の日から「今日」を押しても、基準日は今日（2026-11-14）になる（明日にはならない）', s.base === '2026-11-14' && s.btn === '明日', s);
     await page.click('#nextDay'); // 11/15（明日）
     await page.waitForTimeout(100);
     s = await st7(page);
     check('› で明日（2026-11-15）まで進めると、ボタンの表示は「今日」になり、› » は押せなくなる', s.base === '2026-11-15' && s.btn === '今日' && s.next && s.nextM, s);
+    await page.click('#prevDay'); // 11/14（今日）
+    await page.waitForTimeout(100);
+    s = await st7(page);
+    check('‹ で今日（2026-11-14）にすると、ボタンの表示は「明日」', s.base === '2026-11-14' && s.btn === '明日', s);
+    await page.click('#nextDay'); // 11/15
     await page.click('#prevMonth'); // 10/15
     await page.click('#nextMonth'); // 11/15
     await page.waitForTimeout(100);
@@ -771,8 +780,8 @@ async function viewState(page) {
     await page.close();
   }
   {
-    // クエリで今日・過去の日を指定して開いたときも、開いた直後からボタンの表示が合っている
-    for (const [q, base, btn] of [['?base=2026-11-14', '2026-11-14', '明日'], ['?base=2026-11-01', '2026-11-01', '明日'], ['?base=2026-11-15', '2026-11-15', '今日']]) {
+    // クエリで今日・過去の日・明日を指定して開いたとき（クエリが無いときは今日）も、開いた直後からボタンの表示が合っている
+    for (const [q, base, btn] of [['?base=2026-11-14', '2026-11-14', '明日'], ['?base=2026-11-01', '2026-11-01', '今日'], ['?base=2026-11-15', '2026-11-15', '今日'], ['', '2026-11-14', '明日']]) {
       const { page } = await setupPage(browser, { keepDetails: true, skipDataWait: true, skipDetailWait: true, query: q });
       const s = await page.evaluate(() => ({ base: document.getElementById('refDateInput').value, btn: document.getElementById('todayBtn').textContent.trim() }));
       check(`クエリ ${q} で開くと基準日＝${base}・ボタンの表示は「${btn}」`, s.base === base && s.btn === btn, s);
@@ -784,7 +793,8 @@ async function viewState(page) {
     // 入っている分をそのまま出し、入っていないところは今と同じ「－」。在庫予測の在庫実績は製品在庫＋生在庫で、
     // 未入力は0として扱う（片方だけ入っていれば入っている方だけ。両方とも入っていなければ 0.0）
     const partial = { 'M生在庫': true, 'L製品在庫': true, '2L製品在庫': true, '2L生在庫': true };
-    const { page } = await setupPage(browser, { keepDetails: true, skipDataWait: true, stockPartial: partial });
+    // （基準日の既定は今日になったため、明日のときの決まりを確かめるよう base=2026-11-15 で開く）
+    const { page } = await setupPage(browser, { keepDetails: true, skipDataWait: true, stockPartial: partial, query: '?base=2026-11-15' });
     await settle(page);
     await page.waitForFunction(() => document.querySelector('[data-stock-product="M"]').textContent.trim() !== '－', null, { timeout: 15000 });
     await page.waitForTimeout(500);
