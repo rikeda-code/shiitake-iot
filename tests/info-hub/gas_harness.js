@@ -6,7 +6,8 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const GS_PATH = path.join(__dirname, '..', '..', 'gas', 'info-hub-webapp.gs');
+const DEFAULT_BRANCH = 'claude/gallant-hopper-GeggO'; // このリポジトリの GitHub 上のデフォルトのブランチ（main ではない）
+const GS_PATH =path.join(__dirname, '..', '..', 'gas', 'info-hub-webapp.gs');
 
 // 実際のタブの見出し（並びも実物どおり）
 const HEADERS = {
@@ -93,9 +94,11 @@ function makeEnv(opts) {
       if (url.startsWith('https://api.github.com/repos/')) {
         const u = new URL(url);
         const p = u.searchParams.get('path'), since = new Date(u.searchParams.get('since'));
-        calls.github.push({ path: p, since: u.searchParams.get('since'), auth: o.headers.Authorization || '' });
+        // 本物と同じく、sha（ブランチ）がなければデフォルトのブランチ（claude/gallant-hopper-GeggO）を読む
+        const branch = u.searchParams.get('sha') || DEFAULT_BRANCH;
+        calls.github.push({ path: p, since: u.searchParams.get('since'), auth: o.headers.Authorization || '', sha: u.searchParams.get('sha'), url });
         if ((opts.githubFail || []).includes(p)) return res(500, {});
-        const list = ((opts.commits || {})[p] || []).filter(c => new Date(c.commit.committer.date) >= since);
+        const list = ((opts.commits || {})[p] || []).filter(c => new Date(c.commit.committer.date) >= since && c.branches.includes(branch));
         return res(200, Number(u.searchParams.get('page')) > 1 ? [] : list);
       }
       throw new Error('想定していない通信：' + url);
@@ -134,8 +137,9 @@ function makeEnv(opts) {
 }
 
 // GitHub の API が返す形のコミット
-function commit(sha, msg, date, login, name) {
-  return { sha, commit: { message: msg, author: { name: name || login, date }, committer: { name: 'GitHub', date } }, author: login ? { login } : null };
+// branches：そのコミットが入っているブランチ（テスト用。省略すると main だけ）
+function commit(sha, msg, date, login, name, branches) {
+  return { sha, branches: branches || ['main'], commit: { message: msg, author: { name: name || login, date }, committer: { name: 'GitHub', date } }, author: login ? { login } : null };
 }
 
 const results = [];

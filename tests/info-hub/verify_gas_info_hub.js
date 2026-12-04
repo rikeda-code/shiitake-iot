@@ -6,6 +6,7 @@
 //  - 変えたところがないときは履歴を書かない／業務を移したときは移した先を書く
 //  - 履歴の手修正：内容は変わり「自動で書いた内容」は残る／元に戻す／隠す
 //  - GitHub の取り込み：PR番号の切り出し・同じコミットは2回足さない・失敗したら「GitHub取込済み」を進めない
+//  - 読むブランチ：sha=main を付ける（デフォルトのブランチは main ではない）・「設定」タブの「GitHubブランチ」を使う
 //  - 「=」で始まる文字が数式にならない／見出しの列の並びが変わっても動く
 // 実行：node tests/info-hub/verify_gas_info_hub.js
 const { makeEnv, commit, check, finish, HEADERS } = require('./gas_harness');
@@ -184,6 +185,42 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const env2 = makeEnv({ users: USERS, props: { GITHUB_TOKEN: 'ghp_test' } });
   env2.ctx.importGitHubCommits();
   check('GITHUB_TOKEN があれば付けて問い合わせる', env2.calls.github.every(c => c.auth === 'Bearer ghp_test'), env2.calls.github);
+}
+
+/* ---------- 読むブランチ（デフォルトのブランチが main ではないリポジトリ） ---------- */
+{
+  // 2026-12-04 の実際の状態：「GitHub取込済み」を空にして取り込み直す。履歴にはデフォルトのブランチから入った 9/16 の1件がある
+  const H = ['h04e4cbeeff', '2026-09-16 16:29', 'b2', 't06', 'GitHub', '変更', 'Add shiitake shipment plan HTML file', 'mkodama-dotcom', '', '1d41281f90d1bbd1b7d64ac44d5de68bf5782645', 'Add shiitake shipment plan HTML file', '', '', ''];
+  const DEF = 'claude/gallant-hopper-GeggO';
+  const commits = {
+    'dashboard/shiitake-shipment-plan.html': [
+      commit('1d41281f90d1bbd1b7d64ac44d5de68bf5782645', 'Add shiitake shipment plan HTML file', '2026-09-16T07:29:04Z', 'mkodama-dotcom', null, [DEF]),
+      commit('1ddc4f6920f9296170a14ba76e0c64d8407e6cbb', 'Add files via upload', '2026-09-16T07:54:14Z', 'mkodama-dotcom'),
+      commit('120476ef674649f326dda39599400b361216a510', 'Add files via upload', '2026-09-17T00:29:22Z', 'mkodama-dotcom'),
+      commit('ddd593', '過不足確認シート：拠点ボタンをタイトルのすぐ右に並べる・開いたときの基準日を今日に戻す (#593)', '2026-12-04T00:30:00Z', 'mkodama-dotcom'),
+    ],
+    'dashboard/stock-check.html': [commit('aaa594', '在庫検証ダッシュボード：拠点の切り替えボタンをタイトルのすぐ右に並べる (#594)', '2026-12-04T01:00:00Z', 'mkodama-dotcom')],
+  };
+  const env = makeEnv({ users: USERS, commits, sheets: { '履歴': [HEADERS['履歴'], H] } });
+  const r = env.ctx.importGitHubCommits();
+  check('ブランチ：「GitHubブランチ」の行がなければ main を付けて読む（sha=main）', env.calls.github.length > 0 && env.calls.github.every(c => c.sha === 'main' && /\/commits\?sha=main&path=/.test(c.url)), env.calls.github.map(c => c.url));
+  const hist = env.rowsOf('履歴');
+  check('ブランチ：main の変更（#593・#594・9/16 と 9/17 のアップロード）が入る', r.added === 4 && ['ddd593', 'aaa594', '1ddc4f6920f9296170a14ba76e0c64d8407e6cbb', '120476ef674649f326dda39599400b361216a510'].every(s => hist.some(h => h['コミット'] === s)), hist.map(h => h['コミット']));
+  check('ブランチ：取り込み直しても、すでにある 9/16 の1件（1d41281）は二重に入らない', hist.filter(h => h['コミット'] === '1d41281f90d1bbd1b7d64ac44d5de68bf5782645').length === 1 && hist.length === 5, hist.length);
+  const again = env.ctx.importGitHubCommits();
+  check('ブランチ：続けてもう一度取り込んでも増えない', again.added === 0 && env.rowsOf('履歴').length === 5);
+
+  const conf = rows => [HEADERS['設定']].concat(rows);
+  const base = [['見られるドメイン', '10-ff.com', ''], ['GitHubリポジトリ', 'rikeda-code/shiitake-iot', ''], ['GitHub取込済み', '', '']];
+  const envR = makeEnv({ users: USERS, commits, sheets: { '設定': conf(base.concat([['GitHubブランチ', ' release ', '取り込むブランチ']])) } });
+  envR.ctx.importGitHubCommits();
+  check('ブランチ：「設定」タブの「GitHubブランチ」の値を使う（前後の空白は除く）', envR.calls.github.length > 0 && envR.calls.github.every(c => c.sha === 'release'), envR.calls.github.map(c => c.sha));
+  const envE = makeEnv({ users: USERS, commits, sheets: { '設定': conf(base.concat([['GitHubブランチ', '', '']])) } });
+  envE.ctx.importGitHubCommits();
+  check('ブランチ：「GitHubブランチ」の値が空欄なら main', envE.calls.github.every(c => c.sha === 'main'), envE.calls.github.map(c => c.sha));
+  const envS = makeEnv({ users: USERS, commits, sheets: { '設定': conf(base.concat([['GitHubブランチ', 'feature/x', '']])) } });
+  envS.ctx.importGitHubCommits();
+  check('ブランチ：「/」を含むブランチ名は URL 用に書き換えて送る', envS.calls.github.every(c => c.sha === 'feature/x' && c.url.includes('sha=feature%2Fx&')), envS.calls.github.map(c => c.url));
 }
 
 /* ---------- 見出しの並びが変わっても動く／列が足りないときのエラー ---------- */

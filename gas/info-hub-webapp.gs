@@ -14,7 +14,8 @@
  *   仕様：ツールID・目的・読むデータ・書くデータ・使い方・注意点・更新日時・更新した人
  *   履歴：ID・日時・業務ID・ツールID・出どころ・操作・内容・人・PR番号・コミット・自動で書いた内容・手修正した人・手修正日時・非表示
  *   メモ：ID・業務ID・内容・書いた人・書いた日時・更新日時
- *   設定：項目・値・説明（「編集できる人」は1行に1人、「見られるドメイン」「GitHubリポジトリ」「GitHub取込済み」）
+ *   設定：項目・値・説明（「編集できる人」は1行に1人、「見られるドメイン」「GitHubリポジトリ」「GitHubブランチ」「GitHub取込済み」）
+ *         「GitHubブランチ」は取り込むブランチ（行がない・空欄なら main）。このリポジトリのデフォルトのブランチは main ではないため、必ずブランチを付けて読む
  *
  * ── 見られる人・編集できる人 ──────────────────────────
  * 画面は Firebase の Google ログイン（拠点シフト表と同じ shiitake-iot プロジェクト）を使い、
@@ -134,6 +135,7 @@ function config_() {
     editors: vals('編集できる人').map(s => s.toLowerCase()),
     domain: String(vals('見られるドメイン')[0] || '').replace(/^@/, '').toLowerCase(),
     repo: vals('GitHubリポジトリ')[0] || '',
+    branch: vals('GitHubブランチ')[0] || 'main',
     imported: vals('GitHub取込済み')[0] || '',
     table: t,
   };
@@ -440,7 +442,7 @@ function importGitHubCommits() {
   const errors = [];
   tools.forEach(tool => {
     try {
-      fetchCommits_(conf.repo, tool['ソースの場所'], since).forEach(c => {
+      fetchCommits_(conf.repo, conf.branch, tool['ソースの場所'], since).forEach(c => {
         if (seen[c.sha + '|' + tool['ID']]) return;
         seen[c.sha + '|' + tool['ID']] = true;
         found.push(Object.assign({ tool: tool }, parseCommit_(c)));
@@ -465,13 +467,14 @@ function importGitHubCommits() {
   return { added: found.length, errors: errors };
 }
 
-function fetchCommits_(repo, filePath, since) {
+// branch：読むブランチ（sha= に付ける。付けないと GitHub はデフォルトのブランチを読む）
+function fetchCommits_(repo, branch, filePath, since) {
   const token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const out = [];
   for (let page = 1; page <= 5; page++) {
-    const url = 'https://api.github.com/repos/' + repo + '/commits?path=' + encodeURIComponent(filePath) +
+    const url = 'https://api.github.com/repos/' + repo + '/commits?sha=' + encodeURIComponent(branch) + '&path=' + encodeURIComponent(filePath) +
       '&since=' + encodeURIComponent(since.toISOString()) + '&per_page=100&page=' + page;
     const res = UrlFetchApp.fetch(url, { headers: headers, muteHttpExceptions: true });
     const code = res.getResponseCode();
