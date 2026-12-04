@@ -1,0 +1,253 @@
+// dashboard/info-hub.html（K_情報管理の画面）の検証。Playwright で開き、Firebase のログインと GAS を偽物に差し替える。
+// GAS の偽物が返す中身は、gas/info-hub-webapp.gs の load が実際の「K_情報管理DB」（2026-12-04 の初期データ）から返す形に合わせてある。
+// 確かめること：
+//  - ログインしていなければログイン画面を出す
+//  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
+//  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
+//  - GAS のエラーを画面に出す／ツール名などに HTML を入れても文字のまま出る／http(s) 以外の URL はリンクにしない
+// 実行：node tests/info-hub/verify_info_hub_page.js （dashboard の配信はこのテストが自分で行う。ポート 8813）
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const PORT = 8813;
+const DASH = path.join(__dirname, '..', '..', 'dashboard');
+const GAS_URL = 'https://script.google.com/macros/s/TEST_INFO_HUB/exec';
+const results = [];
+function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
+
+// load の返事（実際の初期データ：5業務・20ツール）
+function baseData(canEdit) {
+  const T = (id, b, type, name, url, source, order) => ({ id, businessId: b, type, name, url, source, order, updatedAt: '', updatedBy: '' });
+  return {
+    status: 'ok',
+    me: { email: canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com', canEdit },
+    repo: 'rikeda-code/shiitake-iot',
+    githubImported: '2026-12-04 05:00',
+    toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'その他'],
+    businesses: [['b1', '収穫管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽']].map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '', updatedBy: '' })),
+    tools: [
+      T('t01', 'b1', 'ダッシュボード', '収穫状況ダッシュボード Plus', 'https://shiitake-iot.web.app/harvest-v2.html', 'dashboard/harvest-v2.html', 1),
+      T('t02', 'b1', 'ダッシュボード', '収穫量・菌床数ダッシュボード', 'https://shiitake-iot.web.app/harvest-dashboard.html', 'dashboard/harvest-dashboard.html', 2),
+      T('t03', 'b1', 'GAS', '菌床数データ配信', '', 'gas/Code.gs', 3),
+      T('t04', 'b1', 'GAS', '収穫予実 実績の取込', '', 'gas/harvest-weekly-actual.gs', 4),
+      T('t05', 'b2', 'ダッシュボード', '在庫検証ダッシュボード', 'https://shiitake-iot.web.app/stock-check.html', 'dashboard/stock-check.html', 1),
+      T('t06', 'b2', 'ダッシュボード', '日々の過不足確認シート', 'https://shiitake-iot.web.app/shiitake-shipment-plan.html', 'dashboard/shiitake-shipment-plan.html', 2),
+      T('t07', 'b2', 'ダッシュボード', '出荷・在庫・収穫予測（いなべ）', 'https://shiitake-iot.web.app/shipment-inventory.html', 'dashboard/shipment-inventory.html', 3),
+      T('t08', 'b3', 'ダッシュボード', '直近工数計画ダッシュボード', 'https://shiitake-iot.web.app/work-hours-forecast.html', 'dashboard/work-hours-forecast.html', 1),
+      T('t09', 'b3', 'ダッシュボード', '勤務時間ダッシュボード', 'https://shiitake-iot.web.app/work-hours.html', 'dashboard/work-hours.html', 2),
+      T('t10', 'b3', 'GAS', '収穫見込（手入力）Webアプリ', '', 'gas/harvest-forecast-webapp.gs', 3),
+      T('t11', 'b3', 'GAS', '要員計画 日次コンテナ数', '', 'gas/staffing-plan-daily-container-count.gs', 4),
+      T('t12', 'b3', 'GAS', '要員計画 コンテナ数', '', 'gas/staffing-plan-container-count.gs', 5),
+      T('t13', 'b3', 'GAS', '要員計画 Webアプリ', '', 'gas/staffing-plan-webapp.gs', 6),
+      T('t14', 'b4', 'ダッシュボード', '拠点シフト表', 'https://shiitake-iot.web.app/site-shift.html', 'dashboard/site-shift.html', 1),
+      T('t15', 'b4', 'ダッシュボード', '配送シフト管理', 'https://shiitake-iot.web.app/shift.html', 'dashboard/shift.html', 2),
+      T('t16', 'b4', 'GAS', '拠点シフト表 Webアプリ', '', 'gas/shift-webapp.gs', 3),
+      T('t17', 'b5', 'ダッシュボード', '椎茸栽培標準化プロジェクト', 'https://shiitake-iot.web.app/shiitake-project.html', 'dashboard/shiitake-project.html', 1),
+      T('t18', 'b5', 'GAS', '発芽進捗 号機の取込', '', 'gas/germination-container-blocks.gs', 2),
+      T('t19', 'b5', 'GAS', '温度集計表', '', 'gas/data-platform/50_温度集計表.gs', 3),
+      T('t20', 'b5', 'GAS', '工程カウント', '', 'gas/工程カウント.gs', 4),
+    ],
+    specs: [{ toolId: 't05', purpose: '在庫の数を確かめる', data: 'DB共有の月ごとのタブ', usage: '拠点ボタン → 日付を選ぶ', updatedAt: '2026-12-04 10:00', updatedBy: 'm.kodama@10-ff.com' }],
+    history: [
+      { id: 'h3', at: '2026-12-04 10:00', businessId: 'b2', toolId: 't05', origin: 'GitHub', op: '変更', text: '拠点ボタンの位置を変更（手で直した）', by: 'mkodama-dotcom', pr: '594', commit: 'aaa594', autoText: '在庫検証ダッシュボード：拠点の切り替えボタンをタイトルのすぐ右に並べる', editedBy: 'm.kodama@10-ff.com', editedAt: '2026-12-04 11:00', hidden: false },
+      { id: 'h2', at: '2026-12-02 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: '変更', text: '「在庫検証ダッシュボード」を変更（開く先URL）', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '「在庫検証ダッシュボード」を変更（開く先URL）', editedBy: '', editedAt: '', hidden: true },
+      { id: 'h1', at: '2026-11-16 14:30', businessId: 'b2', toolId: 't05', origin: 'GitHub', op: '変更', text: '在庫検証：群馬の過積載に A3・B8 を追加（+10.7% → +10.4%）', by: 'rikeda-code', pr: '559', commit: 'aaa559', autoText: '在庫検証：群馬の過積載に A3・B8 を追加（+10.7% → +10.4%）', editedBy: '', editedAt: '', hidden: false },
+    ],
+    memos: [{ id: 'm1', businessId: 'b2', text: '群馬の過積載の基準を 1月に見直す', by: 'm.kodama@10-ff.com', at: '2026-12-04 09:00', updatedAt: '2026-12-04 09:00' }],
+  };
+}
+
+const FAKE_FIREBASE = `
+window.firebase = (function () {
+  const user = window.__FAKE_USER ? { email: window.__FAKE_USER, getIdToken: async () => 'tok-' + window.__FAKE_USER } : null;
+  const auth = { currentUser: user, onAuthStateChanged(cb) { setTimeout(() => cb(user), 0); }, signInWithPopup: async () => {}, signInWithRedirect() {}, signOut: async () => {} };
+  function GoogleAuthProvider() { this.setCustomParameters = () => {}; }
+  const f = { initializeApp() {}, auth: () => auth };
+  f.auth.GoogleAuthProvider = GoogleAuthProvider;
+  return f;
+})();`;
+
+function serve() {
+  return new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      const p = path.join(DASH, decodeURIComponent(req.url.split('?')[0]));
+      if (!p.startsWith(DASH) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fs.readFileSync(p));
+    }).listen(PORT, () => resolve(srv));
+  });
+}
+
+async function open(browser, opt) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const posts = [];
+  let data = opt.data || baseData(!!opt.canEdit);
+  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.user === undefined ? (opt.canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com') : opt.user, GAS_URL]);
+  await page.route('https://www.gstatic.com/**', r => r.fulfill({ contentType: 'text/javascript', body: r.request().url().includes('firebase-app') ? FAKE_FIREBASE : '' }));
+  await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '' }));
+  await page.route(GAS_URL, async r => {
+    const body = JSON.parse(r.request().postData());
+    posts.push(body);
+    if (opt.fail && body.action === opt.fail) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'error', message: '編集できる人ではありません（見ることだけできます）' }) });
+    if (body.action === 'load') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', id: body.id || 'new1' }) });
+  });
+  await page.goto(`http://localhost:${PORT}/info-hub.html`);
+  return { page, posts, setData: d => { data = d; } };
+}
+
+(async () => {
+  const srv = await serve();
+  const browser = await chromium.launch();
+  try {
+    /* ---- ログインしていない ---- */
+    {
+      const { page, posts } = await open(browser, { user: null });
+      await page.waitForTimeout(300);
+      check('ログインしていなければログイン画面を出し、GAS は呼ばない', await page.isVisible('#login') && posts.length === 0, posts);
+      await page.close();
+    }
+
+    /* ---- 見るだけの人 ---- */
+    {
+      const { page, posts } = await open(browser, { canEdit: false });
+      await page.waitForSelector('article.card');
+      check('読み込みはログインのトークンを付けて送る', posts[0].action === 'load' && posts[0].idToken === 'tok-staff@10-ff.com', posts[0]);
+      const cards = await page.$$eval('article.card', els => els.map(e => [e.querySelector('h2').textContent, e.querySelectorAll('.trow').length, e.querySelector('.row span').textContent]));
+      check('5業務のカードと、それぞれのツールの数', JSON.stringify(cards) === JSON.stringify([['収穫管理', 4, '4件'], ['出荷・在庫', 3, '3件'], ['工数・要員計画', 6, '6件'], ['シフト', 3, '3件'], ['栽培・発芽', 4, '4件']]), cards);
+      check('見るだけの人には「見るだけ」と出る', (await page.textContent('#who')).includes('見るだけ'));
+      const editBtns = await page.$$eval('[data-tool-new],[data-tool-edit],[data-tool-delete],[data-biz-rename],[data-biz-delete],#addBizBtn:not([hidden])', e => e.length);
+      check('見るだけの人には登録・変更・削除のボタンを出さない', editBtns === 0, editBtns);
+      const link = await page.$eval('article.card[data-biz="b2"] a.open', a => [a.href, a.target, a.rel]);
+      check('「開く」は新しいタブで開く', link[0] === 'https://shiitake-iot.web.app/stock-check.html' && link[1] === '_blank' && link[2] === 'noopener', link);
+      check('URL のない GAS は「URL 未登録」と出る', (await page.textContent('article.card[data-biz="b1"]')).includes('URL 未登録'));
+
+      await page.click('.chip[data-filter="GAS"]');
+      const gasCards = await page.$$eval('article.card', els => els.map(e => e.querySelector('h2').textContent + ':' + e.querySelectorAll('.trow').length));
+      check('種類で絞り込む（GAS がない業務のカードは消える。件数は全部の数のまま）', JSON.stringify(gasCards) === JSON.stringify(['収穫管理:2', '工数・要員計画:4', 'シフト:1', '栽培・発芽:3']), gasCards);
+      await page.click('.chip[data-filter="すべて"]');
+      await page.fill('#q', '過不足');
+      const qCards = await page.$$eval('article.card', els => els.map(e => e.querySelector('h2').textContent + ':' + e.querySelectorAll('.trow').length));
+      check('検索（ツール名）', JSON.stringify(qCards) === JSON.stringify(['出荷・在庫:1']), qCards);
+      await page.fill('#q', '1月に見直す');
+      const mCards = await page.$$eval('article.card h2', els => els.map(e => e.textContent));
+      check('検索（メモ）', JSON.stringify(mCards) === JSON.stringify(['出荷・在庫']), mCards);
+      await page.fill('#q', '');
+
+      await page.click('article.card[data-biz="b2"] [data-pick]');
+      check('詳細：選んだ業務が出る', (await page.textContent('#detail h2')) === '出荷・在庫' && await page.$eval('article.card[data-biz="b2"]', e => e.classList.contains('sel')));
+      check('詳細：ツールのタブに3つ', (await page.$$('#detail .tbox')).length === 3);
+      await page.click('[data-tab="spec"]');
+      const spec = await page.textContent('#detail dl.spec');
+      check('仕様のタブ：目的・データ・使い方・ソースのリンク', spec.includes('在庫の数を確かめる') && spec.includes('DB共有の月ごとのタブ') && spec.includes('dashboard/stock-check.html')
+        && await page.$eval('#detail dl.spec a[href*="github.com"]', a => a.href) === 'https://github.com/rikeda-code/shiitake-iot/blob/main/dashboard/stock-check.html', spec);
+      await page.selectOption('#specSel', 't06');
+      check('仕様のタブ：ツールを切り替えると、未記入は（未記入）と出る', (await page.textContent('#detail dl.spec')).includes('（未記入）'));
+      await page.click('[data-tab="history"]');
+      const hist = await page.$$eval('#detail .hist li', els => els.map(e => e.textContent.replace(/\s+/g, ' ')));
+      check('履歴のタブ：隠した行は出ない（新しい順に2行）', hist.length === 2 && hist[0].includes('2026-12-04 10:00') && hist[1].includes('2026-11-16 14:30'), hist);
+      check('履歴のタブ：自動（GitHub）・PR のリンク・手修正の印', hist[0].includes('自動（GitHub）') && hist[0].includes('手修正 m.kodama@10-ff.com 2026-12-04 11:00')
+        && await page.$eval('#detail .hist a', a => a.href) === 'https://github.com/rikeda-code/shiitake-iot/pull/594', hist[0]);
+      check('見るだけの人には履歴の編集ボタンを出さない', (await page.$$('[data-hist-edit],[data-hist-add],[data-memo-add]')).length === 0);
+      await page.check('#showHidden');
+      check('「隠した行も見る」で隠した行が出る', (await page.$$('#detail .hist li')).length === 3 && (await page.$$('#detail .hist li.hid')).length === 1);
+      await page.click('[data-tab="memo"]');
+      check('メモのタブ：メモと書いた人が出る', (await page.textContent('#detail .memo')).includes('群馬の過積載の基準を 1月に見直す') && (await page.textContent('#detail .memo')).includes('m.kodama@10-ff.com'));
+      check('見るだけの人は GAS に読み込み以外を送っていない', posts.every(p => p.action === 'load'), posts.map(p => p.action));
+      await page.close();
+    }
+
+    /* ---- 編集できる人 ---- */
+    {
+      const { page, posts } = await open(browser, { canEdit: true });
+      await page.waitForSelector('article.card');
+      check('編集できる人には「編集できる人」と登録ボタンが出る', (await page.textContent('#who')).includes('編集できる人') && await page.isVisible('#addBizBtn') && await page.isVisible('[data-tool-new]'));
+      await page.click('article.card[data-biz="b2"] [data-pick]');
+      if (process.env.SHOT_DIR) { // 画面を保存して目で確かめるとき：SHOT_DIR=フォルダ
+        await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'info-hub-home.png'), fullPage: true });
+        await page.click('[data-tab="history"]');
+        await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'info-hub-history.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'info-hub-phone.png') });
+        await page.setViewportSize({ width: 1360, height: 900 });
+        await page.click('[data-tab="tools"]');
+      }
+      await page.click('[data-tool-edit="t05"]');
+      check('変更のダイアログに今の内容が入る', await page.inputValue('#toolForm [name=name]') === '在庫検証ダッシュボード' && await page.inputValue('#toolForm [name=purpose]') === '在庫の数を確かめる'
+        && await page.inputValue('#toolForm [name=businessId]') === 'b2' && await page.isVisible('#toolDelBtn'));
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html?v=2');
+      await page.fill('#toolForm [name=reason]', 'URL を差し替え');
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const save = posts.find(p => p.action === 'saveTool');
+      check('保存すると、ツール・仕様・理由をまとめて送る', save && save.tool.id === 't05' && save.tool.url === 'https://shiitake-iot.web.app/stock-check.html?v=2' && save.tool.businessId === 'b2'
+        && save.tool.type === 'ダッシュボード' && save.spec.purpose === '在庫の数を確かめる' && save.reason === 'URL を差し替え' && save.idToken === 'tok-m.kodama@10-ff.com', save);
+      await page.waitForTimeout(200);
+      check('保存のあと読み直す', posts.filter(p => p.action === 'load').length === 2, posts.map(p => p.action));
+
+      await page.click('[data-tool-new]');
+      check('新しい登録では業務に今の業務が選ばれ、削除ボタンは出ない', await page.inputValue('#toolForm [name=businessId]') === 'b2' && !(await page.isVisible('#toolDelBtn')) && await page.inputValue('#toolForm [name=name]') === '');
+      await page.click('#toolDlg [data-close]');
+
+      await page.click('[data-tab="history"]');
+      check('手で直した行には「元に戻す」が出る、直していない行には出ない', (await page.$$('[data-hist-revert="h3"]')).length === 1 && (await page.$$('[data-hist-revert="h1"]')).length === 0);
+      await page.click('[data-hist-edit="h1"]');
+      await page.fill('#histText', '群馬の過積載に A3・B8 を追加（手で補足）');
+      await page.click('[data-hist-save="h1"]');
+      await page.waitForTimeout(200);
+      const ed = posts.find(p => p.action === 'editHistory');
+      check('履歴の手修正を送る', ed && ed.id === 'h1' && ed.text === '群馬の過積載に A3・B8 を追加（手で補足）', ed);
+      await page.click('[data-hist-hide="h1"]');
+      await page.waitForTimeout(200);
+      const hd = posts.find(p => p.action === 'hideHistory');
+      check('「隠す」を送る', hd && hd.id === 'h1' && hd.hidden === true, hd);
+      await page.click('summary');
+      await page.selectOption('#histTool', 't06');
+      await page.fill('#histNew', 'Apps Script で再デプロイ');
+      await page.click('[data-hist-add]');
+      await page.waitForTimeout(200);
+      const ad = posts.find(p => p.action === 'addHistory');
+      check('履歴を手で書き足す', ad && ad.businessId === 'b2' && ad.toolId === 't06' && ad.text === 'Apps Script で再デプロイ', ad);
+
+      await page.click('[data-tab="memo"]');
+      await page.fill('#memoNew', '来月の棚卸しで確認');
+      await page.click('[data-memo-add]');
+      await page.waitForTimeout(200);
+      const mm = posts.find(p => p.action === 'saveMemo');
+      check('メモを保存する', mm && mm.businessId === 'b2' && mm.text === '来月の棚卸しで確認' && !mm.id, mm);
+      await page.close();
+    }
+
+    /* ---- GAS のエラー・中身の書き方 ---- */
+    {
+      const d = baseData(true);
+      d.tools[4].name = '<img src=x onerror="window.__xss=1">在庫';
+      d.tools[5].url = 'javascript:alert(1)';
+      const { page } = await open(browser, { canEdit: true, data: d, fail: 'saveMemo' });
+      await page.waitForSelector('article.card');
+      check('ツール名の HTML は文字のまま出る', (await page.textContent('article.card[data-biz="b2"]')).includes('<img src=x') && await page.evaluate(() => !window.__xss));
+      check('http(s) 以外の URL はリンクにしない', !(await page.$$eval('a', as => as.some(a => a.href.startsWith('javascript:')))));
+      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('[data-tab="memo"]');
+      await page.fill('#memoNew', 'x');
+      await page.click('[data-memo-add]');
+      await page.waitForSelector('#toast:not([hidden])');
+      check('GAS のエラーを画面に出す', (await page.textContent('#toast')).includes('編集できる人ではありません'));
+      await page.close();
+    }
+    {
+      const { page } = await open(browser, { canEdit: false, data: { status: 'error', message: '@10-ff.com のアカウントでログインしてください（今は a@gmail.com）' } });
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('10-ff.com'));
+      check('読み込みで断られたら、理由を出す', await page.isHidden('#main'));
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+  const ng = results.filter(r => !r).length;
+  console.log(`\n${results.length - ng} / ${results.length} OK`);
+  process.exit(ng ? 1 : 0);
+})();
