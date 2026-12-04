@@ -68,7 +68,7 @@ function world(over) {
   target.getSheetByName('取込ログ').appendRow(['日時', '押した人', '拠点', '号機名', 'したこと']);
   target.addSheet('実温度と設定温度', 949, 26);
   const files = {};
-  const db = M.makeDbShare();
+  const db = M.makeDbShare(over.dbSheetName);
   files[db.id] = db;
   for (const site of ['いなべ', '群馬', '南丹']) {
     const rows = ((over.src || {})[site]) || SRC[site];
@@ -332,6 +332,34 @@ for (const fn of ['gcbImport', 'gcbSort']) {
   const before = sh.snapshot();
   const alerts = run(w, '群馬', [], 'gcbSort');
   check('形が崩れている：22行目を名指しして止め、何も変えない', alerts.length === 1 && /^22行目からのかたまりの形が崩れています/.test(alerts[0].title) && sh.snapshot() === before);
+}
+
+// ── 9. DB共有のタブ名（2026-12 に「URL_号機別_収穫実績集計」→「号機別_収穫実績集計」）────
+{
+  const w = world();
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('新しいタブ名「号機別_収穫実績集計」から読める（いなべ 13 が入る）', alerts[1] && alerts[1].title === '1台足しました' && A(w.sheets['いなべ'], 2, 1) === '13(12/2)七河L3', JSON.stringify(alerts));
+}
+{
+  const w = world({ dbSheetName: 'URL_号機別_収穫実績集計' });
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('古いタブ名「URL_号機別_収穫実績集計」しか無くても読める（いなべ 13 が入る）', alerts[1] && alerts[1].title === '1台足しました' && A(w.sheets['いなべ'], 2, 1) === '13(12/2)七河L3', JSON.stringify(alerts));
+}
+{
+  // 両方あるときは新しい名前を使う（古い方は URL が空なので、古い方を読むと「URL が見つかりません」になる）
+  const w = world();
+  const db = w.files['1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'];
+  const old = db.addSheet('URL_号機別_収穫実績集計', 10, 26);
+  ['出荷量', 'いなべ', '群馬', '南丹'].forEach((v, i) => old.put(1, i + 1, { v, f: '' }));
+  old.put(2, 1, { v: 2026, f: '' });
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('新しい名前と古い名前の両方があるときは新しい名前の方を読む', alerts[1] && alerts[1].title === '1台足しました', JSON.stringify(alerts));
+}
+{
+  const w = world({ dbSheetName: '別の名前' });
+  const snap = w.sheets['いなべ'].snapshot();
+  const alerts = run(w, 'いなべ', ['OK']);
+  check('どちらの名前も無い：新しい名前で「見つかりません」と出し、何も変えない', alerts.length === 1 && alerts[0].title === 'DB共有に「号機別_収穫実績集計」シートが見つかりません' && w.sheets['いなべ'].snapshot() === snap, JSON.stringify(alerts));
 }
 
 console.log(`\n${ok} OK / ${ng} NG`);
