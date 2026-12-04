@@ -3,7 +3,7 @@
 //   書き込み先「コンテナ/日別_○○」：1行目見出し、2行目から20行ずつの号機のかたまり、いちばん下にお手本の空のかたまり。
 //     かたまりは A列20行の結合と、B〜Z列の2〜20行目の縦の結合。1行目は B=開始日、C〜Z=「=B2+1」…の式。列は Z（26列）まで。
 //   読む元「号機別サマリー」：3行目見出し、4行目から。C=開始日(日付)、F=号機名(式の結果の文字)、I=自社ロット、V=号機番号(文字)。
-//   DB共有「URL_号機別_収穫実績集計」：1行目「出荷量/いなべ/群馬/南丹」、A列に年(数値)、2026年の行に URL。
+//   DB共有「号機別_収穫実績集計」（2026-12 に「URL_号機別_収穫実績集計」から名前が変わった）：1行目「出荷量/いなべ/群馬/南丹」、A列に年(数値)、2026年の行に URL。
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -174,9 +174,10 @@ const URLS = {
   '群馬': 'https://docs.google.com/spreadsheets/d/1oNBFKF2_mRCqs3uxHXwjCQP3ymLY42nyzTYtpRzXM0A/edit?gid=656600112#gid=656600112',
   '南丹': 'https://docs.google.com/spreadsheets/d/1bAdmTLPGtwn6JH6C16m2nzr3RJhZpgAuSMaVtIL1aRc/edit?gid=112178575#gid=112178575',
 };
-function makeDbShare() {
+// sheetName：DB共有のタブ名（古い名前で試すときに渡す）
+function makeDbShare(sheetName) {
   const ss = new Spreadsheet('1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg');
-  const sh = ss.addSheet('URL_号機別_収穫実績集計', 1004, 26);
+  const sh = ss.addSheet(sheetName || '号機別_収穫実績集計', 1004, 26);
   ['出荷量', 'いなべ', '群馬', '南丹'].forEach((v, i) => sh.put(1, i + 1, { v, f: '' }));
   sh.put(2, 1, { v: 2025, f: '' });
   sh.put(3, 1, { v: 2026, f: '' });

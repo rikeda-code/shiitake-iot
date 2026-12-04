@@ -30,7 +30,8 @@
 const GCB_CUTOFF_DATE = '2026-11-29'; // 栽培開始日がこの日以降（この日を含む）の号機を取り込む
 
 const GCB_DB_SHARE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
-const GCB_URL_SHEET_NAME = 'URL_号機別_収穫実績集計';
+const GCB_URL_SHEET_NAME = '号機別_収穫実績集計';
+const GCB_URL_SHEET_OLD_NAME = 'URL_号機別_収穫実績集計'; // 新しい名前が無いときに探す古い名前
 const GCB_SOURCE_SHEET_NAME = '号機別サマリー';
 const GCB_SOURCE_DATA_START_ROW = 4; // 3行目が見出し
 const GCB_SITES = {
@@ -236,7 +237,8 @@ function gcbReadLayout_(sheet) {
 
 /** DB共有から拠点の URL を読み、号機別サマリーの行を集める */
 function gcbReadSource_(site) {
-  const urlSheet = SpreadsheetApp.openById(GCB_DB_SHARE_ID).getSheetByName(GCB_URL_SHEET_NAME);
+  const db = SpreadsheetApp.openById(GCB_DB_SHARE_ID);
+  const urlSheet = db.getSheetByName(GCB_URL_SHEET_NAME) || db.getSheetByName(GCB_URL_SHEET_OLD_NAME);
   if (!urlSheet) return { error: 'DB共有に「' + GCB_URL_SHEET_NAME + '」シートが見つかりません' };
   const table = urlSheet.getDataRange().getValues();
   const col = table[0].map(function (v) { return String(v).trim(); }).indexOf(site);
