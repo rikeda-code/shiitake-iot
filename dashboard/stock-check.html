@@ -50,11 +50,14 @@
     border-bottom:2px solid var(--brown);
     margin-bottom:10px;
   }
+  /* 拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、タイトルの文字の高さの真ん中にそろえて並べる
+     （直近工数計画 #592・過不足確認シート #593 と同じ形）。幅が足りないときは折り返してタイトルの下に出る
+     （折り返したときの上下のすき間は今までどおり 20px） */
   header{
     display:flex;
-    align-items:flex-end;
-    justify-content:space-between;
-    gap:20px;
+    align-items:center;
+    justify-content:flex-start;
+    gap:20px 28px;
     margin-bottom:8px;
     flex-wrap:wrap;
   }
@@ -217,7 +220,8 @@
   @media (max-width:640px){
     body{ padding:6px 12px 40px; }
     .sticky-head{ padding-bottom:4px; margin-bottom:8px; }
-    header{ gap:4px 8px; margin-bottom:5px; align-items:center; flex-wrap:nowrap; }
+    /* スマホは今までどおり（タイトルと拠点を1行に収め、拠点は右はし。固定部分を低く保つため） */
+    header{ gap:4px 8px; margin-bottom:5px; align-items:center; justify-content:space-between; flex-wrap:nowrap; }
     .title-block{ min-width:0; }
     h1{ font-size:16px; letter-spacing:0; white-space:nowrap; }
     .site-toggle{ padding:2px; gap:2px; }
