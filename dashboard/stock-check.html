@@ -50,11 +50,14 @@
     border-bottom:2px solid var(--brown);
     margin-bottom:10px;
   }
+  /* 拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、タイトルの文字の高さの真ん中にそろえて並べる
+     （直近工数計画 #592・過不足確認シート #593 と同じ形）。幅が足りないときは折り返してタイトルの下に出る
+     （折り返したときの上下のすき間は今までどおり 20px） */
   header{
     display:flex;
-    align-items:flex-end;
-    justify-content:space-between;
-    gap:20px;
+    align-items:center;
+    justify-content:flex-start;
+    gap:20px 28px;
     margin-bottom:8px;
     flex-wrap:wrap;
   }
@@ -217,7 +220,8 @@
   @media (max-width:640px){
     body{ padding:6px 12px 40px; }
     .sticky-head{ padding-bottom:4px; margin-bottom:8px; }
-    header{ gap:4px 8px; margin-bottom:5px; align-items:center; flex-wrap:nowrap; }
+    /* スマホは今までどおり（タイトルと拠点を1行に収め、拠点は右はし。固定部分を低く保つため） */
+    header{ gap:4px 8px; margin-bottom:5px; align-items:center; justify-content:space-between; flex-wrap:nowrap; }
     .title-block{ min-width:0; }
     h1{ font-size:16px; letter-spacing:0; white-space:nowrap; }
     .site-toggle{ padding:2px; gap:2px; }
@@ -281,7 +285,7 @@
     <h2>② 一覧表（行をクリックすると、下に日別のグラフが出ます）</h2>
     <div class="table-wrap" id="tableWrap"><div class="loading">読み込み中…</div></div>
     <p class="note">「暫定」の行は、最終日の在庫が未入力のため、最新の入力日までで計算した途中の値です（薄く表示）。率 ＝ 差 ÷ 期間の収穫量。</p>
-    <p class="note">サイクル「日」：前日の在庫からその日の在庫までの差です（在庫が未入力の日は出しません）。表示期間は開始日・終了日で選びます（「7日」「14日」「30日」は終了日から遡って開始日を入れます）。「移動 入/出」の 🚚 はその日に移動がある印です（マウスを乗せると内訳）。累計の差 ＝ 開始日からその日までの差（日次の差を足したものと同じ）。行をクリックすると、その日を含む週の日別のグラフが出ます。</p>
+    <p class="note">サイクル「日」：前日の在庫からその日の在庫までの差です（在庫が未入力の日は出しません）。表示期間は開始日・終了日で選びます（「7日」「14日」「30日」は終了日から遡って開始日を入れます）。「移動 入/出」の 🚚 はその日に移動がある印です（マウスを乗せると内訳）。累計の差 ＝ 開始日からその日までの差（日次の差を足したものと同じ）。行をクリックすると、その日から7日間の日別のグラフが出ます（在庫が入っている日まで）。</p>
   </section>
 
   <section class="panel" id="dailyPanel">
@@ -379,11 +383,20 @@
 (function(){
   'use strict';
 
-  /* ===================== 読み取り元（月が増えるたびに足す） ===================== */
-  // 「2026年ファーム売上高・収穫量」。拠点×月のタブ（gid）と、移動表がある「○月対見込」タブ（gid）。
-  // anchorOnly:true の月は、翌月の開始在庫（前月末の在庫）を読むためだけに使う（表示の月には選べない）。
-  var SALES_FILE_ID = '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c';
-  var SOURCES = {
+  /* ===================== 読み取り元 ===================== */
+  // 月ごとのタブの URL は、DB共有の「ファーム売上高・収穫量」タブから読む（月が増えたら、その表に1行足すだけ）。
+  //   1行目が見出し（列は位置ではなく見出し「対見込」「いなべ」「群馬」「南丹」で探す）、A列が年月（「2026/12」の形）。
+  //   各セルはタブの URL。URL からファイル ID と gid を取り出す（年が替わって別のファイルになっても動くように、行ごとに読む）。
+  //   拠点3つの URL がそろっていない行は「登録なし」。対見込が空の月は移動なしとして扱う。
+  //   いちばん古い登録の月は、翌月の開始在庫（前月末の在庫）を読むためだけに使う（anchorOnly。表示の月には選べない）。
+  // DB共有が読めないときは、下の FALLBACK_SOURCES（2026年6〜11月）で表示を続ける。
+  var DB_SHARE_FILE_ID = '1Hy74BTGp25GwOiomNeYCFQWD3jkdFKDa5aJ6FETP9Tg'; // DB共有
+  var DB_SOURCES_GID = '1551878149'; // 「ファーム売上高・収穫量」タブ
+  var SALES_FILE_ID = '1VtDcGx7MLKJM4gkbgP0VAdkn6EpoIfOXhZVa3u80m2c'; // 2026年ファーム売上高・収穫量（FALLBACK_SOURCES の gid のファイル）
+  // 月 → { anchorOnly?, sites: { 拠点: {id, gid} }, taimi: {id, gid} | null }。loadSources() で入れる
+  var SOURCES = {};
+  var sourcesFallback = false; // DB共有が読めず FALLBACK_SOURCES を使っているとき true
+  var FALLBACK_SOURCES = {
     '2026-06': { anchorOnly: true, sites: { 'いなべ': '790288201', '群馬': '1365732734', '南丹': '1827976353' } },
     '2026-07': { sites: { 'いなべ': '893422909',  '群馬': '449316865',  '南丹': '2085953171' }, taimi: '2010023692' },
     '2026-08': { sites: { 'いなべ': '1717849701', '群馬': '1821704623', '南丹': '1035249366' }, taimi: '1072966250' },
@@ -392,6 +405,53 @@
     '2026-11': { sites: { 'いなべ': '140203273',  '群馬': '60188881',   '南丹': '1898984985' }, taimi: '760891261' }
   };
   var SITES = ['いなべ', '群馬', '南丹'];
+
+  // タブの URL（…/spreadsheets/d/<ファイルID>/edit?gid=<gid>#gid=<gid>）→ { id, gid }。読めなければ null
+  function srcFromUrl(url){
+    var s = String(url == null ? '' : url).trim();
+    var id = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(s), gid = /[?#&]gid=(\d+)/.exec(s);
+    return id && gid ? { id: id[1], gid: gid[1] } : null;
+  }
+  // FALLBACK_SOURCES（gid だけ）を SOURCES の形（{id, gid}）にする
+  function fallbackSources(){
+    var out = {};
+    Object.keys(FALLBACK_SOURCES).forEach(function(k){
+      var f = FALLBACK_SOURCES[k], e = { sites: {}, taimi: f.taimi ? { id: SALES_FILE_ID, gid: f.taimi } : null };
+      if (f.anchorOnly) e.anchorOnly = true;
+      SITES.forEach(function(s){ e.sites[s] = { id: SALES_FILE_ID, gid: f.sites[s] }; });
+      out[k] = e;
+    });
+    return out;
+  }
+  // DB共有「ファーム売上高・収穫量」の表（CSV の2次元配列）→ SOURCES。
+  // 見出しに拠点の列が無い・登録のある月が1つも無いときはエラーにする（呼び出し側で FALLBACK_SOURCES に切り替える）
+  function parseSourcesTable(rows){
+    var head = (rows[0] || []).map(normText);
+    var cTaimi = head.indexOf('対見込'), cSite = {};
+    SITES.forEach(function(s){ cSite[s] = head.indexOf(s); });
+    var lack = SITES.filter(function(s){ return cSite[s] < 0; });
+    if (lack.length) throw new Error('見出しに ' + lack.join('・') + ' の列がありません');
+    var out = {};
+    rows.slice(1).forEach(function(row){
+      var m = /^(\d{4})\/(\d{1,2})(?:\/\d{1,2})?$/.exec(String(row[0] == null ? '' : row[0]).trim());
+      if (!m || +m[2] < 1 || +m[2] > 12) return;
+      var e = { sites: {}, taimi: cTaimi >= 0 ? srcFromUrl(row[cTaimi]) : null }, ok = true;
+      SITES.forEach(function(s){ var x = srcFromUrl(row[cSite[s]]); if (x) e.sites[s] = x; else ok = false; });
+      if (ok) out[m[1] + '-' + pad2(+m[2])] = e; // 拠点の URL がそろっていない行は「登録なし」
+    });
+    var keys = Object.keys(out).sort();
+    if (!keys.length) throw new Error('URL が登録されている月がありません');
+    out[keys[0]].anchorOnly = true;
+    return out;
+  }
+  // 起動時に1回だけ読む。読めなければ FALLBACK_SOURCES を使う
+  function loadSources(){
+    return fetchCsv({ id: DB_SHARE_FILE_ID, gid: DB_SOURCES_GID }).then(function(rows){
+      SOURCES = parseSourcesTable(rows); sourcesFallback = false;
+    }).catch(function(){
+      SOURCES = fallbackSources(); sourcesFallback = true;
+    });
+  }
   var OUTLIER_FACTOR = 3; // 中央値のこの倍数を超えたら要確認
 
   /* ===================== ギャップの内訳の係数（測定値） ===================== */
@@ -447,8 +507,9 @@
   var csvCache = {};
   // gviz/tq(sheet=名前指定)は古い内容を長時間キャッシュするため、gid指定のexportを使う
   // （shiitake-shipment-plan.htmlのfetchCsvSheet()と同じ理由）
-  function fetchCsv(gid){
-    var url = 'https://docs.google.com/spreadsheets/d/' + SALES_FILE_ID + '/export?format=csv&gid=' + gid;
+  // src：{ id: ファイルID, gid }
+  function fetchCsv(src){
+    var url = 'https://docs.google.com/spreadsheets/d/' + src.id + '/export?format=csv&gid=' + src.gid;
     if (!csvCache[url]){
       csvCache[url] = fetch(url, { cache: 'no-store' }).then(function(res){
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -804,18 +865,29 @@
   var mainChart = null, dailyChart = null, gapSiteChart = null, gapCycleChart = null;
   var GAP_COLORS = { water: '#2f5f8f', over: '#d08a2c', rest: '#bfae96', gap: '#5a341a' };
 
+  // kg の数字は整数（3桁区切り）で出す（d で小数の桁数を指定できる）。計算は小数のままで、丸めるのは表示だけ
   function fmt(x, d){
     if (x == null || isNaN(x)) return '－';
-    return x.toLocaleString('en-US', { minimumFractionDigits: d == null ? 1 : d, maximumFractionDigits: d == null ? 1 : d });
+    var n = d == null ? 0 : d;
+    if (showsZero(x, n)) x = 0; // 丸めて 0 になる負の数を「-0」にしない
+    return x.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n });
   }
+  // グラフに渡す kg の値（整数）。表の表示（toLocaleString）と同じく 0 から遠い方へ丸める（−2332.5 → −2333）。-0 は 0 にする
+  function roundKg(v){ var r = v < 0 ? -Math.round(-v) : Math.round(v); return r === 0 ? 0 : r; }
+  // 表示が 0 になる値か（d：小数の桁数。整数なら -0.5 < x < 0.5）
+  function showsZero(x, d){ return Math.round(Math.abs(x) * Math.pow(10, d == null ? 0 : d)) === 0; }
+  // 符号付き。表示が 0 になるときは符号を付けない
   function signed(x, d){
     if (x == null || isNaN(x)) return '－';
     var s = fmt(Math.abs(x), d);
-    if (Math.round(x * 10) === 0) return s;
+    if (showsZero(x, d)) return s;
     return (x > 0 ? '+' : '−') + s;
   }
   function pct(x){ if (x == null) return '－'; var s = (Math.abs(x) * 100).toFixed(1) + '%'; return Math.abs(x) < 0.0005 ? s : (x > 0 ? '+' : '−') + s; }
-  function cls(x){ return x == null ? '' : (Math.abs(x) < 0.05 ? '' : (x > 0 ? 'pos' : 'neg')); }
+  // kg の数字の色。表示が 0 になる（整数で 0）ときは色を付けない
+  function cls(x){ return x == null || isNaN(x) || showsZero(x) ? '' : (x > 0 ? 'pos' : 'neg'); }
+  // 率（差 ÷ 収穫量）の色。今までどおり（率の絶対値が 0.05 未満は色なし）
+  function clsRate(x){ return x == null ? '' : (Math.abs(x) < 0.05 ? '' : (x > 0 ? 'pos' : 'neg')); }
 
   function loadMonths(){
     // 表示の月＋前月（開始在庫）＋翌月（月をまたぐ週）のうち、SOURCESにあるもの
@@ -840,7 +912,8 @@
           Object.keys(days).forEach(function(d){ data[s][d] = days[d]; });
         }).catch(function(err){ failed.push(s + ' ' + monthLabel(key) + '：' + (err && err.message || err)); }));
       });
-      if (SOURCES[key].taimi){
+      // 開始在庫を読むためだけの月（anchorOnly）の移動表は使わない（その月の日は表示しないため）
+      if (SOURCES[key].taimi && !SOURCES[key].anchorOnly){
         jobs.push(fetchCsv(SOURCES[key].taimi).then(function(rows){
           var r = parseMovementTable(rows, key);
           moves = moves.concat(r.moves); direct = direct.concat(r.direct);
@@ -914,8 +987,8 @@
         selCell(8, r.diffBefore, signed(r.diffBefore), { cls: cls(r.diffBefore), group: 'diff' }) +
         selCell(9, r.adjSum, r.adjSum == null ? '－' : signed(r.adjSum)) +
         selCell(10, r.diffAfter, signed(r.diffAfter), { cls: cls(r.diffAfter), group: 'diff' }) +
-        selCell(11, r.rateBefore == null ? null : r.rateBefore * 100, pct(r.rateBefore), { cls: cls(r.rateBefore), pct: true }) +
-        selCell(12, r.rateAfter == null ? null : r.rateAfter * 100, pct(r.rateAfter), { cls: cls(r.rateAfter), pct: true }) +
+        selCell(11, r.rateBefore == null ? null : r.rateBefore * 100, pct(r.rateBefore), { cls: clsRate(r.rateBefore), pct: true }) +
+        selCell(12, r.rateAfter == null ? null : r.rateAfter * 100, pct(r.rateAfter), { cls: clsRate(r.rateAfter), pct: true }) +
         (isDay ? selCell(13, cb, signed(cb), { cls: cls(cb), group: 'cum' }) + selCell(14, ca, signed(ca), { cls: cls(ca), group: 'cum' }) : '') +
         '<td' + (r.flagDays.length ? ' class="flagcell" title="' + esc(flagTitle) + '"' : '') + '>' + (r.flagDays.length ? '⚠' + r.flagDays.length + '日' : '') + '</td></tr>';
     });
@@ -936,13 +1009,13 @@
   }
 
   // 選べるセル。data-raw に丸める前の値を持たせる（値が無い「－」のセルは data-raw を付けず、集計に入れない）。
-  // opts.int：整数で表示する列（収穫）、opts.cls：色の class、opts.group：'diff'（日次の差）／'cum'（累計の差）
-  // opts.pct：率の列（data-unit="%"、data-raw は % の値＝率×100）
+  // opts.cls：色の class、opts.group：'diff'（日次の差）／'cum'（累計の差）
+  // opts.pct：率の列（data-unit="%"、data-raw は % の値＝率×100、表示は小数1桁）。kg の列は整数で表示する
   function selCell(col, raw, text, opts){
     opts = opts || {};
     var ok = raw != null && !isNaN(raw);
     return '<td class="selectable-cell' + (opts.cls ? ' ' + opts.cls : '') + '" data-sel-col="' + col + '" data-unit="' + (opts.pct ? '%' : 'kg') + '"' +
-      ' data-numfmt="' + (opts.int ? 'int' : 'dec1') + '"' + (opts.group ? ' data-group="' + opts.group + '"' : '') +
+      ' data-numfmt="' + (opts.pct ? 'dec1' : 'int') + '"' + (opts.group ? ' data-group="' + opts.group + '"' : '') +
       (ok ? ' data-raw="' + raw + '"' : '') + '>' + text + '</td>';
   }
 
@@ -957,7 +1030,7 @@
     var labels = rows.map(function(x){ return (x.cycle.kind === 'month' ? '【月】' : '') + x.cycle.label + (x.r.status === 'provisional' ? '（暫定）' : ''); });
     function v(x, which){
       var val = unitPct ? (which === 'before' ? x.r.rateBefore : x.r.rateAfter) : (which === 'before' ? x.r.diffBefore : x.r.diffAfter);
-      return val == null ? null : (unitPct ? Math.round(val * 1000) / 10 : Math.round(val * 10) / 10);
+      return val == null ? null : (unitPct ? Math.round(val * 1000) / 10 : roundKg(val)); // % は小数1桁、kg は整数
     }
     var provA = function(x, hi){ return x.r.status === 'provisional' ? (hi ? 'rgba(122,74,38,.35)' : 'rgba(217,185,155,.35)') : (hi ? '#7a4a26' : '#d9b99b'); };
     mainChart = new Chart(document.getElementById('mainChart'), {
@@ -968,7 +1041,7 @@
       ] },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
-        scales: { y: { title: { display: true, text: unitPct ? '差 ÷ 収穫量（%）' : '差（kg）' } }, x: { ticks: { maxRotation: 60, minRotation: 30 } } },
+        scales: { y: { title: { display: true, text: unitPct ? '差 ÷ 収穫量（%）' : '差（kg）' }, ticks: unitPct ? {} : { precision: 0 } }, x: { ticks: { maxRotation: 60, minRotation: 30 } } },
         plugins: { legend: { position: 'top' } },
         onClick: function(ev, els){ if (els && els.length){ var x = rows[els[0].index]; if (x) selectRow(x.cycle.id); } }
       }
@@ -985,15 +1058,15 @@
       box.innerHTML = '<p class="note">一覧の行（または棒）を選ぶと、そのサイクルの日別の動きが出ます。</p>';
       return;
     }
-    // 日の行は、その日を含む週（月曜〜日曜。在庫が入っている最新の日まで）のグラフを出す
+    // 日の行は、選んだ日から7日間（選んだ日〜6日後。在庫が入っている最新の日まで）のグラフを出す
     var isDay = row.cycle.kind === 'day', a = row.cycle.a, e = row.r.e, fl = row.r.flagDays, pick = null;
     if (isDay){
       pick = row.cycle.a;
-      var wk = weekOf(pick);
-      var wr = computeCycle(state.site, row.days, wk.a, wk.b, state.moves, state.adjustments, row.flags);
-      a = wk.a; e = wr.e || pick;
+      var last = addDays(pick, 6);
+      var wr = computeCycle(state.site, row.days, pick, last, state.moves, state.adjustments, row.flags);
+      a = pick; e = wr.e || pick;
       fl = wr.flagDays || [];
-      title.textContent = '③ 日別のグラフ：' + state.site + ' ' + row.cycle.label + 'を含む週 ' + md(wk.a) + '〜' + md(wk.b);
+      title.textContent = '③ 日別のグラフ：' + state.site + ' ' + row.cycle.label + 'から7日間 ' + md(pick) + '〜' + md(last);
     } else {
       title.textContent = '③ 日別のグラフ：' + state.site + ' ' + row.cycle.label + (row.cycle.kind === 'month' ? '（月）' : '（週）');
     }
@@ -1003,16 +1076,16 @@
       dailyChart = new Chart(document.getElementById('dailyChart'), {
         type: 'line',
         data: { labels: daily.map(function(x){ return isDay ? dayLabel(x.date) : md(x.date); }), datasets: [
-          { label: 'あるべき在庫', data: daily.map(function(x){ return x.expected == null ? null : Math.round(x.expected * 10) / 10; }), borderDash: [6, 4], borderColor: '#3f6b4c', backgroundColor: '#3f6b4c', pointRadius: radius(2), tension: 0 },
-          { label: '実際の在庫', data: daily.map(function(x){ return x.actual == null ? null : Math.round(x.actual * 10) / 10; }), borderColor: '#7a4a26', backgroundColor: '#7a4a26', pointRadius: radius(3), tension: 0 }
+          { label: 'あるべき在庫', data: daily.map(function(x){ return x.expected == null ? null : roundKg(x.expected); }), borderDash: [6, 4], borderColor: '#3f6b4c', backgroundColor: '#3f6b4c', pointRadius: radius(2), tension: 0 },
+          { label: '実際の在庫', data: daily.map(function(x){ return x.actual == null ? null : roundKg(x.actual); }), borderColor: '#7a4a26', backgroundColor: '#7a4a26', pointRadius: radius(3), tension: 0 }
         ] },
-        options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { y: { title: { display: true, text: '在庫（kg）' } } }, plugins: { legend: { position: 'top' } } }
+        options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { y: { title: { display: true, text: '在庫（kg）' }, ticks: { precision: 0 } } }, plugins: { legend: { position: 'top' } } }
       });
     }
     box.innerHTML = fl.length
       ? '<p class="note" style="margin-top:8px;">要確認の日（' + fl.length + '日）</p><ul class="flaglist">' +
         fl.map(function(d){ return '<li>' + md(d) + '：' + esc((row.flags[d] || []).join(' / ')) + '</li>'; }).join('') + '</ul>'
-      : '<p class="note">' + (isDay ? 'この週' : 'このサイクル') + 'に要確認の日はありません。</p>';
+      : '<p class="note">' + (isDay ? 'この7日間' : 'このサイクル') + 'に要確認の日はありません。</p>';
   }
 
   /* ===================== ギャップの内訳（タブ） ===================== */
@@ -1091,13 +1164,13 @@
     var labels = rows.map(function(x){ return (x.cycle.kind === 'month' ? '【月】' : '') + x.cycle.label + (x.r.status === 'provisional' ? '（暫定）' : ''); });
     function val(x, key, sk){
       if (unitPct){ var s = x.g[sk]; return s == null ? null : Math.round(s * 1000) / 10; }
-      return Math.round(x.g[key] * 10) / 10;
+      return roundKg(x.g[key]); // kg は整数
     }
     var sets = [['water', '水分減少', 'shareWater'], ['over', '過積載', 'shareOver'], ['rest', '説明できない残り', 'shareRest']].map(function(k){
       return { type: 'bar', label: k[1], stack: 'parts', order: 1, backgroundColor: GAP_COLORS[k[0]], data: rows.map(function(x){ return val(x, k[0], k[2]); }) };
     });
     if (!unitPct){
-      sets.push({ type: 'line', label: 'ギャップ（実際 − あるべき）', stack: 'gap', data: rows.map(function(x){ return Math.round(x.g.gap * 10) / 10; }),
+      sets.push({ type: 'line', label: 'ギャップ（実際 − あるべき）', stack: 'gap', data: rows.map(function(x){ return roundKg(x.g.gap); }),
         order: 0, borderColor: '#fff', borderWidth: 2, backgroundColor: GAP_COLORS.gap, showLine: false, pointRadius: 8, pointHoverRadius: 9, pointStyle: 'rectRot' });
     }
     gapCycleChart = new Chart(document.getElementById('gapCycleChart'), {
@@ -1106,7 +1179,7 @@
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         scales: { x: { stacked: true, ticks: { maxRotation: 60, minRotation: 30 } },
-          y: { stacked: true, title: { display: true, text: unitPct ? 'ギャップに占める割合（%）' : '在庫への影響（kg）' } } },
+          y: { stacked: true, title: { display: true, text: unitPct ? 'ギャップに占める割合（%）' : '在庫への影響（kg）' }, ticks: unitPct ? {} : { precision: 0 } } },
         plugins: { legend: { position: 'top' } }
       }
     });
@@ -1194,9 +1267,10 @@
     }
     var msg = document.getElementById('msg'), h = '';
     if (state.failed.length) h += '<div class="warn">読み込めなかったタブがあります：<br>' + state.failed.map(esc).join('<br>') + '</div>';
+    if (sourcesFallback) h += '<div class="warn">DB共有が読めないため、登録済みの月だけ表示しています。</div>';
     var latest = Object.keys(SOURCES).sort().filter(function(k){ return !SOURCES[k].anchorOnly; }).pop();
     var tk = todayIso().slice(0, 7);
-    if (tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'のタブが SOURCES に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
+    if (latest && tk > latest) h += '<div class="warn">' + monthLabel(tk) + 'の URL が DB共有（ファーム売上高・収穫量）に登録されていないため、' + monthLabel(latest) + 'までを表示します。</div>';
     msg.innerHTML = h;
     state.rows = buildRows();
     document.getElementById('adjCount').textContent = '登録済みの調整：' + state.adjustments.filter(function(a){ return !isDeleted(a); }).length + '件';
@@ -1261,20 +1335,18 @@
     lastAnchorCell = cell;
     updateSelectionVisuals();
   }
-  // 収穫（整数の列）だけを選んだときは整数・3桁区切り、それ以外は小数1桁・3桁区切り。
-  // 平均は常に小数1桁（丸める前の値で集計してから1回だけ丸める）
-  function fmtAggValue(v, allInt){
+  // kg の数字は合計・平均・最小・最大とも整数・3桁区切り。率（%）の列を含むときは小数1桁（率の表示に合わせる）。
+  // 丸める前の値で集計してから1回だけ丸める。丸めて 0 になるときは「-0」にしない
+  function fmtAggNumber(v, digits){
     if (v == null || isNaN(v)) return '－';
-    return allInt ? Math.round(v).toLocaleString('ja-JP') : Number(v).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  }
-  function fmtAggAverage(v){
-    if (v == null || isNaN(v)) return '－';
-    return Number(v).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    var p = Math.pow(10, digits), r = (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * p) / p; // 表と同じく 0 から遠い方へ丸める
+    if (r === 0) r = 0; // -0 を 0 にする
+    return r.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
   // 選んだセルの集計。data-raw の無いセル（「－」）は計算にも個数にも入れない。
   // monthWeek：月の行と週の行を両方含む（「すべて」のとき）、cumDiff：累計の差と日次の差を両方含む（日のとき）
   function computeSelectionAggregation(cells){
-    var nums = [], units = {}, allInt = true, hasMonth = false, hasWeek = false, hasCum = false, hasDiff = false;
+    var nums = [], units = {}, hasMonth = false, hasWeek = false, hasCum = false, hasDiff = false;
     cells.forEach(function(cell){
       var tr = cell.closest('tr');
       if (tr && tr.classList.contains('month')) hasMonth = true;
@@ -1289,14 +1361,13 @@
       nums.push(n);
       var unit = cell.getAttribute('data-unit');
       if (unit) units[unit] = true;
-      if (cell.getAttribute('data-numfmt') !== 'int') allInt = false;
     });
     var count = nums.length, sum = count ? nums.reduce(function(a, b){ return a + b; }, 0) : null;
     return {
       count: count, sum: sum, avg: count ? sum / count : null,
       min: count ? Math.min.apply(null, nums) : null, max: count ? Math.max.apply(null, nums) : null,
-      allInt: allInt, mixedUnit: Object.keys(units).length > 1,
-      allPct: Object.keys(units).length === 1 && units['%'] === true,
+      mixedUnit: Object.keys(units).length > 1,
+      allPct: Object.keys(units).length === 1 && units['%'] === true, hasPct: units['%'] === true,
       monthWeek: state.kind === 'both' && hasMonth && hasWeek,
       cumDiff: state.kind === 'day' && hasCum && hasDiff,
     };
@@ -1309,11 +1380,12 @@
     var agg = computeSelectionAggregation(cells);
     // 率の列だけを選んだときは値の後ろに % を付ける（kg と混ざるときは付けず「単位が混在しています」を出す）
     var sfx = function(t){ return agg.allPct && t !== '－' ? t + '%' : t; };
-    document.getElementById('aggSum').textContent = sfx(fmtAggValue(agg.sum, agg.allInt));
-    document.getElementById('aggAvg').textContent = sfx(fmtAggAverage(agg.avg));
+    var dg = agg.hasPct ? 1 : 0; // kg だけなら整数、率（%）を含むなら小数1桁
+    document.getElementById('aggSum').textContent = sfx(fmtAggNumber(agg.sum, dg));
+    document.getElementById('aggAvg').textContent = sfx(fmtAggNumber(agg.avg, dg));
     document.getElementById('aggCount').textContent = String(agg.count);
-    document.getElementById('aggMin').textContent = sfx(fmtAggValue(agg.min, agg.allInt));
-    document.getElementById('aggMax').textContent = sfx(fmtAggValue(agg.max, agg.allInt));
+    document.getElementById('aggMin').textContent = sfx(fmtAggNumber(agg.min, dg));
+    document.getElementById('aggMax').textContent = sfx(fmtAggNumber(agg.max, dg));
     document.getElementById('aggWarnUnit').style.display = agg.mixedUnit ? '' : 'none';
     document.getElementById('aggWarnMonthWeek').style.display = agg.monthWeek ? '' : 'none';
     document.getElementById('aggWarnCum').style.display = agg.cumDiff ? '' : 'none';
@@ -1566,7 +1638,9 @@
   // テスト用に、計算の関数を公開する（画面の動作には使わない）。
   // setAdjustments は画面上の一時的な差し替えのみ（保存はしない）。
   window.__stockCheck = {
-    SOURCES: SOURCES, parseCsv: parseCsv, parseSiteMonthTab: parseSiteMonthTab, parseMovementTable: parseMovementTable,
+    get SOURCES(){ return SOURCES; }, FALLBACK_SOURCES: FALLBACK_SOURCES, parseSourcesTable: parseSourcesTable,
+    isSourcesFallback: function(){ return sourcesFallback; }, parseCsv: parseCsv,
+    fmt: fmt, signed: signed, pct: pct, cls: cls, clsRate: clsRate, parseSiteMonthTab: parseSiteMonthTab, parseMovementTable: parseMovementTable,
     computeFlags: computeFlags, computeCycle: computeCycle, computeDaily: computeDaily, sumAdjustments: sumAdjustments,
     moistureLoss: moistureLoss, computeGap: computeGap, measuredCoef: measuredCoef, GAP_MEASURED: GAP_MEASURED,
     buildCycles: buildCycles, buildDayCycles: buildDayCycles, weekOf: weekOf, dayBounds: dayBounds, selectableMonths: selectableMonths, getAdjustments: getAdjustments,
@@ -1574,7 +1648,7 @@
     getState: function(){ return state; }
   };
 
-  init();
+  loadSources().then(init); // 月ごとのタブの URL（DB共有）を読んでから始める
 })();
 </script>
 </body>

@@ -12,7 +12,7 @@
 //  ⑥ 累計の差は開始日から：10/1〜なら 10/31 ＝ 10月の差、10/26〜（7日）なら 11/1 ＝ 10/26〜11/1 の差
 //  ⑦ 移動のある日は「移動 入/出」の列に 🚚 と移動量（南丹 10/23・10/24、群馬 10/20・10/23・10/24）。期間の列の幅は変わらない
 //  ⑧ 調整（手入力）はその日の分だけ入り、調整前・調整後の差と累計に反映される
-//  ⑨ 日の行をクリックすると、その日を含む週の日別のグラフが出る
+//  ⑨ 日の行をクリックすると、その日から7日間（在庫が入っている日まで）の日別のグラフが出る
 //  ⑩ 横スクロール：期間の列（見出しも）だけが左に固定され、背景が塗られて後ろの列と重ならない（PC・スマホ幅）
 // 実行：dashboard フォルダを 8812 番で配信してから
 //       node tests/stock-check/verify_stock_check_daily.js
@@ -132,7 +132,7 @@ const stickyState = page => page.evaluate(() => {
   await page.click('#spanSeg button[data-v="7"]');
   await waitRows(page, 'D:2026-10-26', 'D:2026-11-01');
   rows = await readRows(page);
-  check('⑥ 10/26〜11/1（終了日を11/1にして「7日」）：累計の差は開始日から。11/1 の累計 ＝ 週の差 −824.0', byId(rows, 'D:2026-11-01').cells[13] === '−824.0' && byId(rows, 'D:2026-10-26').cells[13] === byId(rows, 'D:2026-10-26').cells[8], [byId(rows, 'D:2026-11-01').cells[13], byId(rows, 'D:2026-10-26').cells]);
+  check('⑥ 10/26〜11/1（終了日を11/1にして「7日」）：累計の差は開始日から。11/1 の累計 ＝ 週の差 −824', byId(rows, 'D:2026-11-01').cells[13] === '−824' && byId(rows, 'D:2026-10-26').cells[13] === byId(rows, 'D:2026-10-26').cells[8], [byId(rows, 'D:2026-11-01').cells[13], byId(rows, 'D:2026-10-26').cells]);
   await setDate(page, 'dayFrom', '2026-06-15');
   await page.waitForFunction(() => document.getElementById('dayFrom').value === '2026-07-01');
   check('③ 範囲より前（6/15）を入れると、選べる最初の日 7/1 になる', (await range(page))[0] === '2026-07-01', await range(page));
@@ -169,11 +169,11 @@ const stickyState = page => page.evaluate(() => {
   const wkSum = wkRows.reduce((t, r) => t + num(r.cells[8]), 0);
   check('⑤ 画面の表でも、南丹 10/26〜11/1 の7行の「調整前の差」の合計が −824.0（表示の丸めの誤差 ±0.4 以内）', wkRows.length === 7 && near(wkSum, -824.0, 0.4), [wkRows.length, wkSum]);
   const d1029 = byId(rows, 'D:2026-10-29');
-  check('⑤ 日の行：開始在庫＝前日の在庫、実際の在庫＝その日の在庫（10/29：' + d1029.cells[1] + ' → ' + d1029.cells[7] + '）', num(d1029.cells[1]) === H.FIX.days['南丹']['2026-10-28'][2] && num(d1029.cells[7]) === H.FIX.days['南丹']['2026-10-29'][2], d1029.cells);
+  check('⑤ 日の行：開始在庫＝前日の在庫、実際の在庫＝その日の在庫（10/29：' + d1029.cells[1] + ' → ' + d1029.cells[7] + '）', num(d1029.cells[1]) === Math.round(H.FIX.days['南丹']['2026-10-28'][2]) && num(d1029.cells[7]) === Math.round(H.FIX.days['南丹']['2026-10-29'][2]), d1029.cells);
 
   // ⑥ 累計の差（開始日 10/1 から）
   const c1031 = byId(rows, 'D:2026-10-31'), c1025 = byId(rows, 'D:2026-10-25'), c1101 = byId(rows, 'D:2026-11-01');
-  check('⑥ 開始日 10/1：10/31 の累計の差（前・後）は10月の差 −2,332.5', c1031.cells[13] === '−2,332.5' && c1031.cells[14] === '−2,332.5', c1031.cells);
+  check('⑥ 開始日 10/1：10/31 の累計の差（前・後）は10月の差 −2,333（−2,332.5 を整数で）', c1031.cells[13] === '−2,333' && c1031.cells[14] === '−2,333', c1031.cells);
   check('⑥ 11/1 の累計 − 10/25 の累計 ＝ 10/26〜11/1 の差 −824.0', near(num(c1101.cells[13]) - num(c1025.cells[13]), -824.0, 0.1), [c1101.cells[13], c1025.cells[13]]);
   const d1001 = byId(rows, 'D:2026-10-01');
   check('⑥ 開始日（10/1）の累計は、その日の差と同じ', d1001.cells[13] === d1001.cells[8], d1001.cells);
@@ -183,7 +183,7 @@ const stickyState = page => page.evaluate(() => {
   check('⑦ 南丹で 🚚 が付くのは 10/23（🚚100 / 0）と 10/24（🚚0 / 50）だけ', mv.length === 2 && byId(rows, 'D:2026-10-23').cells[4] === '🚚100 / 0' && byId(rows, 'D:2026-10-24').cells[4] === '🚚0 / 50', mv);
   check('⑦ 移動の無い日は「0 / 0」・期間の列に 🚚 は付けない', byId(rows, 'D:2026-10-22').cells[4] === '0 / 0' && rows.every(r => r.cells[0].indexOf('🚚') < 0), byId(rows, 'D:2026-10-22').cells);
   const tip = await page.evaluate(() => document.querySelector('#tableWrap tr[data-id="D:2026-10-23"] .mv').getAttribute('title'));
-  check('⑦ 🚚 にマウスを乗せると内訳（群馬→南丹 L 50.0kg ／ M 50.0kg）', tip.indexOf('群馬→南丹 L 50.0kg') >= 0 && tip.indexOf('群馬→南丹 M 50.0kg') >= 0, tip);
+  check('⑦ 🚚 にマウスを乗せると内訳（群馬→南丹 L 50kg ／ M 50kg）', tip.indexOf('群馬→南丹 L 50kg') >= 0 && tip.indexOf('群馬→南丹 M 50kg') >= 0, tip);
   const st0 = await stickyState(page);
   check('⑦ 🚚 の付いた日も、期間の列の幅はすべての行で同じ', st0.widths.length === 33 && st0.widths.every(w => w === st0.widths[0]), st0.widths);
   await page.click('#siteSeg button[data-v="群馬"]');
@@ -200,9 +200,9 @@ const stickyState = page => page.evaluate(() => {
   ]));
   rows = await readRows(page);
   const a27 = byId(rows, 'D:2026-10-27'), a26 = byId(rows, 'D:2026-10-26'), a31 = byId(rows, 'D:2026-10-31');
-  check('⑧ 10/27 の調整合計 +10.0・調整後の差 ＝ 調整前の差 − 10', a27.cells[9] === '+10.0' && near(num(a27.cells[10]), num(a27.cells[8]) - 10), a27.cells);
+  check('⑧ 10/27 の調整合計 +10・調整後の差 ＝ 調整前の差 − 10', a27.cells[9] === '+10' && near(num(a27.cells[10]), num(a27.cells[8]) - 10), a27.cells);
   check('⑧ 調整の無い日（10/26）は調整合計「－」・調整後＝調整前', a26.cells[9] === '－' && a26.cells[10] === a26.cells[8], a26.cells);
-  check('⑧ 累計（10/31）：調整前 −2,332.5・調整後 −2,342.5', a31.cells[13] === '−2,332.5' && a31.cells[14] === '−2,342.5', a31.cells);
+  check('⑧ 累計（10/31）：調整前 −2,333・調整後 −2,343（−2,332.5・−2,342.5 を整数で）', a31.cells[13] === '−2,333' && a31.cells[14] === '−2,343', a31.cells);
   await page.evaluate(() => window.__stockCheck.setAdjustments([]));
 
   // 差のグラフ
@@ -210,18 +210,21 @@ const stickyState = page => page.evaluate(() => {
   const i29 = mc.labels.indexOf('10/29（木）');
   check('差のグラフ：日ごと33本・kg（10/29 の棒が表の調整前の差と同じ）', mc.labels.length === 33 && i29 >= 0 && near(mc.sets[0].data[i29], num(d1029.cells[8])), [mc.labels.length, mc.sets[0].data[i29], d1029.cells[8]]);
 
-  // ⑨ 日の行をクリック → その日を含む週
+  // ⑨ 日の行をクリック → その日から7日間（在庫が入っている日まで）
+  await page.click('#tableWrap tr[data-id="D:2026-10-26"]');
+  const dch0 = await chartData(page, 'dailyChart');
+  check('⑨ 10/26（月）をクリック：10/26〜11/1 の7日分（最終日 1731 / 907。同じ期間の週の行と同じ）', dch0.labels.length === 7 && dch0.labels[0] === '10/26（月）' && dch0.labels[6] === '11/1（日）' && dch0.sets[0].data[6] === 1731 && dch0.sets[1].data[6] === 907, dch0);
   await page.click('#tableWrap tr[data-id="D:2026-10-29"]');
   const title = await page.textContent('#dailyTitle');
   const dch = await chartData(page, 'dailyChart');
-  check('⑨ 10/29 をクリック：タイトル「南丹 10/29（木）を含む週 10/26〜11/1」', title.indexOf('南丹 10/29（木）を含む週 10/26〜11/1') >= 0, title);
-  check('⑨ 日別のグラフは週の7日分（最終日 1731.3 / 907.3。週の行と同じ）', dch.labels.length === 7 && dch.labels[0] === '10/26（月）' && dch.sets[0].data[6] === 1731.3 && dch.sets[1].data[6] === 907.3, dch);
-  check('⑨ クリックした日（10/29）の点を大きくする', dch.sets[1].r[3] > dch.sets[1].r[0], dch.sets[1].r);
+  check('⑨ 10/29 をクリック：タイトル「南丹 10/29（木）から7日間 10/29〜11/4」', title.indexOf('南丹 10/29（木）から7日間 10/29〜11/4') >= 0, title);
+  check('⑨ 日別のグラフは 10/29 から始まり、在庫のある 11/2 まで（5日分。11/3 以降は在庫が無いので出さない）', dch.labels.length === 5 && dch.labels[0] === '10/29（木）' && dch.labels[4] === '11/2（月）', dch.labels);
+  check('⑨ クリックした日（10/29＝最初の点）を大きくする', dch.sets[1].r[0] > dch.sets[1].r[1], dch.sets[1].r);
   const sel = await page.evaluate(() => document.querySelector('#tableWrap tr.selected').getAttribute('data-id'));
   check('⑨ 選んだ日の行が強調される', sel === 'D:2026-10-29', sel);
   await page.click('#tableWrap tr[data-id="D:2026-11-02"]');
   const dch2 = await chartData(page, 'dailyChart');
-  check('⑨ 11/2 をクリック：週 11/2〜11/8 のうち在庫のある 11/2 まで（1日分）', dch2.labels.length === 1 && (await page.textContent('#dailyTitle')).indexOf('11/2〜11/8') >= 0, dch2.labels);
+  check('⑨ 11/2 をクリック：11/2〜11/8 のうち在庫のある 11/2 まで（1日分）', dch2.labels.length === 1 && (await page.textContent('#dailyTitle')).indexOf('11/2（月）から7日間 11/2〜11/8') >= 0, dch2.labels);
 
   // ⑩ 横スクロール（PC）
   const flexCells = await page.evaluate(() => Array.from(document.querySelectorAll('#tableWrap td, #tableWrap th')).filter(c => getComputedStyle(c).display === 'flex').length);
