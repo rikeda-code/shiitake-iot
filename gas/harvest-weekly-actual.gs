@@ -10,8 +10,11 @@
  *   かたまりの1行目：A列＝拠点名、B列から右＝「m/dMRP」の式
  *   「対象週」の行：B列＝週の月曜の日付、C列から右＝「=B3+7」のような式
  *   「１回目」「２回目」「差異…」の行：式。ここは変えない
- *   「実績」の行：週の合計（kg、値で入れる）。ここだけ書き込む
- * 行番号・列番号は決めず、A列の見出し（拠点名・「対象週」・「実績」）と、対象週の行の日付で探す。
+ *   「実績」の行：週の合計（kg、値で入れる）
+ *   「実績（15日まで）」の行：週の収穫のうち、菌床投入日から15日目までの号機の分（kg、値で入れる）
+ *   書き込むのはこの2行だけ。16日以降の分は補助の表で「実績 − 実績（15日まで）」の式で出す
+ *   （実績と明細の合計がずれたときは実績を正とし、ずれた分は16日以降に入る）
+ * 行番号・列番号は決めず、A列の見出し（拠点名・「対象週」・「実績」・「実績（15日まで）」）と、対象週の行の日付で探す。
  * 補助の表（100行目から下）とグラフはメインの表を式で読むので触らない。
  *
  * ── 読む元 ────────────────────────────────────────────────
@@ -19,6 +22,14 @@
  *   各拠点・各月の収穫管理表の URL
  * 各収穫管理表の「総計」シート：見出しの行に「日付」「日別総収量」。下の行の A列＝日（日付の「日」だけ使う）、
  *   日別総収量＝秀品＋優品＋袋品（規格外は含まない）。列は見出しで探す。読むだけで書き込まない
+ * 「実績（15日まで）」の読む元：
+ *   DB共有 ＞「号機別_収穫実績集計」シート（無ければ古い名前「URL_号機別_収穫実績集計」）：1行目に拠点名、A列に年。
+ *     各拠点・各年の「担当号機収穫管理」の URL（その年の URL が空なら前の年のファイルを使う）
+ *   担当号機収穫管理の「_取込_明細」：1行目が見出し。「日付」「号機」「合計」（秀＋優＋袋）を見出しで探す
+ *   担当号機収穫管理の「_取込_台帳」：1行目が見出し。「号機」「菌床投入日」を見出しで探す
+ *   明細の1行ごとに、同じ号機で、その日以前のいちばん新しい菌床投入日を台帳から選び、
+ *   投入日を1日目として15日目までなら「15日まで」に足す。台帳に無い号機の分は足さない（16日以降に入る）
+ *   シートが見つからないときは何も書かずに止めて、案内を出す。読むだけで書き込まない
  *
  * ── 押したときの動き ─────────────────────────────────────────
  * 今週（今日を含む月〜日の週）は月曜〜今日の合計（途中）、その前の2週は月〜日の合計（確定）を入れ直す。
@@ -43,6 +54,15 @@ const HWA_HEAD_DATE = '日付';
 const HWA_HEAD_TOTAL = '日別総収量';
 const HWA_HEAD_SEARCH_ROWS = 10;     // 見出しの行を探す範囲（上から）
 const HWA_LOG_SHEET_NAME = '実績取込ログ';
+
+// 「実績（15日まで）」
+const HWA_LABEL_EARLY = '実績（15日まで）';
+const HWA_EARLY_DAYS = 15;           // 菌床投入日を1日目として、この日目までを「15日まで」にする
+const HWA_UNIT_URL_SHEET_NAMES = ['号機別_収穫実績集計', 'URL_号機別_収穫実績集計']; // 先の名前から探す（後ろは古い名前）
+const HWA_DETAIL_SHEET_NAMES = ['_取込_明細'];
+const HWA_LEDGER_SHEET_NAMES = ['_取込_台帳'];
+const HWA_DETAIL_HEADS = { date: '日付', unit: '号機', total: '合計' };
+const HWA_LEDGER_HEADS = { unit: '号機', start: '菌床投入日' };
 
 /** ファイルを開いたときに「🔴収穫予実」メニューを出す（ヘルプの右に出る） */
 function onOpen() {
@@ -82,7 +102,10 @@ function hwaImport() {
     const source = hwaReadSource_(weeks, today);
     if (source.error) { ui.alert(source.error); return; }
 
-    const plan = hwaMakePlan_(blocks, source, weeks, today);
+    const early = hwaReadEarly_(weeks, today);
+    if (early.error) { ui.alert(early.error); return; }
+
+    const plan = hwaMakePlan_(blocks, source, weeks, today, early);
     if (!plan.items.length) {
       ui.alert('取込の確認', hwaPlanText_(plan, today) + '\n\n書き込めるものがありません', ui.ButtonSet.OK);
       return;
@@ -98,6 +121,9 @@ function hwaImport() {
       const cell = sheet.getRange(it.block.actualRow, col);
       cell.setValue(it.value);
       cell.setNote(it.note);
+      const eCell = sheet.getRange(it.block.earlyRow, col);
+      eCell.setValue(it.early);
+      eCell.setNote(it.note);
       done.push(it);
     });
     SpreadsheetApp.flush();
@@ -168,12 +194,15 @@ function hwaFindBlocks_(sheet, tz) {
     while (bottom + 1 <= height && label(bottom + 1) !== '' && HWA_SITES.indexOf(label(bottom + 1)) < 0) bottom++;
     let weekRow = 0;
     let actualRow = 0;
+    let earlyRow = 0;
     for (let r = top + 1; r <= bottom; r++) {
       if (!weekRow && label(r) === HWA_LABEL_WEEK) weekRow = r;
       if (!actualRow && label(r) === HWA_LABEL_ACTUAL) actualRow = r;
+      if (!earlyRow && label(r) === HWA_LABEL_EARLY) earlyRow = r;
     }
     if (!weekRow) { errors.push(site + 'の「' + HWA_LABEL_WEEK + '」の行が見つかりません'); return; }
     if (!actualRow) { errors.push(site + 'の「' + HWA_LABEL_ACTUAL + '」の行が見つかりません'); return; }
+    if (!earlyRow) { errors.push(site + 'の「' + HWA_LABEL_EARLY + '」の行が見つかりません（「実績」の下に、A列が「' + HWA_LABEL_EARLY + '」の行があるか確かめてください）'); return; }
 
     const cols = {};
     let lastDateCol = 0;
@@ -186,8 +215,8 @@ function hwaFindBlocks_(sheet, tz) {
     }
     if (!lastDateCol) { errors.push(site + 'の「' + HWA_LABEL_WEEK + '」の行に日付がありません'); return; }
     out[site] = {
-      site: site, top: top, bottom: bottom, weekRow: weekRow, actualRow: actualRow, cols: cols, lastDateCol: lastDateCol,
-      actuals: values[actualRow - 1],
+      site: site, top: top, bottom: bottom, weekRow: weekRow, actualRow: actualRow, earlyRow: earlyRow, cols: cols, lastDateCol: lastDateCol,
+      actuals: values[actualRow - 1], earlies: values[earlyRow - 1],
     };
   });
   if (errors.length) return { error: '「' + HWA_TARGET_SHEET_NAME + '」の形が想定と違うため、止めました。\n' + errors.join('\n') };
@@ -205,8 +234,9 @@ function hwaAddWeekColumn_(sheet, block, week, tz) {
     if (col > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
     const height = block.bottom - block.top + 1;
     sheet.getRange(block.top, left, height, 1).copyTo(sheet.getRange(block.top, col, height, 1));
-    // 実績の行は、コピーした左の値・メモを消しておく（あとで書く）
+    // 実績・実績（15日まで）の行は、コピーした左の値・メモを消しておく（あとで書く）
     sheet.getRange(block.actualRow, col).clearContent().clearNote();
+    sheet.getRange(block.earlyRow, col).clearContent().clearNote();
     SpreadsheetApp.flush();
     let v = sheet.getRange(block.weekRow, col).getValue();
     const leftV = sheet.getRange(block.weekRow, left).getValue();
@@ -334,14 +364,154 @@ function hwaReadMonth_(id, month) {
 }
 
 // ════════════════════════════════════════════════════════════
+// 読む元：担当号機収穫管理の「_取込_明細」「_取込_台帳」（実績（15日まで））
+// ════════════════════════════════════════════════════════════
+
+/**
+ * 入れ直す週の「15日まで」を拠点ごとに出す。
+ * 戻り値：{ early: {拠点: {週の月曜 'yyyy-MM-dd': kg}} } か { error }（シートが見つからないときは止める）
+ */
+function hwaReadEarly_(weeks, today) {
+  const db = SpreadsheetApp.openById(HWA_DB_SHARE_ID);
+  const urlSheet = hwaFindSheet_(db, HWA_UNIT_URL_SHEET_NAMES);
+  if (!urlSheet) {
+    return { error: 'DB共有に「' + HWA_UNIT_URL_SHEET_NAMES[0] + '」シートが見つかりません。\n' +
+      'シートの名前が変わっていないか確かめてください（「実績（15日まで）」を出すのに使います）。何も書き込んでいません' };
+  }
+  const table = urlSheet.getDataRange().getValues();
+  const head = table[0].map(function (v) { return String(v == null ? '' : v).trim(); });
+
+  // 読む日（週の最初の日から今日まで）の年
+  const years = [];
+  for (let d = weeks[0].start; d <= today; d = hwaAddDays_(d, 1)) {
+    const y = +d.slice(0, 4);
+    if (years.indexOf(y) < 0) years.push(y);
+  }
+
+  const early = {};
+  for (let i = 0; i < HWA_SITES.length; i++) {
+    const site = HWA_SITES[i];
+    const col = head.indexOf(site);
+    if (col < 0) return { error: 'DB共有の「' + urlSheet.getName() + '」1行目に「' + site + '」がありません。何も書き込んでいません' };
+    const idOf = function (y) {
+      const row = table.slice(1).filter(function (r) { return String(r[0] == null ? '' : r[0]).trim() === String(y); })[0];
+      const url = row ? String(row[col] == null ? '' : row[col]).trim() : '';
+      return (url.match(/\/d\/([a-zA-Z0-9_-]+)/) || [])[1] || '';
+    };
+    // 年ごとに読むファイル（その年の URL が空なら前の年のファイル）
+    const files = {};
+    for (let j = 0; j < years.length; j++) {
+      const y = years[j];
+      const id = idOf(y) || idOf(y - 1);
+      if (!id) return { error: 'DB共有の「' + urlSheet.getName() + '」に、' + site + 'の ' + y + ' 年（または前の年）の URL がありません。何も書き込んでいません' };
+      files[y] = id;
+    }
+    const cache = {};
+    early[site] = {};
+    for (let k = 0; k < weeks.length; k++) {
+      const w = weeks[k];
+      let sum = 0;
+      for (let d = w.start; d <= w.last; d = hwaAddDays_(d, 1)) {
+        const id = files[+d.slice(0, 4)];
+        if (!cache[id]) {
+          cache[id] = hwaReadUnitFile_(id, site);
+          if (cache[id].error) return { error: cache[id].error };
+        }
+        sum += cache[id].early[d] || 0;
+      }
+      early[site][w.start] = Math.round(sum * 100) / 100;
+    }
+  }
+  return { early: early };
+}
+
+/** names の順にシートを探す（先の名前が無ければ後ろの古い名前） */
+function hwaFindSheet_(ss, names) {
+  for (let i = 0; i < names.length; i++) {
+    const sh = ss.getSheetByName(names[i]);
+    if (sh) return sh;
+  }
+  return null;
+}
+
+/** 1行目の見出しから列（0始まり）を探す。heads は {キー: 見出し}。無ければ missing に見出しを入れる */
+function hwaHeadCols_(row, heads) {
+  const h = row.map(function (v) { return String(v == null ? '' : v).trim(); });
+  const out = { missing: [] };
+  Object.keys(heads).forEach(function (k) {
+    out[k] = h.indexOf(heads[k]);
+    if (out[k] < 0) out.missing.push(heads[k]);
+  });
+  return out;
+}
+
+/** 日付のセル（日付・「2026-11-20」「2026/11/20」の文字）を 'yyyy-MM-dd' にする。読めなければ '' */
+function hwaDateKey_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  const m = String(v == null ? '' : v).trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+}
+
+/**
+ * 担当号機収穫管理のファイル1つから、日ごとの「15日まで」の合計を出す。
+ * 戻り値：{ early: {'yyyy-MM-dd': kg} } か { error }
+ */
+function hwaReadUnitFile_(id, site) {
+  let src;
+  try {
+    src = SpreadsheetApp.openById(id);
+  } catch (e) {
+    return { error: site + 'の担当号機収穫管理のファイルを開けません。DB共有の URL を確かめてください。何も書き込んでいません' };
+  }
+  const where = site + 'の担当号機収穫管理';
+  const detail = hwaFindSheet_(src, HWA_DETAIL_SHEET_NAMES);
+  if (!detail) return { error: where + 'に「' + HWA_DETAIL_SHEET_NAMES[0] + '」シートが見つかりません。シートの名前が変わっていないか確かめてください。何も書き込んでいません' };
+  const ledger = hwaFindSheet_(src, HWA_LEDGER_SHEET_NAMES);
+  if (!ledger) return { error: where + 'に「' + HWA_LEDGER_SHEET_NAMES[0] + '」シートが見つかりません。シートの名前が変わっていないか確かめてください。何も書き込んでいません' };
+  const tz = src.getSpreadsheetTimeZone();
+
+  // 台帳：号機ごとの菌床投入日（古い順）
+  const lv = ledger.getDataRange().getValues();
+  const lc = hwaHeadCols_(lv[0] || [], HWA_LEDGER_HEADS);
+  if (lc.missing.length) return { error: where + 'の「' + ledger.getName() + '」1行目に「' + lc.missing.join('」「') + '」の見出しがありません。何も書き込んでいません' };
+  const starts = {};
+  for (let r = 1; r < lv.length; r++) {
+    const unit = String(lv[r][lc.unit] == null ? '' : lv[r][lc.unit]).trim();
+    const start = hwaDateKey_(lv[r][lc.start], tz);
+    if (!unit || !start) continue;
+    (starts[unit] = starts[unit] || []).push(start);
+  }
+  Object.keys(starts).forEach(function (u) { starts[u].sort(); });
+
+  // 明細：日ごとに「15日まで」を足す
+  const dv = detail.getDataRange().getValues();
+  const dc = hwaHeadCols_(dv[0] || [], HWA_DETAIL_HEADS);
+  if (dc.missing.length) return { error: where + 'の「' + detail.getName() + '」1行目に「' + dc.missing.join('」「') + '」の見出しがありません。何も書き込んでいません' };
+  const early = {};
+  for (let r = 1; r < dv.length; r++) {
+    const day = hwaDateKey_(dv[r][dc.date], tz);
+    if (!day) continue;
+    const kg = typeof dv[r][dc.total] === 'number' ? dv[r][dc.total] : parseFloat(String(dv[r][dc.total]).replace(/,/g, ''));
+    if (!kg) continue;
+    const list = starts[String(dv[r][dc.unit] == null ? '' : dv[r][dc.unit]).trim()] || [];
+    let start = '';
+    for (let i = list.length - 1; i >= 0; i--) if (list[i] <= day) { start = list[i]; break; }
+    if (!start) continue; // 台帳に無い号機：15日までに入れない
+    const nth = Math.round((hwaUtc_(day) - hwaUtc_(start)) / 86400000) + 1; // 投入日が1日目
+    if (nth <= HWA_EARLY_DAYS) early[day] = (early[day] || 0) + kg;
+  }
+  return { early: early };
+}
+
+// ════════════════════════════════════════════════════════════
 // 書く内容を決める・確認画面
 // ════════════════════════════════════════════════════════════
 
 /**
- * 戻り値：{ items: [{site, block, week, col, before, value, note, done}], skips: [{site, week, reason}] }
- * col が 0 のものは、OK のあとで列を足す
+ * 戻り値：{ items: [{site, block, week, col, before, value, early, earlyBefore, note, done}], skips: [{site, week, reason}] }
+ * col が 0 のものは、OK のあとで列を足す。early は「実績（15日まで）」に入れる値
  */
-function hwaMakePlan_(blocks, source, weeks, today) {
+function hwaMakePlan_(blocks, source, weeks, today, early) {
   const items = [];
   const skips = [];
   const todayMd = hwaMd_(today);
@@ -366,6 +536,7 @@ function hwaMakePlan_(blocks, source, weeks, today) {
       items.push({
         site: site, block: block, week: w.start, col: col,
         before: before, value: Math.round(sum * 100) / 100, done: w.done,
+        early: early.early[site][w.start], earlyBefore: col ? block.earlies[col - 1] : '',
         note: w.done ? '確定（' + todayMd + ' 取込）' : '〜' + hwaMd_(w.last) + ' までの合計（途中）',
       });
     });
@@ -388,7 +559,8 @@ function hwaNum_(v) {
 }
 
 function hwaPlanText_(plan, today) {
-  const lines = ['今日 ' + hwaMd_(today) + ' までの収穫を、実績の行に入れます。OK で書き込みます。', ''];
+  const lines = ['今日 ' + hwaMd_(today) + ' までの収穫を、実績・' + HWA_LABEL_EARLY + 'の行に入れます。OK で書き込みます。',
+    '（' + HWA_LABEL_EARLY + '：菌床投入日を1日目として ' + HWA_EARLY_DAYS + ' 日目までの号機の分。16日以降＝実績−15日まで）', ''];
   HWA_SITES.forEach(function (site) {
     const its = plan.items.filter(function (x) { return x.site === site; });
     const sks = plan.skips.filter(function (x) { return x.site === site; });
@@ -396,7 +568,8 @@ function hwaPlanText_(plan, today) {
     its.forEach(function (x) {
       const same = typeof x.before === 'number' && Math.round(x.before * 100) === Math.round(x.value * 100);
       lines.push('　' + hwaMd_(x.week) + '週：' + (x.col ? hwaNum_(x.before) : '（列を足します）') + ' → ' + hwaNum_(x.value) +
-        (same ? '（変わらず）' : '') + (x.done ? '' : '　※途中'));
+        (same ? '（変わらず）' : '') + (x.done ? '' : '　※途中') +
+        '　［15日まで ' + (x.col ? hwaNum_(x.earlyBefore) : '（空）') + ' → ' + hwaNum_(x.early) + '］');
     });
     sks.forEach(function (x) { lines.push('　' + hwaMd_(x.week) + '週：入れません（' + x.reason + '）'); });
   });
@@ -412,13 +585,14 @@ function hwaWriteLog_(ss, done, failed) {
   let log = ss.getSheetByName(HWA_LOG_SHEET_NAME);
   if (!log) {
     log = ss.insertSheet(HWA_LOG_SHEET_NAME);
-    log.appendRow(['日時', '押した人', '拠点', '週', '値', '今までの値', 'メモ']);
+    log.appendRow(['日時', '押した人', '拠点', '週', '値', '今までの値', 'メモ', HWA_LABEL_EARLY]);
     log.setFrozenRows(1);
   }
+  if (!log.getRange(1, 8).getValue()) log.getRange(1, 8).setValue(HWA_LABEL_EARLY); // 前からあるログに見出しを足す
   const now = hwaNow_();
   const user = Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || '(不明)';
-  const out = done.map(function (x) { return [now, user, x.site, x.week.replace(/-/g, '/'), x.value, x.before, x.note]; })
-    .concat(failed.map(function (x) { return [now, user, x.site, x.week.replace(/-/g, '/'), '', x.before, '書き込めなかった（今週の列を足せない）']; }));
+  const out = done.map(function (x) { return [now, user, x.site, x.week.replace(/-/g, '/'), x.value, x.before, x.note, x.early]; })
+    .concat(failed.map(function (x) { return [now, user, x.site, x.week.replace(/-/g, '/'), '', x.before, '書き込めなかった（今週の列を足せない）', '']; }));
   if (!out.length) return;
-  log.getRange(log.getLastRow() + 1, 1, out.length, 7).setValues(out);
+  log.getRange(log.getLastRow() + 1, 1, out.length, 8).setValues(out);
 }

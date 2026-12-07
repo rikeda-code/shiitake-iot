@@ -1,12 +1,18 @@
 // gas/harvest-weekly-actual.gs を Node で動かすための Apps Script のモック。
-// 実際のシートの形に合わせている（2026-12-02 に読み取った形）：
-//   書き込み先「収穫予実_進捗」：いなべ 2〜9行、群馬 11〜18行、南丹 20〜27行（1行あけ）。
+// 実際のシートの形に合わせている（2026-12-02 に読み取った形。2026-12-07 に「実績（15日まで）」の行を足した形）：
+//   書き込み先「収穫予実_進捗」：いなべ 2〜10行、群馬 12〜20行、南丹 22〜30行（1行あけ）。
 //     かたまりの行：拠点名（m/dMRP の式）／対象週（B=2026/11/9 の日付、C から右は「=B3+7」の式）／１回目・２回目（式）／
-//     実績（値。B〜D に入っている）／差異/１回目・差異/２回目・差/1回目−2回目（式）。B〜G 列（11/9〜12/14）まで。列は 210 列
+//     実績（値。B〜D に入っている）／実績（15日まで）（値。空）／差異/１回目・差異/２回目・差/1回目−2回目（式）。
+//     B〜G 列（11/9〜12/14）まで。列は 210 列
 //     100行目から下：補助の表（メインを式で読む）
 //   DB共有「収穫管理表」（URL 一覧）：1行目「収穫管理表/いなべ/群馬/南丹」、A列は年月の1日の日付、B〜D に URL
 //   各月の収穫管理表「総計」：1行目「総収穫量表」、2行目「月目標…」、3行目見出し「日付,,秀品(kg),優品(kg),袋品(kg),日別総収量,パック品率」、
 //     4〜34行目が 1〜31日（A列は 2022/10/1 などの古い日付で、日だけを使う）、35行目は空、36行目「合計(kg)」
+//   DB共有「号機別_収穫実績集計」：1行目「（空）/いなべ/群馬/南丹」、A列は年（2025・2026・2027 の文字）、2026 の行に本物の URL
+//   各拠点の担当号機収穫管理（2026-12-07 に読み取った形）：
+//     「_取込_明細」1行目見出し（日付・拠点・号機・回次・作業者・秀M…袋2・合計・形式・キー・日付値・秀品計…袋計の23列）。
+//       日付は日付の値（2026/12/01）、号機は「11」の文字、合計は数字
+//     「_取込_台帳」1行目見出し（拠点・号機・ロット記号・ロット名・菌床投入日・廃棄日・菌床数…の15列）。菌床投入日は「2026-11-24」の文字
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -141,9 +147,9 @@ const ACTUALS = {
 function buildTarget(ss) {
   const sh = ss.add('収穫予実_進捗', 1004, 210);
   SITES.forEach((site, i) => {
-    const top = 2 + i * 9; // 2, 11, 20
+    const top = 2 + i * 10; // 2, 12, 22
     const wk = top + 1;
-    const labels = [site, '対象週', '１回目', '２回目', '実績', '差異/１回目', '差異/２回目', '差/1回目−2回目'];
+    const labels = [site, '対象週', '１回目', '２回目', '実績', '実績（15日まで）', '差異/１回目', '差異/２回目', '差/1回目−2回目'];
     labels.forEach((l, j) => sh.put(top + j, 1, { v: l }));
     sh.put(top + 4, 1, { v: '実績', note: '出典：DB共有「URL_収穫管理表」…（元からあるメモ）' });
     for (let c = 2; c <= 7; c++) {
@@ -155,9 +161,10 @@ function buildTarget(ss) {
       sh.put(top + 3, c, { f: `=LET(wk,${L}$${wk},rowA,8,dt,wk-4,nm,TEXT(dt,"m/d")&"MRP",IF(nm="","",1))`, v: 5000 });
       const a = ACTUALS[site][c - 2];
       sh.put(top + 4, c, { v: a == null ? '' : a, fmt: '#,##0.00' });
-      sh.put(top + 5, c, { f: `=IF(OR(${L}${top + 4}="",${L}${top + 2}=""),"",${L}${top + 4}-${L}${top + 2})` });
-      sh.put(top + 6, c, { f: `=IF(OR(${L}${top + 4}="",${L}${top + 3}=""),"",${L}${top + 4}-${L}${top + 3})` });
-      sh.put(top + 7, c, { f: `=IF(OR(${L}${top + 2}="",${L}${top + 3}=""),"",${L}${top + 2}-${L}${top + 3})` });
+      sh.put(top + 5, c, { v: '', fmt: '#,##0.00' });
+      sh.put(top + 6, c, { f: `=IF(OR(${L}${top + 4}="",${L}${top + 2}=""),"",${L}${top + 4}-${L}${top + 2})` });
+      sh.put(top + 7, c, { f: `=IF(OR(${L}${top + 4}="",${L}${top + 3}=""),"",${L}${top + 4}-${L}${top + 3})` });
+      sh.put(top + 8, c, { f: `=IF(OR(${L}${top + 2}="",${L}${top + 3}=""),"",${L}${top + 2}-${L}${top + 3})` });
     }
   });
   // 補助の表（100行目から下）：メインの表を式で読む
@@ -196,6 +203,18 @@ function buildMonth(id, site, month, log, opts) {
 function buildDb(log, opts) {
   const ss = new Spreadsheet(DB_ID, 'DB共有', log);
   ss.add('収穫_秀優比率', 10, 10);
+  if (opts.unitUrlSheetName !== null) {
+    const u = ss.add(opts.unitUrlSheetName || '号機別_収穫実績集計', 1004, 26);
+    ['', ...SITES].forEach((v, j) => u.put(1, j + 1, { v }));
+    ['2025', '2026', '2027'].forEach((y, i) => {
+      u.put(2 + i, 1, { v: y });
+      if (y !== '2026') return;
+      SITES.forEach((site, j) => {
+        if (opts.dropUnitUrl === site) return;
+        u.put(2 + i, 2 + j, { v: 'https://docs.google.com/spreadsheets/d/' + UNIT_IDS[site] + '/edit?gid=1#gid=1' });
+      });
+    });
+  }
   const sh = ss.add(opts.urlSheetName || '収穫管理表', 100, 10);
   ['収穫管理表'].concat(SITES).forEach((v, j) => sh.put(1, j + 1, { v }));
   const months = [['2026-10', 2026, 10], ['2026-11', 2026, 11], ['2026-12', 2026, 12], ['2027-01', 2027, 1]];
@@ -211,9 +230,71 @@ function buildDb(log, opts) {
   return ss;
 }
 
+// ── 担当号機収穫管理（_取込_明細・_取込_台帳）──
+const UNIT_IDS = {
+  'いなべ': '1TWOwAAFlV4ufYwaicbWGZ_Agv3ZF-rbDXZQDxYqHAiQ',
+  '群馬': '1oNBFKF2_mRCqs3uxHXwjCQP3ymLY42nyzTYtpRzXM0A',
+  '南丹': '1bAdmTLPGtwn6JH6C16m2nzr3RJhZpgAuSMaVtIL1aRc',
+};
+const DETAIL_HEAD = ['日付', '拠点', '号機', '回次', '作業者', '秀M', '優M', '秀L', '優L', '秀2L', '優2L', '袋1', '袋2', '合計', '形式', 'キー',
+  '日付値', '秀品計', '優品計', 'M計', 'L計', '2L計', '袋計'];
+const LEDGER_HEAD = ['拠点', '号機', 'ロット記号', 'ロット名', '菌床投入日', '廃棄日', '菌床数', '廃棄数', '栽培日数', '状態', '異常', '1回目開始',
+  '選択キー', '実効終了日', '選択キー(新しい順)'];
+// 台帳：[号機, 菌床投入日, 廃棄日]。号機 7 は同じ号機を2回使っている（10/20 投入の古い分と 12/3 投入の新しい分）
+const LEDGER = [
+  ['7', '2026-10-20', '2026-12-02'],
+  ['7', '2026-12-03', ''],
+  ['12', '2026-11-27', ''],
+  ['32', '2026-11-24', ''],
+  ['35', '2026-11-08', ''],
+];
+// 明細：[日付, 号機, 合計kg]。（ ）は投入日を1日目とした日目
+const DETAIL = [
+  ['2026-11-16', '35', 100],      // 35：9日目 → 15日まで
+  ['2026-11-22', '35', 50],       // 35：15日目 → 15日まで（さかい目）
+  ['2026-11-23', '35', 40],       // 35：16日目 → 16日以降
+  ['2026-11-17', '7', 20],        // 7（10/20 投入）：29日目
+  ['2026-11-28', '7', 10],        // 7：40日目
+  ['2026-11-25', '99', 5],        // 台帳に無い号機 → 15日までに入れない
+  ['2026-11-30', '35', 30],       // 35：23日目
+  ['2026-11-30', '32', 120.5],    // 32（11/24 投入）：7日目
+  ['2026-12-01', '32', 300.25],   // 8日目
+  ['2026-12-02', '32', 150],      // 9日目
+  ['2026-12-02', '12', 4.7],      // 12（11/27 投入）：6日目
+  ['2026-12-02', '7', 8],         // 7：12/3 投入より前なので 10/20 投入の分（44日目）
+  ['2026-12-03', '32', 999],      // まだ来ていない日（12/2 に押したときは足さない）
+  ['2026-11-15', '35', 70],       // 前の週（8日目）。11/16週には入らない
+];
+// 拠点ごとに値を変える（群馬は2倍、南丹は3倍）
+const UNIT_SCALE = { 'いなべ': 1, '群馬': 2, '南丹': 3 };
+
+function buildUnit(site, log, opts) {
+  const ss = new Spreadsheet(UNIT_IDS[site], '26/' + site + '担当号機収穫管理', log);
+  ss.add('号機別サマリー', 220, 25);
+  const dName = (opts.detailName && opts.detailName[site]) || '_取込_明細';
+  const lName = (opts.ledgerName && opts.ledgerName[site]) || '_取込_台帳';
+  const d = ss.add(dName, 26000, 23);
+  DETAIL_HEAD.forEach((h, j) => d.put(1, j + 1, { v: h }));
+  (opts.detail || DETAIL).forEach(([day, unit, kg], i) => {
+    const v = Math.round(kg * UNIT_SCALE[site] * 100) / 100;
+    const date = jst(+day.slice(0, 4), +day.slice(5, 7), +day.slice(8, 10));
+    const row = [date, site, unit, '1回目収穫（日本産）', '担当', 0, 0, 0, 0, 0, 0, 0, 0, v, '新8列', unit + '|' + day,
+      jst(+day.slice(0, 4), +day.slice(5, 7), +day.slice(8, 10)), v, 0, 0, 0, 0, 0];
+    row.forEach((x, j) => d.put(2 + i, j + 1, { v: x }));
+  });
+  const l = ss.add(lName, 3000, 15);
+  LEDGER_HEAD.forEach((h, j) => l.put(1, j + 1, { v: h }));
+  LEDGER.forEach(([unit, start, end], i) => {
+    const row = [site, unit, '', '七河L3', start, end, '2,520', '', '', end ? '終了' : '栽培中', '', '', unit + ' (' + start + ') 七河L3', end || '2026-12-07', ''];
+    row.forEach((x, j) => l.put(2 + i, j + 1, { v: x }));
+  });
+  return ss;
+}
+
 /**
  * 環境を作り、GAS を読み込む。
- * opts: now(Date), answers(['OK'|'CANCEL'…]), lockBusy, daily(上書きの値), extraCol, dropUrl{site,month}, urlSheetName
+ * opts: now(Date), answers(['OK'|'CANCEL'…]), lockBusy, daily(上書きの値), extraCol, dropUrl{site,month}, urlSheetName,
+ *       unitUrlSheetName（null で作らない）, dropUnitUrl(拠点), detailName/ledgerName {拠点: シート名}, detail(明細の上書き)
  */
 function makeEnv(opts = {}) {
   const log = [];
@@ -222,6 +303,7 @@ function makeEnv(opts = {}) {
   target.add('2026.11', 50, 41);
   const files = { [DB_ID]: buildDb(log, opts) };
   SITES.forEach((site) => Object.keys(IDS[site]).forEach((m) => { files[IDS[site][m]] = buildMonth(IDS[site][m], site, m, log, opts); }));
+  SITES.forEach((site) => { files[UNIT_IDS[site]] = buildUnit(site, log, opts); });
   const opened = [];
   const alerts = [];
   const answers = (opts.answers || ['OK']).slice();
@@ -272,4 +354,4 @@ function makeEnv(opts = {}) {
   return { context, target, sheet, files, opened, alerts, menus, log, ui, lock: () => ({ lockHeld, lockReleased }) };
 }
 
-module.exports = { makeEnv, jst, fmtJst, colLetter, DAILY, IDS, SITES, ACTUALS, TZ_OFFSET_H };
+module.exports = { makeEnv, jst, fmtJst, colLetter, DAILY, IDS, SITES, ACTUALS, TZ_OFFSET_H, UNIT_IDS, UNIT_SCALE, DETAIL };
