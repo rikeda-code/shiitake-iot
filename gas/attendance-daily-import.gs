@@ -10,7 +10,7 @@
  *   見出し：(年月日)・姓 名・所属グループ名・打刻場所・退勤実時刻・出勤実時刻・実労働時間・所定内労働時間・所定外労働時間・休憩時間
  *   1人1日1行。実労働時間は10進数の時間（5.12＝5時間7分）。列は見出しの名前で探す（列の位置は使わない）
  *   使うのは (年月日)・姓 名・出勤実時刻・退勤実時刻・実労働時間・休憩時間 だけ（所属グループ名・所定内外は使わない）
- *   休憩時間は、時間単位の有休の確かめにだけ使う（下の「取込の決まり」）
+ *   休憩時間は、実働h の決め方（下の「取込の決まり」）の「打刻から計算した時間」にだけ使う
  * 在籍情報：勤怠実績_検証ツール の「整理済み CT」（3行目が見出し、4行目から）。
  *   検証ツールの取込 GAS（buildNameRowMap_・normalizeName_）と同じ決まりで、その月度に数える人を決める：
  *     F＝1 → 数える／F＝2 → 入退社年月がその月度以前なら数える／F＝3 → 入退社年月がその月度以降なら数える／それ以外 → 数えない
@@ -31,10 +31,15 @@
  *   その範囲の日の行をいったん全部消してから CSV の行を書く。範囲の外の日の行は触らない
  * ・CSV が何個あっても、置いた順（作成日時の古い順）に取り込み、最後に取り込んだものが正になる
  * ・出勤実時刻・退勤実時刻のどちらかが空の行は入れない（実労働時間が入っていても入れない）
- * ・実働h は「実労働時間」と「退勤 − 出勤 − 休憩時間」の小さい方にする。CSV の実労働時間には、働いた日に取った
- *   時間単位の有休が足されていることがある（例：8:00〜18:01・休憩 0.93h なのに実労働 16.58h）。その分を除くため。
- *   丸めのずれ（小数2けた）で除かないよう、実労働時間が ADI_LEAVE_TOLERANCE_H より多いときだけ除く。
- *   除いた行は確認画面とログに「時間有休を除いた」として出す
+ * ・実働h は次の4つのパターンで決める。打刻から計算した時間＝退勤 − 出勤 − 休憩時間（休憩時間が空なら 0。
+ *   退勤が出勤より前の時刻なら日をまたいだとみなす）。3分＝ADI_HOURS_TOLERANCE_H
+ *     ① 実労働時間と打刻から計算した時間の差が 3分以内 → 実労働時間（丸めのずれだけ）
+ *     ② 実労働時間が 3分を超えて多い → 打刻から計算した時間（時間調整休・時間有休が足されている日。
+ *        例：8:00〜18:01・休憩 0.93h なのに実労働 16.58h → 9.09h）
+ *     ③ 実労働時間が 3分を超えて少ない → 実労働時間（システムで自動の休憩や認めていない残業を除いた時間のため）
+ *     ④ 打刻はあるのに実労働時間が空 → 打刻から計算した時間
+ *   確認画面とログに、②・④の行（人・日付・実労働時間・使った時間）と③の数を出す。
+ *   検証ツールの実質勤務時間（L列＝J−K）とは、②・④の分だけ違うことがある
  * ・その月度に数えない人（整理済み CT に無い・在籍の条件に合わない）の行は入れない
  * ・月度をまたぐ範囲は、それぞれの JD_ タブに分けて上書きする
  * ・取り込んだ CSV は「勤怠CSV」の中の「済」フォルダに移す。結果は「取込ログ」タブに残す
@@ -54,8 +59,13 @@ const ADI_CSV_FOLDER_NAME = '勤怠CSV';
 const ADI_DONE_FOLDER_NAME = '済';
 const ADI_CSV_CHARSETS = ['MS932', 'Shift_JIS'];   // 先の文字コードから試す（MS932＝Windows の Shift_JIS）
 const ADI_CSV_HEADS = { date: '(年月日)', name: '姓 名', inTime: '出勤実時刻', outTime: '退勤実時刻', hours: '実労働時間', breakTime: '休憩時間' };
-const ADI_LEAVE_TOLERANCE_H = 0.05;              // 実労働時間が「退勤 − 出勤 − 休憩」よりこれ（3分）を超えて多いときだけ、時間有休を除く
-const ADI_LEAVE_LABEL = '時間有休を除いた';
+const ADI_HOURS_TOLERANCE_H = 0.05;              // 実労働時間と「退勤 − 出勤 − 休憩」の差がこれ（3分）以内なら同じとみなす（実働h の決め方 ①〜④）
+const ADI_HOURS_KIND_LABELS = {                  // 実働h の決め方（確認画面・ログ）
+  2: '②打刻を使った',
+  3: '③実労働時間が打刻より少ない（実労働時間のまま）',
+  4: '④実労働時間が空のため打刻を使った',
+};
+const ADI_HOURS_LIST_MAX = 20;                   // 確認画面に名前を出す②・④の行の数（それより多いと「ほか N行」）
 
 // 在籍情報（勤怠実績_検証ツール「整理済み CT」）
 const ADI_STAFF_SS_ID = '1lRpxHO416seqgK75JZMGM8xdaAUhYd2aK9ZT_B_zyVU';
@@ -392,19 +402,26 @@ function adiClockMin_(s) {
 }
 
 /**
- * 実働h：実労働時間と「退勤 − 出勤 − 休憩時間」の小さい方（時間単位の有休を除く）。
- * 実労働時間が打刻の時間より ADI_LEAVE_TOLERANCE_H を超えて多いときだけ打刻の時間にする（丸めのずれでは変えない）。
- * 時刻が読めないときは実労働時間のまま。退勤が出勤より前の時刻なら日をまたいだとみなす。{ hours, trimmed }
+ * 実働h の決め方（①〜④）。打刻から計算した時間＝退勤 − 出勤 − 休憩時間（休憩時間が空なら 0。退勤が出勤より前なら日をまたぐ）。
+ *   ① 差が ADI_HOURS_TOLERANCE_H 以内 → 実労働時間
+ *   ② 実労働時間が多い → 打刻から計算した時間（時間調整休・時間有休が足されている）
+ *   ③ 実労働時間が少ない → 実労働時間（自動の休憩・認めていない残業を除いた時間）
+ *   ④ 実労働時間が空 → 打刻から計算した時間
+ * 時刻が読めないときは実労働時間のまま（①）。{ hours（使った時間）, kind（1〜4）, raw（実労働時間。空なら null） }
  */
 function adiWorkHours_(hoursText, inT, outT, breakText) {
-  const hours = adiHours_(hoursText);
+  const empty = String(hoursText == null ? '' : hoursText).trim() === '';
+  const raw = empty ? null : adiHours_(hoursText);
   const a = adiClockMin_(inT);
   let b = adiClockMin_(outT);
-  if (a === null || b === null) return { hours: hours, trimmed: false };
+  if (a === null || b === null) return { hours: raw || 0, kind: 1, raw: raw };
   if (b < a) b += 24 * 60;
-  const punch = Math.max(0, (b - a) / 60 - adiHours_(breakText));
-  if (hours - punch > ADI_LEAVE_TOLERANCE_H) return { hours: Math.round(punch * 100) / 100, trimmed: true };
-  return { hours: hours, trimmed: false };
+  const punch = Math.round(Math.max(0, (b - a) / 60 - adiHours_(breakText)) * 100) / 100;
+  if (empty) return { hours: punch, kind: 4, raw: null };
+  const diff = Math.round((raw - punch) * 100) / 100;
+  if (Math.abs(diff) <= ADI_HOURS_TOLERANCE_H) return { hours: raw, kind: 1, raw: raw };
+  if (diff > 0) return { hours: punch, kind: 2, raw: raw };
+  return { hours: raw, kind: 3, raw: raw };
 }
 
 /**
@@ -427,7 +444,8 @@ function adiParseCsvFile_(text, staff, stamp) {
   const skippedNames = {};
   Object.keys(ADI_REASONS).forEach(function (k) { skipped[k] = 0; skippedNames[k] = {}; });
   const out = [];
-  const trimmed = { rows: 0, names: {} }; // 時間有休を除いた行（名前 → 日付の一覧）
+  const kinds = { 1: 0, 2: 0, 3: 0, 4: 0 }; // 実働h の決め方ごとの行数
+  const picks = [];                         // ②・④の行 { kind, name, date, raw, used }
   let from = '';
   let to = '';
   const cell = function (r, k) { return String(r[col[k]] == null ? '' : r[col[k]]).trim(); };
@@ -455,7 +473,8 @@ function adiParseCsvFile_(text, staff, stamp) {
       continue;
     }
     const h = adiWorkHours_(cell(r, 'hours'), inT, outT, cell(r, 'breakTime'));
-    if (h.trimmed) { trimmed.rows++; trimmed.names[s.name] = (trimmed.names[s.name] || []).concat([adiMd_(date)]); }
+    kinds[h.kind]++;
+    if (h.kind === 2 || h.kind === 4) picks.push({ kind: h.kind, name: s.name, date: date, raw: h.raw, used: h.hours });
     out.push({
       date: date, site: s.site, key: norm, name: s.name, dept: s.dept,
       inTime: inT, outTime: outT, hours: h.hours, stamp: stamp,
@@ -464,7 +483,7 @@ function adiParseCsvFile_(text, staff, stamp) {
   if (!from) return { error: '日付の読める行がありません' };
   const names = {};
   Object.keys(skippedNames).forEach(function (k) { names[k] = Object.keys(skippedNames[k]); });
-  return { from: from, to: to, rows: out, skipped: skipped, skippedNames: names, total: table.length - 1, trimmed: trimmed };
+  return { from: from, to: to, rows: out, skipped: skipped, skippedNames: names, total: table.length - 1, kinds: kinds, picks: picks };
 }
 
 // ════════════════════════════════════════════════════════════
@@ -751,23 +770,43 @@ function adiSiteSummaryText_(plan) {
   return lines.join('\n');
 }
 
-/** 時間有休を除いた人の名前と日付（「神宮 勝（10/22）」「山田 一郎（11/2・11/5）」）。CSV ごとの分をまとめる */
-function adiTrimmedList_(files) {
-  const byName = {};
-  let rows = 0;
+/** 実働h の決め方：CSV ごとの分をまとめる → { kinds（①〜④の行数）, picks（②・④の行） } */
+function adiHoursKinds_(files) {
+  const kinds = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let picks = [];
   files.forEach(function (p) {
-    rows += p.trimmed.rows;
-    Object.keys(p.trimmed.names).forEach(function (n) { byName[n] = (byName[n] || []).concat(p.trimmed.names[n]); });
+    Object.keys(kinds).forEach(function (k) { kinds[k] += p.kinds[k]; });
+    picks = picks.concat(p.picks);
   });
-  const names = Object.keys(byName).map(function (n) { return n + '（' + byName[n].join('・') + '）'; });
-  return { rows: rows, people: names.length, names: names };
+  return { kinds: kinds, picks: picks };
 }
 
-function adiTrimmedText_(files) {
-  const t = adiTrimmedList_(files);
-  if (!t.rows) return ADI_LEAVE_LABEL + '（実働h を「退勤 − 出勤 − 休憩」にした行）：なし';
-  return ADI_LEAVE_LABEL + '（実働h を「退勤 − 出勤 − 休憩」にした行）：' + t.people + '人・' + t.rows + '行（' +
-    t.names.slice(0, 8).join('、') + (t.names.length > 8 ? ' ほか' + (t.names.length - 8) + '人' : '') + '）';
+/** ②・④の1行（「佐藤 次郎 10/22 実労働 16.58h → 9.09h」「LY HONG KHANH 10/16 実労働 空 → 10.02h」） */
+function adiPickText_(x) {
+  return x.name + ' ' + adiMd_(x.date) + ' 実労働 ' + (x.raw === null ? '空' : x.raw.toFixed(2) + 'h') + ' → ' + x.used.toFixed(2) + 'h';
+}
+
+/** 確認画面の「実働h の決め方」の部分（②・④は行の一覧、③は数だけ） */
+function adiHoursKindsText_(files) {
+  const t = adiHoursKinds_(files);
+  const lines = ['実働h の決め方（①実労働時間のまま ' + t.kinds[1] + '行）：'];
+  [2, 4].forEach(function (k) {
+    const list = t.picks.filter(function (x) { return x.kind === k; });
+    lines.push('　' + ADI_HOURS_KIND_LABELS[k] + '：' + (list.length ? list.length + '行' : 'なし'));
+    list.slice(0, ADI_HOURS_LIST_MAX).forEach(function (x) { lines.push('　　' + adiPickText_(x)); });
+    if (list.length > ADI_HOURS_LIST_MAX) lines.push('　　ほか ' + (list.length - ADI_HOURS_LIST_MAX) + '行');
+  });
+  lines.push('　' + ADI_HOURS_KIND_LABELS[3] + '：' + t.kinds[3] + '行');
+  return lines.join('\n');
+}
+
+/** ログの「実働h の決め方」の欄 */
+function adiHoursKindsLog_(p) {
+  const t = adiHoursKinds_([p]);
+  return [2, 4].map(function (k) {
+    const list = t.picks.filter(function (x) { return x.kind === k; });
+    return ADI_HOURS_KIND_LABELS[k] + ' ' + list.length + '行' + (list.length ? '（' + list.map(adiPickText_).join('、') + '）' : '');
+  }).concat([ADI_HOURS_KIND_LABELS[3] + ' ' + t.kinds[3] + '行']).join('／');
 }
 
 /** 確認画面の文 */
@@ -808,7 +847,7 @@ function adiPlanText_(plan, today) {
   });
   if (!any) lines.push('　なし');
   lines.push('');
-  lines.push(adiTrimmedText_(plan.files));
+  lines.push(adiHoursKindsText_(plan.files));
   lines.push('');
   lines.push('日付ごとの人数（行数が違うときは［行数］）：');
   let buf = [];
@@ -828,7 +867,7 @@ function adiPlanText_(plan, today) {
 // ════════════════════════════════════════════════════════════
 // ログ
 // ════════════════════════════════════════════════════════════
-const ADI_LOG_HEADS = ['実行日時', '方法', 'CSV', '日付の範囲', '入れた行', '入れなかった行（理由）', '結果', '入れなかった名前', '時間有休を除いた'];
+const ADI_LOG_HEADS = ['実行日時', '方法', 'CSV', '日付の範囲', '入れた行', '入れなかった行（理由）', '結果', '入れなかった名前', '実働h の決め方（②④の行・③の数）'];
 
 function adiWriteLog_(ss, stamp, mode, usable, broken) {
   let sheet = ss.getSheetByName(ADI_LOG_SHEET_NAME);
@@ -843,10 +882,8 @@ function adiWriteLog_(ss, stamp, mode, usable, broken) {
       .map(function (k) { return ADI_REASONS[k] + ' ' + p.skipped[k]; }).join('／');
     const names = ['halfPunch', 'noName', 'notCounted', 'badDate'].filter(function (k) { return (p.skippedNames[k] || []).length; })
       .map(function (k) { return ADI_REASONS[k] + '：' + p.skippedNames[k].join('、'); }).join('／');
-    const t = adiTrimmedList_([p]);
-    const trimText = t.rows ? ADI_LEAVE_LABEL + '：' + t.people + '人・' + t.rows + '行（' + t.names.join('、') + '）' : '';
     lines.push([stamp, mode, p.name, p.from + '〜' + p.to, p.rows.length, reasons || 'なし', '取込（済へ移動）', names,
-      trimText || 'なし']);
+      adiHoursKindsLog_(p)]);
   });
   broken.forEach(function (p) {
     lines.push([stamp, mode, p.name, '', 0, '', '取込まず：' + p.error, '', '']);
