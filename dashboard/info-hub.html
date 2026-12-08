@@ -190,7 +190,7 @@ const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
 const TYPE_LABEL = { 'スプレッドシート': 'シート' };
 
 let D = null;                  // GAS から読んだ全部
-const S = { sel: null, tab: 'tools', filter: 'すべて', q: '', specTool: '', showHidden: false, editHist: '', editMemo: '', moved: '', saving: false };
+const S = { sel: null, tab: 'tools', filter: 'すべて', q: '', specTool: '', showHidden: false, editHist: '', editMemo: '', moved: '' };
 
 /* ---------- GAS との通信 ---------- */
 async function call(action, body) {
@@ -209,6 +209,7 @@ async function load() {
   try {
     D = await call('load');
     S.moved = '';
+    rememberSheetOrder();
     if (!S.sel || !D.businesses.some(b => b.id === S.sel)) S.sel = D.businesses[0] ? D.businesses[0].id : null;
     $('status').hidden = true; $('main').hidden = false;
     render();
@@ -230,9 +231,10 @@ async function act(action, body, done) {
   }
 }
 let toastTimer = 0;
-function toast(msg, bad) {
+// sticky：自動で消さない（「保存中…」など、次の知らせで置き換えるもの）
+function toast(msg, bad, sticky) {
   const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 2500);
+  clearTimeout(toastTimer); if (!sticky) toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 2500);
 }
 
 /* ---------- 表示 ---------- */
@@ -257,11 +259,11 @@ const openLink = (t, big) => safeUrl(t.url)
 const badge = type => `<span class="badge b-${esc(type)}">${esc(TYPE_LABEL[type] || type)}</span>`;
 // 並べ替えのボタンを出すか：編集できる人で、GAS が並べ替えに対応していて（再デプロイ済み）、絞り込み・検索をしていないとき
 const canReorder = () => canEdit() && !!D.me.canReorder && S.filter === 'すべて' && !S.q;
-// 並べ替えのボタン（kind：'biz' は ← →、'tool' は ↑ ↓。i 番目／全 n 件。先頭・最後の向きと保存中は押せない）
+// 並べ替えのボタン（kind：'biz' は ← →、'tool' は ↑ ↓。i 番目／全 n 件。先頭・最後の向きは押せない。保存中も押せる）
 const mvBtns = (kind, id, i, n) => {
   const lab = kind === 'biz' ? [['←', '前へ'], ['→', '後ろへ']] : [['↑', '上へ'], ['↓', '下へ']];
   return `<span class="mv">${[-1, 1].map((dir, k) => `<button type="button" data-mv="${kind}" data-id="${esc(id)}" data-dir="${dir}" title="${lab[k][1]}" aria-label="${lab[k][1]}"${
-    (dir < 0 ? i === 0 : i === n - 1) || S.saving ? ' disabled' : ''}>${lab[k][0]}</button>`).join('')}</span>`;
+    (dir < 0 ? i === 0 : i === n - 1) ? ' disabled' : ''}>${lab[k][0]}</button>`).join('')}</span>`;
 };
 // カードが縦1列に並んでいるときは、カードのボタンを ↑ ↓ にする（画面の幅ではなく、実際の並びで決める）
 function cardArrows() {
@@ -467,40 +469,81 @@ async function deleteTool(id) {
 }
 
 /* ---------- 並べ替え ---------- */
-// 隣と1つ入れ替えて、すぐ画面に出してから保存する。保存中はほかの並べ替えのボタンを押せない。
-// 失敗したら元の並びに戻し、エラーを出して読み直す（ほかの人が変えていたときなど）
-async function move(kind, id, dir) {
-  if (S.saving || !canReorder()) return;
-  const oldBiz = D.businesses.slice(), oldTools = D.tools.slice();
-  let body;
+// 押したらすぐ画面で入れ替える（保存中でも続けて押せる）。保存は、最後に押してから REORDER_WAIT たったら、
+// そのときの並びを1回だけ送る。業務の並び（'biz'）とツールの並び（'tool:業務ID'）は別々にまとめる。
+// 送るのは1つずつ（同時に2つ送らない）。送っている間に押されたら、終わってから最新の並びをもう1回送る。
+// 失敗したら、まとめていた分も捨ててシートの並び（最後に読んだ・保存できた並び）に戻し、エラーを出して読み直す
+const REORDER_WAIT = 1000;
+const RO = { dirty: new Set(), timer: 0, busy: false, sheetBiz: [], sheetTools: [] };
+const reorderPending = () => RO.dirty.size > 0 || RO.busy || !!RO.timer;
+// シートの並びを覚えておく（読み込んだとき）
+function rememberSheetOrder() { RO.sheetBiz = D.businesses.slice(); RO.sheetTools = D.tools.slice(); }
+// arr のうち ids に入っているものだけを ids の順に並べ替える（ほかの物の位置は変えない）
+function placeInOrder(arr, ids) {
+  const set = new Set(ids), byId = new Map(arr.map(x => [x.id, x]));
+  let k = 0;
+  return arr.map(x => set.has(x.id) ? byId.get(ids[k++]) : x);
+}
+// 送る中身は、送るときの最新の並び
+const reorderBody = key => key === 'biz'
+  ? { kind: 'biz', ids: D.businesses.map(b => b.id) }
+  : { kind: 'tool', businessId: key.slice(5), ids: toolsOf(key.slice(5)).map(t => t.id) };
+
+function move(kind, id, dir) {
+  if (!canReorder()) return;
+  let key;
   if (kind === 'biz') {
     const a = D.businesses, i = a.findIndex(b => b.id === id), j = i + dir;
     if (i < 0 || j < 0 || j >= a.length) return;
     [a[i], a[j]] = [a[j], a[i]];
-    body = { kind: 'biz', ids: a.map(b => b.id) };
+    key = 'biz';
   } else {
     const t = D.tools.find(x => x.id === id); if (!t) return;
     const mine = toolsOf(t.businessId), i = mine.indexOf(t), other = mine[i + dir];
     if (!other) return;
     const ai = D.tools.indexOf(t), bi = D.tools.indexOf(other);
     [D.tools[ai], D.tools[bi]] = [D.tools[bi], D.tools[ai]];
-    body = { kind: 'tool', businessId: t.businessId, ids: toolsOf(t.businessId).map(x => x.id) };
+    key = 'tool:' + t.businessId;
   }
-  S.moved = id; S.saving = true;
+  S.moved = id;
   renderCards(); renderDetail();
+  RO.dirty.add(key);
+  clearTimeout(RO.timer);
+  RO.timer = setTimeout(() => { RO.timer = 0; flushReorder(); }, REORDER_WAIT);
+  toast('保存中…', false, true);
+}
+
+async function flushReorder() {
+  if (RO.busy) return; // 今の保存が終わったら、続けて送る
+  RO.busy = true;
   try {
-    await call('reorder', body);
-    S.saving = false;
-    renderCards(); renderDetail();
-    toast('並び順を保存しました');
+    // 待っている間（最後に押してから REORDER_WAIT たつ前）は送らない。たったらタイマーがもう一度呼ぶ
+    while (RO.dirty.size && !RO.timer) {
+      const key = RO.dirty.values().next().value;
+      RO.dirty.delete(key);
+      const body = reorderBody(key);
+      await call('reorder', body);
+      if (body.kind === 'biz') RO.sheetBiz = placeInOrder(RO.sheetBiz, body.ids);
+      else RO.sheetTools = placeInOrder(RO.sheetTools, body.ids);
+    }
+    RO.busy = false;
+    if (!reorderPending()) toast('並び順を保存しました');
   } catch (e) {
-    D.businesses = oldBiz; D.tools = oldTools;
-    S.moved = ''; S.saving = false;
+    clearTimeout(RO.timer);
+    RO.timer = 0; RO.dirty.clear(); RO.busy = false;
+    D.businesses = RO.sheetBiz.slice(); D.tools = RO.sheetTools.slice();
+    S.moved = '';
     renderCards(); renderDetail();
     toast(e.message, true);
     await load();
   }
 }
+// 保存が終わっていないうちに閉じる・読み直すときは、ブラウザの警告を出す
+window.addEventListener('beforeunload', ev => {
+  if (!reorderPending()) return;
+  ev.preventDefault();
+  ev.returnValue = '';
+});
 
 /* ---------- クリック ---------- */
 document.addEventListener('click', async ev => {

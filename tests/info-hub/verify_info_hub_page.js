@@ -5,8 +5,9 @@
 //  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
 //  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
 //  - 種類「フォルダ」：色つきのラベル・絞り込みボタン、開く先にドライブのフォルダの URL を入れると種類が「フォルダ」になる（ほかの URL では変わらない）
-//  - 並べ替え：カードの ← →（1列のときは ↑ ↓）・詳細のツールの ↑ ↓ で隣と入れ替えて GAS に送る／先頭・最後は押せない／保存中は押せない／
-//    失敗したら元の並びに戻して読み直す／見るだけの人・絞り込み中・検索中・GAS が canReorder を返さないときはボタンを出さない
+//  - 並べ替え：カードの ← →（1列のときは ↑ ↓）・詳細のツールの ↑ ↓ で隣とすぐ入れ替える／先頭・最後は押せない／保存中も押せる／
+//    最後に押してから約1秒で、そのときの並びを1回だけ送る（業務とツールは別々。同時には送らない。保存中に押したら終わってからもう1回）／
+//    「保存中…」→「並び順を保存しました」／保存が終わる前に閉じると警告／失敗したらシートの並びに戻して読み直す／見るだけの人・絞り込み中・検索中・GAS が canReorder を返さないときはボタンを出さない
 //  - GAS のエラーを画面に出す／ツール名などに HTML を入れても文字のまま出る／http(s) 以外の URL はリンクにしない
 // 実行：node tests/info-hub/verify_info_hub_page.js （dashboard の配信はこのテストが自分で行う。ポート 8813）
 const http = require('http');
@@ -289,15 +290,22 @@ async function open(browser, opt) {
     /* ---- 並べ替え ---- */
     {
       let release = null; // 並べ替えの返事を待たせるとき
+      let inflight = 0, maxInflight = 0; // 同時に送っている数
       const { page, posts } = await open(browser, { canEdit: true, handle: async (body, r) => {
-        if (body.action !== 'reorder' || !release) return false;
-        await new Promise(res => { release = res; });
+        if (body.action !== 'reorder') return false;
+        inflight++; maxInflight = Math.max(maxInflight, inflight);
+        if (release) await new Promise(res => { release = res; });
+        else await new Promise(res => setTimeout(res, 50));
+        inflight--;
         await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', changed: 2 }) });
         return true;
       } });
       await page.waitForSelector('article.card');
       const cardIds = () => page.$$eval('article.card', els => els.map(e => e.dataset.biz).join(','));
       const btn = (biz, dir) => `article.card[data-biz="${biz}"] [data-mv="biz"][data-dir="${dir}"]`;
+      const reorders = () => posts.filter(p => p.action === 'reorder');
+      const toastText = () => page.textContent('#toast');
+      const waitSaved = () => page.waitForFunction(() => document.getElementById('toast').textContent === '並び順を保存しました', null, { timeout: 5000 });
       const cardBtns = await page.$$eval('article.card', els => els.map(e => [...e.querySelectorAll('[data-mv="biz"]')].map(b => b.textContent + (b.disabled ? '×' : '')).join('')));
       check('並べ替え：カードの見出しに ← → が出て、先頭の ← と最後の → は押せない', JSON.stringify(cardBtns) === JSON.stringify(['←×→', '←→', '←→', '←→', '←→×']), cardBtns);
       const greyed = await page.$eval(btn('b1', -1), b => getComputedStyle(b).color);
@@ -305,48 +313,82 @@ async function open(browser, opt) {
       const loads0 = posts.filter(p => p.action === 'load').length;
 
       await page.click(btn('b1', 1));
-      await page.waitForSelector('#toast:not([hidden])');
-      const rb = posts.find(p => p.action === 'reorder');
-      check('並べ替え：→ で後ろのカードと入れ替わる', await cardIds() === 'b2,b1,b3,b4,b5', await cardIds());
-      check('並べ替え：業務の並び（ID 全部）をトークンつきで GAS に送る', rb && rb.kind === 'biz' && rb.ids.join(',') === 'b2,b1,b3,b4,b5' && rb.idToken === 'tok-m.kodama@10-ff.com', rb);
+      check('並べ替え：→ で後ろのカードと入れ替わる（押したらすぐ）', await cardIds() === 'b2,b1,b3,b4,b5', await cardIds());
+      check('並べ替え：押したら「保存中…」と出る', await toastText() === '保存中…' && await page.isVisible('#toast'), await toastText());
+      await page.waitForTimeout(600);
+      check('並べ替え：最後に押してから約1秒たつまでは送らない', reorders().length === 0, reorders().length);
+      await waitSaved();
+      const rb = reorders()[0];
+      check('並べ替え：業務の並び（ID 全部）をトークンつきで GAS に送る', reorders().length === 1 && rb.kind === 'biz' && rb.ids.join(',') === 'b2,b1,b3,b4,b5' && rb.idToken === 'tok-m.kodama@10-ff.com', rb);
       check('並べ替え：動いたカードを薄い青で囲む', await page.$eval('article.card[data-biz="b1"]', e => e.classList.contains('moved') && getComputedStyle(e).boxShadow.includes('rgb(191, 219, 254)'))
         && (await page.$$('article.card.moved')).length === 1);
-      check('並べ替え：「並び順を保存しました」と出る', (await page.textContent('#toast')) === '並び順を保存しました');
+      check('並べ替え：保存が終わったら「並び順を保存しました」と出る', await toastText() === '並び順を保存しました');
       check('並べ替え：保存のあと読み直さない（画面はもう入れ替わっている）', posts.filter(p => p.action === 'load').length === loads0);
       await page.click(btn('b3', -1));
-      await page.waitForTimeout(150);
-      check('並べ替え：← で前のカードと入れ替わる', await cardIds() === 'b2,b3,b1,b4,b5' && posts.filter(p => p.action === 'reorder')[1].ids.join(',') === 'b2,b3,b1,b4,b5', await cardIds());
+      check('並べ替え：← で前のカードと入れ替わる', await cardIds() === 'b2,b3,b1,b4,b5', await cardIds());
+      await waitSaved();
+      check('並べ替え：← の並びを送る', reorders().length === 2 && reorders()[1].ids.join(',') === 'b2,b3,b1,b4,b5', reorders().map(p => p.ids.join(',')));
       check('並べ替え：先頭・最後になったカードのボタンが押せなくなる', await page.$eval(btn('b2', -1), b => b.disabled) && !(await page.$eval(btn('b1', -1), b => b.disabled)));
 
-      // 保存中はほかの並べ替えのボタンを押せない
+      // 続けて3回押す → 画面はすぐ3回動き、保存は1回だけ（中身は最後の並び）
+      const seen = [];
+      await page.click(btn('b1', 1)); seen.push(await cardIds());
+      await page.click(btn('b1', 1)); seen.push(await cardIds());
+      await page.click(btn('b2', 1)); seen.push(await cardIds());
+      check('並べ替え：続けて3回押すと、画面はそのたびにすぐ入れ替わる', seen.join(' / ') === 'b2,b3,b4,b1,b5 / b2,b3,b4,b5,b1 / b3,b2,b4,b5,b1', seen);
+      await waitSaved();
+      check('並べ替え：続けて3回押しても、保存は1回だけ（中身は最後の並び）', reorders().length === 3 && reorders()[2].ids.join(',') === 'b3,b2,b4,b5,b1', reorders().map(p => p.ids.join(',')));
+
+      // 保存中も押せる。今の保存が終わってから、最新の並びをもう1回送る（同時には送らない）
       const waiting = () => {};
       release = waiting;
-      await page.click(btn('b4', 1));
-      while (release === waiting) await page.waitForTimeout(20); // GAS への送信が届くまで待つ
-      await page.waitForFunction(() => document.querySelectorAll('[data-mv]').length > 0 && [...document.querySelectorAll('[data-mv]')].every(b => b.disabled));
-      const n = posts.filter(p => p.action === 'reorder').length;
-      await page.click(btn('b3', 1), { force: true });
-      check('並べ替え：保存中はすべての並べ替えのボタンが押せず、押しても送らない', posts.filter(p => p.action === 'reorder').length === n && await cardIds() === 'b2,b3,b1,b5,b4', await cardIds());
+      await page.click(btn('b1', -1)); // b3,b2,b4,b1,b5
+      while (release === waiting) await page.waitForTimeout(20); // GAS への送信が届くまで待つ（約1秒）
+      check('並べ替え：保存中も並べ替えのボタンは押せる', await page.$$eval('article.card [data-mv]', bs => bs.filter(b => b.disabled).length) === 2
+        && await page.$$eval('#detail [data-mv]', bs => bs.filter(b => b.disabled).length) === 2 && await toastText() === '保存中…');
+      await page.click(btn('b5', -1)); // b3,b2,b4,b5,b1
+      check('並べ替え：保存中に押しても、画面はすぐ入れ替わる', await cardIds() === 'b3,b2,b4,b5,b1', await cardIds());
+      await page.waitForTimeout(1500); // 最後に押してから1秒たっても、今の保存が終わるまでは送らない
+      check('並べ替え：保存中は次の保存を送らない（同時に2つ送らない）', reorders().length === 4 && maxInflight === 1 && await toastText() === '保存中…', [reorders().length, maxInflight]);
       const r = release; release = null; r();
-      await page.waitForFunction(() => !document.querySelector(`article.card[data-biz="b1"] [data-mv]`).disabled);
-      check('並べ替え：保存が終わるとまた押せる', !(await page.$eval(btn('b3', 1), b => b.disabled)));
+      await waitSaved();
+      check('並べ替え：今の保存が終わったあと、最新の並びをもう1回送る', reorders().length === 5 && reorders()[3].ids.join(',') === 'b3,b2,b4,b1,b5' && reorders()[4].ids.join(',') === 'b3,b2,b4,b5,b1' && maxInflight === 1, reorders().map(p => p.ids.join(',')));
+      // 最初の並びに戻しておく
+      for (const [b, dir] of [['b1', -1], ['b1', -1], ['b1', -1], ['b1', -1], ['b2', -1]]) await page.click(btn(b, dir));
+      await waitSaved();
+      check('並べ替え：続けて5回押して元の並びに戻すと、保存は1回（元の並び）', await cardIds() === 'b1,b2,b3,b4,b5' && reorders().length === 6 && reorders()[5].ids.join(',') === 'b1,b2,b3,b4,b5', [await cardIds(), reorders().length]);
+
+      // 業務の並びとツールの並びは別々にまとめる
+      const before = reorders().length;
+      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click(btn('b2', 1));
+      await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
+      await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="-1"]');
+      await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
+      await waitSaved();
+      const two = reorders().slice(before);
+      check('並べ替え：業務の並びとツールの並びは別々に1回ずつ送る（1つずつ順番に）', two.length === 2 && two.some(p => p.kind === 'biz' && p.ids.join(',') === 'b1,b3,b2,b4,b5')
+        && two.some(p => p.kind === 'tool' && p.businessId === 'b2' && p.ids.join(',') === 't06,t05,t07') && maxInflight === 1, two);
+      await page.click(btn('b2', -1));
+      await waitSaved();
 
       // 右の詳細のツール
-      await page.click('article.card[data-biz="b2"] [data-pick]');
       const toolBtns = await page.$$eval('#detail .tbox', els => els.map(e => [...e.querySelectorAll('[data-mv="tool"]')].map(b => b.textContent + (b.disabled ? '×' : '')).join('')));
       check('並べ替え：詳細のツールごとに ↑ ↓ が出て、先頭の ↑ と最後の ↓ は押せない', JSON.stringify(toolBtns) === JSON.stringify(['↑×↓', '↑↓', '↑↓×']), toolBtns);
+      await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="-1"]'); // t05,t06,t07 に戻す
+      await waitSaved();
       await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
-      await page.waitForTimeout(150);
       const detailIds = await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool).join(','));
       const cardNames = await page.$$eval('article.card[data-biz="b2"] .trow .nm', els => els.map(e => e.textContent).join(','));
       check('並べ替え：↓ で下のツールと入れ替わる', detailIds === 't06,t05,t07', detailIds);
       check('並べ替え：詳細で動かすと、左のカードの中も同じ並びになる', cardNames === '日々の過不足確認シート,在庫検証ダッシュボード,出荷・在庫・収穫予測（いなべ）', cardNames);
-      const rt = posts.filter(p => p.action === 'reorder').slice(-1)[0];
+      await waitSaved();
+      const rt = reorders().slice(-1)[0];
       check('並べ替え：その業務のツールの並び（ID 全部）を送る', rt.kind === 'tool' && rt.businessId === 'b2' && rt.ids.join(',') === 't06,t05,t07', rt);
       check('並べ替え：動いたツールを薄い青で囲む', await page.$eval('#detail .tbox[data-tool="t05"]', e => e.classList.contains('moved')) && (await page.$$('.moved')).length === 1);
       await page.click('#detail [data-mv="tool"][data-id="t07"][data-dir="-1"]');
-      await page.waitForTimeout(150);
       check('並べ替え：↑ で上のツールと入れ替わる', await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool).join(',')) === 't06,t07,t05');
+      await waitSaved();
       check('並べ替え：ほかの業務のツールの並びは変わらない', await page.$$eval('article.card[data-biz="b1"] .trow .nm', els => els.map(e => e.textContent).join(',')) === '収穫状況ダッシュボード Plus,収穫量・菌床数ダッシュボード,菌床数データ配信,収穫予実 実績の取込');
 
       // 絞り込み中・検索中は出さない
@@ -365,8 +407,8 @@ async function open(browser, opt) {
       const phone = await page.$$eval('article.card [data-mv="biz"]', els => els.map(b => b.textContent + ':' + b.title).slice(0, 2).join(','));
       check('並べ替え：カードが縦1列のときは ↑ 上へ／↓ 下へ になる', phone === '↑:上へ,↓:下へ', phone);
       await page.click(btn('b3', 1));
-      await page.waitForTimeout(150);
-      check('並べ替え：1列のときも ↓ で後ろ（下）のカードと入れ替わる', (await cardIds()).startsWith('b2,b1,b3'), await cardIds());
+      check('並べ替え：1列のときも ↓ で後ろ（下）のカードと入れ替わる', (await cardIds()).startsWith('b1,b2,b4,b3'), await cardIds());
+      await waitSaved();
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.waitForTimeout(200);
       const wide = await page.$$eval('article.card [data-mv="biz"]', els => els.map(b => b.textContent + ':' + b.title).slice(0, 2).join(','));
@@ -399,8 +441,7 @@ async function open(browser, opt) {
       d2.businesses.push({ id: 'b6', name: '朝1', order: 6, updatedAt: '', updatedBy: '' });
       setData(d2);
       await page.click('article.card[data-biz="b1"] [data-mv="biz"][data-dir="1"]');
-      await page.waitForSelector('#toast:not([hidden])');
-      await page.waitForTimeout(100);
+      await page.waitForFunction(() => document.getElementById('toast').className === 'bad', null, { timeout: 5000 });
       const ids = await page.$$eval('article.card', els => els.map(e => e.dataset.biz).join(','));
       check('並べ替え：保存に失敗したら、読み直す前に元の並びに戻す', ids === 'b1,b2,b3,b4,b5' && (await page.$$('.moved')).length === 0, ids);
       check('並べ替え：失敗したらエラーを出す', (await page.textContent('#toast')) === 'ほかの人が変えたので読み直します' && await page.$eval('#toast', e => e.className === 'bad'));
@@ -412,10 +453,66 @@ async function open(browser, opt) {
       loadHold = null;
       await page.click('article.card[data-biz="b2"] [data-pick]');
       await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
+      await page.waitForFunction(() => document.getElementById('toast').className === 'bad', null, { timeout: 5000 });
       await page.waitForTimeout(300);
-      const after = await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool).join(','));
+      const after =await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool).join(','));
       const card = await page.$$eval('article.card[data-biz="b2"] .trow .nm', els => els.map(e => e.textContent).join(','));
       check('並べ替え：ツールの保存に失敗したときも、詳細・カードとも元の並びに戻る', after === 't05,t06,t07' && card === '在庫検証ダッシュボード,日々の過不足確認シート,出荷・在庫・収穫予測（いなべ）', [after, card]);
+      await page.close();
+    }
+    {
+      // 1回目の保存はできて、まとめた2回目で失敗したとき → まとめた分も捨てて、シートの並び（1回目を保存した並び）に戻して読み直す
+      let n = 0, loadHold = null;
+      const { page, posts } = await open(browser, { canEdit: true, handle: async (body, r) => {
+        if (body.action === 'reorder') {
+          n++;
+          await r.fulfill({ contentType: 'application/json', body: JSON.stringify(n === 1 ? { status: 'ok', changed: 2 } : { status: 'error', message: 'ほかの人が変えたので読み直します' }) });
+          return true;
+        }
+        if (body.action === 'load' && loadHold) { await loadHold; return false; }
+        return false;
+      } });
+      await page.waitForSelector('article.card');
+      const cardIds = () => page.$$eval('article.card', els => els.map(e => e.dataset.biz).join(','));
+      const btn = (biz, dir) => `article.card[data-biz="${biz}"] [data-mv="biz"][data-dir="${dir}"]`;
+      await page.click(btn('b1', 1));
+      await page.waitForFunction(() => document.getElementById('toast').textContent === '並び順を保存しました', null, { timeout: 5000 });
+      let unhold; loadHold = new Promise(res => { unhold = res; });
+      await page.click(btn('b3', -1));
+      await page.click(btn('b5', -1));
+      await page.click(btn('b2', 1));
+      check('並べ替え：（失敗する前）画面は3回入れ替わっている', await cardIds() === 'b3,b2,b1,b5,b4', await cardIds());
+      await page.waitForFunction(() => document.getElementById('toast').className === 'bad', null, { timeout: 5000 });
+      check('並べ替え：まとめた保存に失敗したら、まとめた分も捨ててシートの並び（前に保存できた並び）に戻す', await cardIds() === 'b2,b1,b3,b4,b5' && posts.filter(p => p.action === 'reorder').length === 2, await cardIds());
+      unhold();
+      await page.waitForFunction(() => document.querySelectorAll('article.card').length === 5);
+      await page.waitForTimeout(200);
+      check('並べ替え：そのあと読み直す', posts.filter(p => p.action === 'load').length === 2);
+      await page.close();
+    }
+    {
+      // 保存が終わっていないうちに閉じる・読み直す → ブラウザの警告。終わったあとは出ない。
+      // （この Playwright では閉じるときの警告の画面そのものは出ないため、ページを離れるときの知らせ beforeunload を
+      //   ページに送り、ページが「離れるのを止める」＝ブラウザが警告を出す、と答えるかを確かめる）
+      let release = null;
+      const { page } = await open(browser, { canEdit: true, handle: async (body, r) => {
+        if (body.action !== 'reorder' || !release) return false;
+        await new Promise(res => { release = res; });
+        await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', changed: 2 }) });
+        return true;
+      } });
+      await page.waitForSelector('article.card');
+      const stops = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+      check('並べ替え：押す前は、閉じても警告は出ない', await stops() === false);
+      const waiting = () => {};
+      release = waiting;
+      await page.click('article.card[data-biz="b1"] [data-mv="biz"][data-dir="1"]');
+      check('並べ替え：押してから送るまで（約1秒の待ち）に閉じようとすると、警告が出る', await stops() === true);
+      while (release === waiting) await page.waitForTimeout(20);
+      check('並べ替え：送っている途中に閉じようとすると、警告が出る', await stops() === true);
+      const r = release; release = null; r();
+      await page.waitForFunction(() => document.getElementById('toast').textContent === '並び順を保存しました', null, { timeout: 5000 });
+      check('並べ替え：保存が終わったあとは、警告は出ない', await stops() === false);
       await page.close();
     }
     {
