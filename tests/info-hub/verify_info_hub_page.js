@@ -5,6 +5,9 @@
 //  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
 //  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
 //  - 種類「フォルダ」：色つきのラベル・絞り込みボタン、開く先にドライブのフォルダの URL を入れると種類が「フォルダ」になる（ほかの URL では変わらない）
+//  - カードの行：名前を押すと新しいタブで開き、詳細は切り替えない（名前以外を押すと切り替える）／「開く」「詳細」ボタンは無い／
+//    URL 未登録の名前は灰色で押せず、点線の「URL 未登録」／title・Tab と Enter・マウスを当てたときの見た目／
+//    マウスが無い画面では名前がいつも青く行が広い／詳細の欄が見えていなければ、カードを押すと上の端までスクロールする
 //  - 並べ替え：カードの ← →（1列のときは ↑ ↓）・詳細のツールの ↑ ↓ で隣とすぐ入れ替える／先頭・最後は押せない／保存中も押せる／
 //    最後に押してから約1秒で、そのときの並びを1回だけ送る（業務とツールは別々。同時には送らない。保存中に押したら終わってからもう1回）／
 //    「保存中…」→「並び順を保存しました」／保存が終わる前に閉じると警告／失敗したらシートの並びに戻して読み直す／見るだけの人・絞り込み中・検索中・GAS が canReorder を返さないときはボタンを出さない
@@ -85,7 +88,7 @@ function serve() {
 }
 
 async function open(browser, opt) {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const page = await browser.newPage(Object.assign({ viewport: { width: 1360, height: 900 } }, opt.page || {})); // opt.page：画面の大きさ・タッチなど
   const posts = [];
   let data = opt.data || baseData(!!opt.canEdit);
   await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.user === undefined ? (opt.canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com') : opt.user, GAS_URL]);
@@ -125,7 +128,7 @@ async function open(browser, opt) {
       check('見るだけの人には「見るだけ」と出る', (await page.textContent('#who')).includes('見るだけ'));
       const editBtns = await page.$$eval('[data-tool-new],[data-tool-edit],[data-tool-delete],[data-biz-rename],[data-biz-delete],#addBizBtn:not([hidden])', e => e.length);
       check('見るだけの人には登録・変更・削除のボタンを出さない', editBtns === 0, editBtns);
-      const link = await page.$eval('article.card[data-biz="b2"] a.open', a => [a.href, a.target, a.rel]);
+      const link = await page.$eval('article.card[data-biz="b2"] a.nm', a => [a.href, a.target, a.rel]);
       check('「開く」は新しいタブで開く', link[0] === 'https://shiitake-iot.web.app/stock-check.html' && link[1] === '_blank' && link[2] === 'noopener', link);
       check('URL のない GAS は「URL 未登録」と出る', (await page.textContent('article.card[data-biz="b1"]')).includes('URL 未登録'));
 
@@ -141,7 +144,7 @@ async function open(browser, opt) {
       check('検索（メモ）', JSON.stringify(mCards) === JSON.stringify(['出荷・在庫']), mCards);
       await page.fill('#q', '');
 
-      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('article.card[data-biz="b2"] h2');
       check('詳細：選んだ業務が出る', (await page.textContent('#detail h2')) === '出荷・在庫' && await page.$eval('article.card[data-biz="b2"]', e => e.classList.contains('sel')));
       check('詳細：ツールのタブに3つ', (await page.$$('#detail .tbox')).length === 3);
       await page.click('[data-tab="spec"]');
@@ -169,7 +172,7 @@ async function open(browser, opt) {
       const { page, posts } = await open(browser, { canEdit: true });
       await page.waitForSelector('article.card');
       check('編集できる人には「編集できる人」と登録ボタンが出る', (await page.textContent('#who')).includes('編集できる人') && await page.isVisible('#addBizBtn') && await page.isVisible('[data-tool-new]'));
-      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('article.card[data-biz="b2"] h2');
       if (process.env.SHOT_DIR) { // 画面を保存して目で確かめるとき：SHOT_DIR=フォルダ
         await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'info-hub-home.png'), fullPage: true });
         await page.click('[data-tab="history"]');
@@ -241,7 +244,7 @@ async function open(browser, opt) {
       await page.click('.chip[data-filter="フォルダ"]');
       const fCards = await page.$$eval('article.card', els => els.map(e => e.querySelector('h2').textContent + ':' + e.querySelectorAll('.trow').length));
       check('フォルダ：絞り込むと、フォルダのある業務だけが出る', JSON.stringify(fCards) === JSON.stringify(['収穫管理:1']), fCards);
-      check('フォルダ：「開く」でフォルダが新しいタブに出る', await page.$eval('article.card[data-biz="b1"] a.open', a => a.href + '|' + a.target) === 'https://drive.google.com/drive/folders/1PU6S5OGTJgaQ6hP07aaGmcNfGS1Kuxf4|_blank');
+      check('フォルダ：「開く」でフォルダが新しいタブに出る', await page.$eval('article.card[data-biz="b1"] .b-フォルダ + a.nm', a => a.href + '|' + a.target) === 'https://drive.google.com/drive/folders/1PU6S5OGTJgaQ6hP07aaGmcNfGS1Kuxf4|_blank');
       await page.click('.chip[data-filter="すべて"]');
 
       // 入力画面：URL を入れたときの種類の自動切り替え
@@ -269,7 +272,7 @@ async function open(browser, opt) {
       d.tools.push({ id: 'ta955f1494c', businessId: 'b1', type: 'スプレッドシート', name: '担当号機収穫管理フォルダ', url: 'https://drive.google.com/drive/folders/1WjzId59AFIVeQRt8oo6UmAA7zEjKmrY0', source: '', order: 6, updatedAt: '', updatedBy: '' });
       await page.waitForTimeout(200);
       await page.evaluate(() => load());
-      await page.click('article.card[data-biz="b1"] [data-pick]');
+      await page.click('article.card[data-biz="b1"] h2');
       await page.click('[data-tool-edit="ta955f1494c"]');
       check('変更の画面を開いただけでは、種類を変えない', await sel() === 'スプレッドシート', await sel());
       await page.click('#toolDlg [data-close]');
@@ -285,6 +288,129 @@ async function open(browser, opt) {
       await page.fill('#toolForm [name=url]', 'https://drive.google.com/drive/folders/abc');
       check('GAS が「フォルダ」を返さないときは、種類を変えない（空にしない）', await page.inputValue('#toolForm [name=type]') === 'ダッシュボード');
       await page.close();
+    }
+
+    /* ---- カードの行（名前を押して開く）・「詳細」ボタンなし・詳細の欄へのスクロール ---- */
+    {
+      const d = baseData(true);
+      d.tools.find(t => t.id === 't07').name = '出荷・在庫・収穫予測（いなべ）週次の見通しと過不足の確認';
+      const { page, posts } = await open(browser, { canEdit: true, data: d });
+      // 開いた先は通信しない
+      await page.context().route(/^https:\/\/(shiitake-iot\.web\.app|docs\.google\.com|drive\.google\.com)\//, r => r.fulfill({ contentType: 'text/html', body: '<title>開いた先</title>' }));
+      await page.waitForSelector('article.card');
+      const detailName = () => page.textContent('#detail h2');
+      const link = 'article.card[data-biz="b2"] a.nm >> nth=0';
+
+      check('カード：「詳細」ボタンが無い', (await page.$$('[data-pick]')).length === 0 && !(await page.$$eval('article.card button', bs => bs.some(b => b.textContent.trim() === '詳細'))));
+      check('カード：各行の「開く ↗」ボタンが無い（詳細の欄の大きな「開く ↗」は残る）', (await page.$$('article.card a.open')).length === 0 && (await page.$$('#detail a.open.big')).length > 0);
+      const a = await page.$eval(link, e => ({ tag: e.tagName, text: e.textContent, href: e.href, target: e.target, rel: e.rel, title: e.title }));
+      check('カード：URL のあるツールは名前がリンク（新しいタブ・noopener・title に名前）', a.tag === 'A' && a.text === '在庫検証ダッシュボード' && a.href === 'https://shiitake-iot.web.app/stock-check.html'
+        && a.target === '_blank' && a.rel === 'noopener' && a.title === '在庫検証ダッシュボード', a);
+
+      // 行の高さ・行の間
+      const m = await page.$eval('article.card[data-biz="b2"]', c => { const r = [...c.querySelectorAll('.trow')].map(e => e.getBoundingClientRect()); return { h: r[0].height, gap: r[1].top - r[0].bottom }; });
+      check('カード：1行 26px・行の間 2px', m.h === 26 && m.gap === 2, m);
+
+      // マウスを当てたとき
+      const style = () => page.$eval(link, e => { const s = getComputedStyle(e); return [s.color, s.textDecorationLine, s.cursor].join(' / '); });
+      const before = await style();
+      check('名前：ふだんは青くなく下線もない', before.startsWith('rgb(31, 41, 55) / none'), before);
+      await page.hover(link);
+      const hovered = await style();
+      check('名前：マウスを当てると青い文字・下線・指の形のカーソル', hovered === 'rgb(29, 78, 216) / underline / pointer', hovered);
+      const badgeCursor = await page.$eval('article.card[data-biz="b2"] .badge', e => getComputedStyle(e).cursor);
+      check('名前：ラベルにマウスを当てても指の形にはならない（押せるのは名前だけ）', badgeCursor !== 'pointer', badgeCursor);
+
+      // 名前を押す → 新しいタブで開く。詳細は切り替わらない
+      await page.click('article.card[data-biz="b3"] h2');
+      check('カード：名前以外（見出し）を押すと詳細が切り替わる', await detailName() === '工数・要員計画');
+      const [pop] = await Promise.all([page.waitForEvent('popup'), page.click(link)]);
+      await page.waitForTimeout(200);
+      check('名前を押すと新しいタブで開き、詳細は切り替わらない', pop.url() === 'https://shiitake-iot.web.app/stock-check.html' && await detailName() === '工数・要員計画', [pop.url(), await detailName()]);
+      await pop.close();
+      await page.click('article.card[data-biz="b2"] .badge >> nth=0');
+      check('カード：名前以外（ラベル）を押すと詳細が切り替わる', await detailName() === '出荷・在庫');
+
+      // URL 未登録
+      const nu = await page.$eval('article.card[data-biz="b1"] .trow:nth-child(3)', r => {
+        const nm = r.querySelector('.nm'), mk = r.querySelector('.nourl-mark'), s = getComputedStyle(nm), ms = getComputedStyle(mk);
+        return { tag: nm.tagName, text: nm.textContent, color: s.color, cursor: s.cursor, mark: mk.textContent, border: ms.borderTopStyle, links: r.querySelectorAll('a').length };
+      });
+      check('URL 未登録：名前はリンクでなく灰色、右に点線の「URL 未登録」', nu.tag === 'SPAN' && nu.text === '菌床数データ配信' && nu.color === 'rgb(75, 85, 99)' && nu.cursor !== 'pointer'
+        && nu.mark === 'URL 未登録' && nu.border === 'dashed' && nu.links === 0, nu);
+      const pagesBefore = page.context().pages().length;
+      await page.click('article.card[data-biz="b1"] .nm.nolink >> nth=0');
+      await page.waitForTimeout(200);
+      check('URL 未登録：名前を押すと何も開かず、詳細が切り替わる', await detailName() === '収穫管理' && page.context().pages().length === pagesBefore);
+
+      // 長い名前
+      const ln = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3) .nm', e => ({ title: e.title, cut: e.scrollWidth > e.clientWidth }));
+      check('長い名前は「…」で切れ、title に全部の名前が残る', ln.cut && ln.title === '出荷・在庫・収穫予測（いなべ）週次の見通しと過不足の確認', ln);
+
+      // キーボード：Tab で名前に移り、青い枠。Enter で開く
+      await page.focus('#q');
+      let onLink = false;
+      for (let i = 0; i < 60 && !onLink; i++) { await page.keyboard.press('Tab'); onLink = await page.evaluate(() => document.activeElement.matches('article.card a.nm')); }
+      const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return [document.activeElement.textContent, s.outlineStyle, s.outlineColor].join(' / '); });
+      check('キーボード：Tab で名前に移ると青い枠が出る', onLink && ring === '収穫状況ダッシュボード Plus / solid / rgb(29, 78, 216)', ring);
+      const [pop2] = await Promise.all([page.waitForEvent('popup', { timeout: 3000 }).catch(() => null), page.keyboard.press('Enter')]);
+      check('キーボード：Enter で新しいタブに開く', pop2 && pop2.url() === 'https://shiitake-iot.web.app/harvest-v2.html', pop2 && pop2.url());
+      if (pop2) await pop2.close();
+      check('カードの行の操作では GAS に読み込み以外を送っていない', posts.every(p => p.action === 'load'), posts.map(p => p.action));
+
+      // 詳細の欄へのスクロール
+      const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+      const detailTop = () => page.evaluate(() => Math.round(document.getElementById('detail').getBoundingClientRect().top));
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.click('article.card[data-biz="b4"] h2');
+      await page.waitForTimeout(800);
+      check('スクロール：詳細の欄が見えているとき（右に出ている）は、カードを押しても動かない', await scrollY() === 0 && await detailName() === 'シフト');
+      // 詳細の欄が下に出る幅
+      await page.setViewportSize({ width: 800, height: 500 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
+      const below = await detailTop();
+      await page.click('article.card[data-biz="b2"] h2');
+      await page.waitForTimeout(1200);
+      const t1 = await detailTop();
+      check('スクロール：詳細の欄が画面の下の外にあるときは、カードを押すと詳細の欄の上の端までスクロールする', below > 500 && t1 >= 0 && t1 <= 20 && await detailName() === '出荷・在庫', [below, t1]);
+      // 詳細の欄の上の端が画面の中にあるときは動かない
+      await page.evaluate(() => window.scrollTo(0, window.scrollY + document.getElementById('detail').getBoundingClientRect().top - 400));
+      await page.waitForTimeout(200);
+      const y0 = await scrollY();
+      const lastCard = await page.$$eval('article.card', els => { const r = els.map(e => [e.dataset.biz, e.getBoundingClientRect()]).filter(([, b]) => b.top >= 0 && b.bottom <= 400); return r.length ? r[r.length - 1][0] : null; });
+      await page.click(`article.card[data-biz="${lastCard}"] .foot`);
+      await page.waitForTimeout(800);
+      check('スクロール：詳細の欄の上の端が画面の中にあるときは、カードを押しても動かない', lastCard && await scrollY() === y0 && await detailTop() === 400, [lastCard, y0, await scrollY(), await detailTop()]);
+      // 広い画面で下にスクロールして、詳細の欄の上の端が上に隠れているとき
+      await page.setViewportSize({ width: 1360, height: 420 });
+      await page.evaluate(() => window.scrollTo(0, 300));
+      await page.waitForTimeout(200);
+      const hidden = await detailTop();
+      const vis = await page.$$eval('article.card', els => (els.find(e => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= 420; }) || {}).dataset);
+      await page.click(`article.card[data-biz="${vis && vis.biz}"] .foot`);
+      await page.waitForTimeout(1200);
+      const t2 = await detailTop();
+      check('スクロール：詳細の欄の上の端が上に隠れているときは、上の端までスクロールする', hidden < 0 && vis && t2 >= 0 && t2 <= 20, [hidden, vis && vis.biz, t2]);
+      await page.close();
+    }
+    {
+      // マウスが無い画面（スマホ・タブレット）：名前をいつも青く、行を広く
+      const { page } = await open(browser, { canEdit: true, page: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+      await page.waitForSelector('article.card');
+      const t = await page.evaluate(() => {
+        const a = document.querySelector('article.card a.nm'), r = document.querySelector('article.card .trow');
+        return { hoverNone: matchMedia('(hover: none)').matches, color: getComputedStyle(a).color, h: r.getBoundingClientRect().height, nolink: getComputedStyle(document.querySelector('article.card .nm.nolink')).color };
+      });
+      check('マウスが無い画面：押せる名前はいつも青い（URL 未登録の名前は灰色のまま）', t.hoverNone && t.color === 'rgb(29, 78, 216)' && t.nolink === 'rgb(75, 85, 99)', t);
+      check('マウスが無い画面：行を広げる（1行 32px）', t.h === 32, t);
+      await page.close();
+      // マウスがある画面は、幅が狭くても青くしない（幅ではなくマウスの有無で決める）
+      const b = await open(browser, { canEdit: true, page: { viewport: { width: 390, height: 844 } } });
+      await b.page.waitForSelector('article.card');
+      const n = await b.page.evaluate(() => ({ color: getComputedStyle(document.querySelector('article.card a.nm')).color, h: document.querySelector('article.card .trow').getBoundingClientRect().height }));
+      check('マウスがある画面は、幅が狭くても名前は青くなく、行は 26px', n.color === 'rgb(31, 41, 55)' && n.h === 26, n);
+      await b.page.close();
     }
 
     /* ---- 並べ替え ---- */
@@ -360,7 +486,7 @@ async function open(browser, opt) {
 
       // 業務の並びとツールの並びは別々にまとめる
       const before = reorders().length;
-      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('article.card[data-biz="b2"] h2');
       await page.click(btn('b2', 1));
       await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
       await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="-1"]');
@@ -451,7 +577,7 @@ async function open(browser, opt) {
       check('並べ替え：失敗したら読み直す', posts.filter(p => p.action === 'load').length === 2 && (await page.$$('article.card')).length === 6);
       // ツールの並べ替えに失敗したときも戻す
       loadHold = null;
-      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('article.card[data-biz="b2"] h2');
       await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="1"]');
       await page.waitForFunction(() => document.getElementById('toast').className === 'bad', null, { timeout: 5000 });
       await page.waitForTimeout(300);
@@ -538,7 +664,7 @@ async function open(browser, opt) {
       await page.waitForSelector('article.card');
       check('ツール名の HTML は文字のまま出る', (await page.textContent('article.card[data-biz="b2"]')).includes('<img src=x') && await page.evaluate(() => !window.__xss));
       check('http(s) 以外の URL はリンクにしない', !(await page.$$eval('a', as => as.some(a => a.href.startsWith('javascript:')))));
-      await page.click('article.card[data-biz="b2"] [data-pick]');
+      await page.click('article.card[data-biz="b2"] h2');
       await page.click('[data-tab="memo"]');
       await page.fill('#memoNew', 'x');
       await page.click('[data-memo-add]');
