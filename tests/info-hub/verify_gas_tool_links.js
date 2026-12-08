@@ -250,6 +250,89 @@ const toolTabCols = env => env.rawRowsOf('ツール').map(r => r['ID'] + '|' + r
   const m2 = env2.ctx.toolLinksMigrate();
   check('気になる点だけなら移し替える（65 行）', m2.status === 'ok' && env2.rawRowsOf(LINK_TAB).length === 65 && m2.issues.length === 4, m2);
 }
+/* ---------- 出すパネルを複数受け取る保存（PR②：窓のレ点） ---------- */
+{
+  // 移し替えたあとの本番の形（63 行を1対1）。t06（日々の過不足確認シート）は 出荷・在庫 の1番
+  const env = makeEnv({ users: USERS, sheets: realSheets(), linkTab: true });
+  const links = id => env.rawRowsOf(LINK_TAB).filter(l => l['ツールID'] === id).map(l => l['業務ID'] + ':' + l['並び順']).join(',');
+  const hist = () => env.rawRowsOf('履歴');
+  const t06 = (over, ids) => Object.assign({ action: 'saveTool', tool: Object.assign({ id: 't06', type: D_, name: '日々の過不足確認シート', url: URL('t06'), source: 'dashboard/shiitake-shipment-plan.html', businessIds: ids }, over || {}) }, K);
+  const cols0 = toolTabCols(env);
+  check('読み込み：複数のパネルを受け取れる印（multiPanel）が付く', env.post(Object.assign({ action: 'load' }, K)).multiPanel === true);
+
+  // 足すだけ：DB_共有（並び順 1〜5 → 最後の 6）
+  const r1 = env.post(t06({ businessId: 'b2' }, ['b2', 'b71b6a05b3f']));
+  const h1 = hist();
+  check('足す：レ点を付けたパネルにつながりを足し、そのパネルの最後に入る', r1.status === 'ok' && r1.changed === true && links('t06') === 'b2:1,b71b6a05b3f:6', links('t06'));
+  check('足す：履歴はそのパネル（DB_共有）に1行だけ（中身は変えていないので「変更」の行は無い）', h1.length === 1 && h1[0]['業務ID'] === 'b71b6a05b3f' && h1[0]['ツールID'] === 't06'
+    && h1[0]['操作'] === 'パネルに追加' && h1[0]['内容'] === '「日々の過不足確認シート」を DB_共有 に追加' && h1[0]['自動で書いた内容'] === h1[0]['内容'], h1);
+  // 外すだけ：出荷・在庫 から外す（ツールは残る）
+  const r2 = env.post(t06({ businessId: 'b71b6a05b3f' }, ['b71b6a05b3f']));
+  const h2 = hist().slice(1);
+  check('外す：レ点を外したパネルのつながりを消す。ツールは残る', r2.changed === true && links('t06') === 'b71b6a05b3f:6' && env.rawRowsOf('ツール').some(t => t['ID'] === 't06'), links('t06'));
+  check('外す：履歴はそのパネル（出荷・在庫）に1行', h2.length === 1 && h2[0]['業務ID'] === 'b2' && h2[0]['操作'] === 'パネルから外す' && h2[0]['内容'] === '「日々の過不足確認シート」を 出荷・在庫 から外す', h2);
+  // 両方＋中身の変更：朝１ に足し、DB_共有 から外し、名前を変える（理由つき）
+  const r3 = env.post(Object.assign(t06({ name: '日々の過不足確認シート（新）', businessId: 'b2d1f0deded' }, ['b2d1f0deded', 'b2']), { reason: '朝会でも見る' }));
+  const h3 = hist().slice(2);
+  check('両方：足したパネル（朝１・出荷・在庫）はそれぞれ最後、外したパネル（DB_共有）は消える', r3.changed === true && links('t06') === 'b2d1f0deded:8,b2:8', links('t06'));
+  check('両方：履歴は、中身の変更1行（今のパネル）＋足したパネルごとに1行＋外したパネルに1行', h3.map(h => h['業務ID'] + '|' + h['操作'] + '|' + h['内容']).join(' / ') === [
+    'b2d1f0deded|変更|「日々の過不足確認シート（新）」を変更（ツール名）：朝会でも見る',
+    'b2d1f0deded|パネルに追加|「日々の過不足確認シート（新）」を 朝１ に追加：朝会でも見る',
+    'b2|パネルに追加|「日々の過不足確認シート（新）」を 出荷・在庫 に追加：朝会でも見る',
+    'b71b6a05b3f|パネルから外す|「日々の過不足確認シート（新）」を DB_共有 から外す：朝会でも見る'].join(' / '), h3.map(h => h['業務ID'] + '|' + h['操作'] + '|' + h['内容']));
+  check('ツールタブの業務ID・並び順は書かない（名前・更新日時だけ変わる）', toolTabCols(env) === cols0 && env.rawRowsOf('ツール').find(t => t['ID'] === 't06')['ツール名'] === '日々の過不足確認シート（新）');
+  // 何も変えない
+  const n0 = hist().length;
+  const r4 = env.post(t06({ name: '日々の過不足確認シート（新）' }, ['b2', 'b2d1f0deded', 'b2']));
+  check('何も変えない（並びが違う・重なっていても同じパネル）：変更なし・履歴なし', r4.status === 'ok' && r4.changed === false && hist().length === n0 && links('t06') === 'b2d1f0deded:8,b2:8', [r4, links('t06')]);
+  // 窓を開いたパネルは使わない（レ点のとおり）
+  env.post(Object.assign(t06({ name: '日々の過不足確認シート（新）' }, ['b2d1f0deded', 'b2', 'b3']), { fromBusinessId: 'b2' }));
+  check('業務を複数受け取ったときは、窓を開いたパネルのつながりを付け替えない（足すだけ）', links('t06') === 'b2d1f0deded:8,b2:8,b3:12', links('t06'));
+  // 全部外す・無い業務は断る
+  const s0 = JSON.stringify([env.rawRowsOf(LINK_TAB), hist().length]);
+  const e1 = env.post(t06({}, []));
+  const e2 = env.post(t06({}, ['b2', 'b9']));
+  check('全部外した（空）・無い業務が入っているときは断り、何も書かない', e1.status === 'error' && e1.message === '出すパネルを1つ以上選んでください' && e2.status === 'error' && /業務が見つかりません/.test(e2.message)
+    && JSON.stringify([env.rawRowsOf(LINK_TAB), hist().length]) === s0, [e1, e2]);
+  // 登録：複数のパネル
+  const nw = env.post(Object.assign({ action: 'saveTool', tool: { businessId: 'b4', businessIds: ['b71b6a05b3f', 'b4'], type: 'PDF', name: 'シフトの決め方', url: 'https://drive.google.com/file/d/x/view', source: '' }, spec: { purpose: 'シフトの決め方を見る' } }, K));
+  const nh = hist().slice(-1)[0];
+  check('登録：レ点のパネル全部につながり（それぞれ最後）。ツールタブの業務ID・並び順は空', nw.status === 'ok' && links(nw.id) === 'b4:7,b71b6a05b3f:6'
+    && env.rawRowsOf('ツール').find(t => t['ID'] === nw.id)['業務ID'] === '' && env.rawRowsOf('仕様').find(s => s['ツールID'] === nw.id)['目的'] === 'シフトの決め方を見る', links(nw.id));
+  check('登録：履歴は1行（今のパネル。出すパネルを書く）', nh['業務ID'] === 'b4' && nh['操作'] === '登録' && nh['内容'] === '「シフトの決め方」（PDF）を登録（出すパネル：シフト・DB_共有）', nh);
+  // 見るだけの人
+  const sv = JSON.stringify(env.rawRowsOf(LINK_TAB));
+  const d1 = env.post(Object.assign(t06({}, ['b3']), { idToken: 'staff' }));
+  const d2 = env.post({ action: 'linkTool', idToken: 'staff', toolId: 't06', businessId: 'b5' });
+  check('見るだけの人：複数のパネルの保存・このパネルにも出す、とも断る', [d1, d2].every(r => r.status === 'error' && /編集できる人ではありません/.test(r.message)) && JSON.stringify(env.rawRowsOf(LINK_TAB)) === sv, [d1, d2]);
+  // 古い形（businessId が1つ）の保存も受け付ける（PR① と同じ：窓を開いたパネルのつながりを付け替える）
+  const old = env.post(Object.assign({ action: 'saveTool', fromBusinessId: 'b3', tool: { id: 't06', businessId: 'b5', type: D_, name: '日々の過不足確認シート（新）', url: URL('t06'), source: 'dashboard/shiitake-shipment-plan.html' } }, K));
+  check('古い形（businessId 1つ）の保存も動く（窓を開いたパネル b3 のつながりを b5 に付け替え）', old.status === 'ok' && links('t06') === 'b2d1f0deded:8,b2:8,b5:7', links('t06'));
+}
+{
+  // 「ツール_業務」タブが無いとき（移し替えの前）：業務は1つだけ受け付ける
+  const env = makeEnv({ users: USERS, sheets: realSheets(), linkTab: false });
+  const one = env.post(Object.assign({ action: 'saveTool', tool: { id: 't06', businessIds: ['b3'], type: D_, name: '日々の過不足確認シート', url: URL('t06'), source: 'dashboard/shiitake-shipment-plan.html' } }, K));
+  check('タブ無し：業務1つなら今までどおり（ツールタブの業務ID を変え、その業務の最後）', one.status === 'ok' && env.rawRowsOf('ツール').find(t => t['ID'] === 't06')['業務ID'] === 'b3' && env.rawRowsOf('ツール').find(t => t['ID'] === 't06')['並び順'] === 12, one);
+  const two = env.post(Object.assign({ action: 'saveTool', tool: { id: 't06', businessIds: ['b3', 'b4'], type: D_, name: '日々の過不足確認シート', url: URL('t06'), source: '' } }, K));
+  check('タブ無し：業務2つは断る', two.status === 'error' && /出せるパネルは1つ/.test(two.message), two);
+  const lk = env.post(Object.assign({ action: 'linkTool', toolId: 't06', businessId: 'b4' }, K));
+  check('タブ無し：このパネルにも出す（linkTool）は断る', lk.status === 'error' && /移し替え/.test(lk.message), lk);
+}
+{
+  // 二重登録の知らせの「そのツールをこのパネルにも出す」（linkTool）
+  const env = makeEnv({ users: USERS, sheets: realSheets(), linkTab: true });
+  const links = id => env.rawRowsOf(LINK_TAB).filter(l => l['ツールID'] === id).map(l => l['業務ID'] + ':' + l['並び順']).join(',');
+  const r = env.post(Object.assign({ action: 'linkTool', toolId: 't05', businessId: 'b4' }, K));
+  const h = env.rawRowsOf('履歴');
+  check('このパネルにも出す：そのツールにつながりを足す（そのパネルの最後）', r.status === 'ok' && r.changed === true && links('t05') === 'b2:2,b4:7', links('t05'));
+  check('このパネルにも出す：履歴はそのパネルに1行', h.length === 1 && h[0]['業務ID'] === 'b4' && h[0]['操作'] === 'パネルに追加' && h[0]['内容'] === '「在庫検証ダッシュボード」を シフト に追加', h);
+  const again = env.post(Object.assign({ action: 'linkTool', toolId: 't05', businessId: 'b4' }, K));
+  check('このパネルにも出す：もう出ていれば何もしない', again.changed === false && links('t05') === 'b2:2,b4:7' && env.rawRowsOf('履歴').length === 1);
+  const bad = env.post(Object.assign({ action: 'linkTool', toolId: 't99', businessId: 'b4' }, K));
+  const bad2 = env.post(Object.assign({ action: 'linkTool', toolId: 't05', businessId: 'b9' }, K));
+  check('このパネルにも出す：無いツール・無い業務は断る', bad.status === 'error' && bad2.status === 'error', [bad, bad2]);
+}
 {
   // setup は「ツール_業務」タブが無くても動く
   const env = makeEnv({ users: USERS, linkTab: false });
