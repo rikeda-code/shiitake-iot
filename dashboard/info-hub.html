@@ -55,6 +55,11 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .b-画像 { background: #ede9fe; color: #5b21b6; }
 .b-フォルダ { background: #fef9c3; color: #854d0e; }
 .b-その他 { background: #f3f4f6; color: #374151; }
+/* 並べ替えのボタン（← → ↑ ↓）。動いたものは薄い青で囲む */
+.mv { display: inline-flex; gap: 4px; }
+.mv button { width: 28px; height: 26px; padding: 0; border: 1px solid var(--line2); border-radius: 6px; background: #fff; color: #374151; font-size: 13px; line-height: 1; }
+.mv button:disabled { color: #d1d5db; border-color: #eef0f3; background: #fafafa; }
+.card.moved, .tbox.moved { box-shadow: 0 0 0 3px #bfdbfe; }
 #detail { flex: 1 1 400px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 #detail .head { padding: 14px 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #detail .head h2 { margin: 0; font-size: 18px; flex: 1 1 auto; white-space: nowrap; } /* 狭いときはボタンを次の行へ */
@@ -185,7 +190,7 @@ const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
 const TYPE_LABEL = { 'スプレッドシート': 'シート' };
 
 let D = null;                  // GAS から読んだ全部
-const S = { sel: null, tab: 'tools', filter: 'すべて', q: '', specTool: '', showHidden: false, editHist: '', editMemo: '' };
+const S = { sel: null, tab: 'tools', filter: 'すべて', q: '', specTool: '', showHidden: false, editHist: '', editMemo: '', moved: '', saving: false };
 
 /* ---------- GAS との通信 ---------- */
 async function call(action, body) {
@@ -203,6 +208,7 @@ async function call(action, body) {
 async function load() {
   try {
     D = await call('load');
+    S.moved = '';
     if (!S.sel || !D.businesses.some(b => b.id === S.sel)) S.sel = D.businesses[0] ? D.businesses[0].id : null;
     $('status').hidden = true; $('main').hidden = false;
     render();
@@ -249,6 +255,27 @@ const openLink = (t, big) => safeUrl(t.url)
   ? `<a class="open${big ? ' big' : ''}" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">開く ↗</a>`
   : '<span class="nourl">URL 未登録</span>';
 const badge = type => `<span class="badge b-${esc(type)}">${esc(TYPE_LABEL[type] || type)}</span>`;
+// 並べ替えのボタンを出すか：編集できる人で、GAS が並べ替えに対応していて（再デプロイ済み）、絞り込み・検索をしていないとき
+const canReorder = () => canEdit() && !!D.me.canReorder && S.filter === 'すべて' && !S.q;
+// 並べ替えのボタン（kind：'biz' は ← →、'tool' は ↑ ↓。i 番目／全 n 件。先頭・最後の向きと保存中は押せない）
+const mvBtns = (kind, id, i, n) => {
+  const lab = kind === 'biz' ? [['←', '前へ'], ['→', '後ろへ']] : [['↑', '上へ'], ['↓', '下へ']];
+  return `<span class="mv">${[-1, 1].map((dir, k) => `<button type="button" data-mv="${kind}" data-id="${esc(id)}" data-dir="${dir}" title="${lab[k][1]}" aria-label="${lab[k][1]}"${
+    (dir < 0 ? i === 0 : i === n - 1) || S.saving ? ' disabled' : ''}>${lab[k][0]}</button>`).join('')}</span>`;
+};
+// カードが縦1列に並んでいるときは、カードのボタンを ↑ ↓ にする（画面の幅ではなく、実際の並びで決める）
+function cardArrows() {
+  const cs = [...document.querySelectorAll('#cards article.card')];
+  const oneCol = cs.length > 1 ? cs.every(c => c.offsetLeft === cs[0].offsetLeft)
+    : getComputedStyle($('cards')).gridTemplateColumns.trim().split(/\s+/).length <= 1;
+  document.querySelectorAll('#cards [data-mv="biz"]').forEach(b => {
+    const back = b.dataset.dir === '-1';
+    b.textContent = oneCol ? (back ? '↑' : '↓') : (back ? '←' : '→');
+    b.title = oneCol ? (back ? '上へ' : '下へ') : (back ? '前へ' : '後ろへ');
+    b.setAttribute('aria-label', b.title);
+  });
+}
+new ResizeObserver(() => { if (D) cardArrows(); }).observe($('cards'));
 
 function render() {
   $('who').innerHTML = esc(D.me.email) + ' ・ ' + (canEdit() ? '<b>編集できる人</b>' : '見るだけ');
@@ -262,12 +289,13 @@ function render() {
 
 function renderCards() {
   const memoHit = bid => S.q && D.memos.some(m => m.businessId === bid && m.text.toLowerCase().includes(S.q));
-  const html = D.businesses.map(b => {
+  const mv = canReorder(), n = D.businesses.length;
+  const html = D.businesses.map((b, i) => {
     const all = toolsOf(b.id);
     const shown = all.filter(t => matchType(t) && matchQ(t));
     if ((S.q || S.filter !== 'すべて') && !shown.length && !memoHit(b.id)) return '';
-    return `<article class="card${b.id === S.sel ? ' sel' : ''}" data-biz="${esc(b.id)}">
-      <div class="row"><h2>${esc(b.name)}</h2><span style="font-size:12px;color:var(--muted)">${all.length}件</span></div>
+    return `<article class="card${b.id === S.sel ? ' sel' : ''}${b.id === S.moved ? ' moved' : ''}" data-biz="${esc(b.id)}">
+      <div class="row"><h2>${esc(b.name)}</h2><span style="font-size:12px;color:var(--muted)">${all.length}件</span>${mv ? mvBtns('biz', b.id, i, n) : ''}</div>
       <div style="display:flex;flex-direction:column;gap:6px">${shown.length ? shown.map(t =>
         `<div class="trow">${badge(t.type)}<span class="nm" title="${esc(t.name)}">${esc(t.name)}</span>${openLink(t)}</div>`).join('')
         : `<div class="empty">${all.length ? '条件に合うツールはありません' : 'ツールはまだありません'}</div>`}</div>
@@ -276,6 +304,7 @@ function renderCards() {
     </article>`;
   }).join('');
   $('cards').innerHTML = html || '<div class="empty">条件に合う業務はありません</div>';
+  if (mv) cardArrows();
 }
 
 function renderDetail() {
@@ -298,8 +327,9 @@ function renderDetail() {
 function paneTools(b) {
   const ts = toolsOf(b.id);
   if (!ts.length) return '<div class="pane"><div class="empty">ツールはまだありません</div></div>';
-  return '<div class="pane">' + ts.map(t => `<div class="tbox">
-      <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong></div>
+  const mv = canReorder();
+  return '<div class="pane">' + ts.map((t, i) => `<div class="tbox${t.id === S.moved ? ' moved' : ''}" data-tool="${esc(t.id)}">
+      <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length) : ''}</div>
       <div class="where">${esc(t.url || '（開く先の URL 未登録）')}${t.source ? '<br>ソース：' + esc(t.source) : ''}</div>
       <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${canEdit() ? `
         <button class="btn small" data-tool-edit="${esc(t.id)}">変更</button>
@@ -436,11 +466,48 @@ async function deleteTool(id) {
   await act('deleteTool', { id, reason }, '削除しました');
 }
 
+/* ---------- 並べ替え ---------- */
+// 隣と1つ入れ替えて、すぐ画面に出してから保存する。保存中はほかの並べ替えのボタンを押せない。
+// 失敗したら元の並びに戻し、エラーを出して読み直す（ほかの人が変えていたときなど）
+async function move(kind, id, dir) {
+  if (S.saving || !canReorder()) return;
+  const oldBiz = D.businesses.slice(), oldTools = D.tools.slice();
+  let body;
+  if (kind === 'biz') {
+    const a = D.businesses, i = a.findIndex(b => b.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= a.length) return;
+    [a[i], a[j]] = [a[j], a[i]];
+    body = { kind: 'biz', ids: a.map(b => b.id) };
+  } else {
+    const t = D.tools.find(x => x.id === id); if (!t) return;
+    const mine = toolsOf(t.businessId), i = mine.indexOf(t), other = mine[i + dir];
+    if (!other) return;
+    const ai = D.tools.indexOf(t), bi = D.tools.indexOf(other);
+    [D.tools[ai], D.tools[bi]] = [D.tools[bi], D.tools[ai]];
+    body = { kind: 'tool', businessId: t.businessId, ids: toolsOf(t.businessId).map(x => x.id) };
+  }
+  S.moved = id; S.saving = true;
+  renderCards(); renderDetail();
+  try {
+    await call('reorder', body);
+    S.saving = false;
+    renderCards(); renderDetail();
+    toast('並び順を保存しました');
+  } catch (e) {
+    D.businesses = oldBiz; D.tools = oldTools;
+    S.moved = ''; S.saving = false;
+    renderCards(); renderDetail();
+    toast(e.message, true);
+    await load();
+  }
+}
+
 /* ---------- クリック ---------- */
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('button,article.card');
   if (!el || !D) return;
   const d = el.dataset;
+  if (d.mv) { move(d.mv, d.id, Number(d.dir)); return; }
   if (d.filter) { S.filter = d.filter; render(); return; }
   if (d.pick || (el.tagName === 'ARTICLE' && !ev.target.closest('a'))) { S.sel = d.pick || d.biz; S.editHist = S.editMemo = ''; render(); return; }
   if (d.tab) { S.tab = d.tab; renderDetail(); return; }
@@ -472,7 +539,8 @@ document.addEventListener('change', ev => {
   if (ev.target.id === 'specSel') { S.specTool = ev.target.value; renderDetail(); }
   if (ev.target.id === 'showHidden') { S.showHidden = ev.target.checked; renderDetail(); }
 });
-$('q').addEventListener('input', ev => { S.q = ev.target.value.trim().toLowerCase(); if (D) renderCards(); });
+// 検索中は並べ替えのボタンを出さないので、「ツール」タブも描き直す（ほかのタブは書きかけの入力を消さないよう描き直さない）
+$('q').addEventListener('input', ev => { S.q = ev.target.value.trim().toLowerCase(); if (D) { renderCards(); if (S.tab === 'tools') renderDetail(); } });
 $('addBizBtn').onclick = async () => {
   const name = prompt('追加する業務名');
   if (name && name.trim()) await act('saveBusiness', { name: name.trim() }, '業務を追加しました');

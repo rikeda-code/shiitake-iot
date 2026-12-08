@@ -7,6 +7,7 @@
 //  - 履歴の手修正：内容は変わり「自動で書いた内容」は残る／元に戻す／隠す
 //  - GitHub の取り込み：PR番号の切り出し・同じコミットは2回足さない・失敗したら「GitHub取込済み」を進めない
 //  - 種類「フォルダ」：一覧の並び・登録・変更
+//  - 並べ替え：業務・ツールの並び順を書き直す／見るだけの人は断る／ID が合わないときは保存しない／ほかの業務は変えない／更新日時・履歴は変えない
 //  - 読むブランチ：sha=main を付ける（デフォルトのブランチは main ではない）・「設定」タブの「GitHubブランチ」を使う
 //  - 「=」で始まる文字が数式にならない／見出しの列の並びが変わっても動く
 // 実行：node tests/info-hub/verify_gas_info_hub.js
@@ -231,6 +232,79 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const envS = makeEnv({ users: USERS, commits, sheets: { '設定': conf(base.concat([['GitHubブランチ', 'feature/x', '']])) } });
   envS.ctx.importGitHubCommits();
   check('ブランチ：「/」を含むブランチ名は URL 用に書き換えて送る', envS.calls.github.every(c => c.sha === 'feature/x' && c.url.includes('sha=feature%2Fx&')), envS.calls.github.map(c => c.url));
+}
+
+/* ---------- 並べ替え（reorder） ---------- */
+{
+  // 実際のシートの形：並び順は数値、更新日時は日時、更新した人はメール。ツールの並び順は業務ごとに 1,2,3…
+  const tools = [HEADERS['ツール'],
+    ['t05', 'b2', 'ダッシュボード', '在庫検証ダッシュボード', 'https://shiitake-iot.web.app/stock-check.html', 'dashboard/stock-check.html', 1, '2026-12-04 10:00', 'm.kodama@10-ff.com'],
+    ['t06', 'b2', 'ダッシュボード', '日々の過不足確認シート', 'https://shiitake-iot.web.app/shiitake-shipment-plan.html', 'dashboard/shiitake-shipment-plan.html', 2, '2026-12-04 10:05', 'm.kodama@10-ff.com'],
+    ['t07', 'b2', 'スプレッドシート', '販売予実抽出シート', 'https://docs.google.com/spreadsheets/d/x/edit', '', 3, '2026-12-05 09:00', 'rikeda@10-ff.com'],
+    ['t16', 'b4', 'GAS', '拠点シフト表 Webアプリ', '', 'gas/shift-webapp.gs', 1, '2026-12-04 11:00', 'm.kodama@10-ff.com'],
+    ['t17', 'b4', 'ダッシュボード', '拠点シフト表', 'https://shiitake-iot.web.app/site-shift.html', 'dashboard/site-shift.html', 2, '2026-12-04 11:05', 'm.kodama@10-ff.com'],
+  ];
+  const bizs = [HEADERS['業務'], ['b1', '収穫管理', 1, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b2', '出荷・在庫', 2, '2026-12-04 09:00', 'm.kodama@10-ff.com'],
+    ['b3', '工数・要員計画', 3, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b4', 'シフト', 4, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b5', '栽培・発芽', 5, '2026-12-04 09:00', 'm.kodama@10-ff.com']];
+  const env = makeEnv({ users: USERS, sheets: { '業務': bizs, 'ツール': tools } });
+  const K = { idToken: 'kodama' };
+  const snap = () => JSON.stringify({ biz: env.rowsOf('業務'), tool: env.rowsOf('ツール'), hist: env.rowsOf('履歴') });
+  const stamps = name => env.rowsOf(name).map(r => r['ID'] + '|' + r['更新日時'] + '|' + r['更新した人']).sort().join(',');
+  const bizStamps = stamps('業務'), toolStamps = stamps('ツール');
+
+  check('並べ替え：編集できる人は読み込みで canReorder が付く', env.post(Object.assign({ action: 'load' }, K)).me.canReorder === true);
+  check('並べ替え：見るだけの人は canReorder が付かない', env.post({ action: 'load', idToken: 'staff' }).me.canReorder === false);
+
+  const before = snap();
+  const deny = env.post({ action: 'reorder', idToken: 'staff', kind: 'biz', ids: ['b2', 'b1', 'b3', 'b4', 'b5'] });
+  check('並べ替え：見るだけの人は断り、シートは変えない', deny.status === 'error' && /編集できる人ではありません/.test(deny.message) && snap() === before, deny);
+
+  const rb = env.post(Object.assign({ action: 'reorder', kind: 'biz', ids: ['b2', 'b1', 'b3', 'b4', 'b5'] }, K));
+  check('並べ替え：業務の並び順が 1,2,3… で書き直される（変わった2行だけ書く）', rb.status === 'ok' && rb.changed === 2
+    && env.rowsOf('業務').map(b => b['ID'] + ':' + b['並び順']).join(',') === 'b1:2,b2:1,b3:3,b4:4,b5:5', env.rowsOf('業務'));
+  check('並べ替え：並び順は数値で入る', env.sheets['業務'].data.slice(1).every(r => typeof r[2] === 'number'), env.sheets['業務'].data);
+  check('並べ替え：読み込みで新しい業務の並びが返る', env.post(Object.assign({ action: 'load' }, K)).businesses.map(b => b.id).join(',') === 'b2,b1,b3,b4,b5');
+
+  const rt = env.post(Object.assign({ action: 'reorder', kind: 'tool', businessId: 'b2', ids: ['t07', 't05', 't06'] }, K));
+  const tl = env.rowsOf('ツール');
+  check('並べ替え：業務の中のツールの並び順が書き直される', rt.status === 'ok' && rt.changed === 3
+    && ['t07:1', 't05:2', 't06:3'].every(s => tl.some(t => t['ID'] + ':' + t['並び順'] === s)), tl);
+  check('並べ替え：ほかの業務のツールの並び順は変わらない', tl.find(t => t['ID'] === 't16')['並び順'] === 1 && tl.find(t => t['ID'] === 't17')['並び順'] === 2, tl);
+  const loaded = env.post(Object.assign({ action: 'load' }, K)).tools;
+  check('並べ替え：読み込みで業務の中の新しい並びが返る', loaded.filter(t => t.businessId === 'b2').map(t => t.id).join(',') === 't07,t05,t06'
+    && loaded.filter(t => t.businessId === 'b4').map(t => t.id).join(',') === 't16,t17', loaded.map(t => t.id));
+  check('並べ替え：更新日時・更新した人は変わらない（業務・ツールとも）', stamps('業務') === bizStamps && stamps('ツール') === toolStamps, [stamps('業務'), stamps('ツール')]);
+  check('並べ替え：履歴は残さない', env.rowsOf('履歴').length === 0, env.rowsOf('履歴'));
+
+  const same = env.post(Object.assign({ action: 'reorder', kind: 'tool', businessId: 'b2', ids: ['t07', 't05', 't06'] }, K));
+  check('並べ替え：同じ並びを送っても何も書かない', same.status === 'ok' && same.changed === 0);
+
+  // ID がシートと合わないとき（ほかの人が足した・消した・移した）は保存しない
+  const s0 = snap();
+  const bad = [
+    ['業務が1つ足りない（ほかの人が足した）', { kind: 'biz', ids: ['b1', 'b2', 'b3', 'b4'] }],
+    ['知らない業務が入っている（ほかの人が消した）', { kind: 'biz', ids: ['b1', 'b2', 'b3', 'b4', 'b5', 'b9'] }],
+    ['同じ ID が2回ある', { kind: 'biz', ids: ['b1', 'b1', 'b3', 'b4', 'b5'] }],
+    ['ほかの業務のツールが入っている（ほかの人が移した）', { kind: 'tool', businessId: 'b2', ids: ['t07', 't05', 't16'] }],
+    ['ツールが1つ足りない', { kind: 'tool', businessId: 'b2', ids: ['t05', 't06'] }],
+    ['業務がない', { kind: 'tool', businessId: 'b9', ids: ['t05'] }],
+  ];
+  bad.forEach(([name, body]) => {
+    const r = env.post(Object.assign({ action: 'reorder' }, body, K));
+    check('並べ替え：' + name + 'ときは保存せず「読み直します」と返す', r.status === 'error' && r.message === 'ほかの人が変えたので読み直します' && snap() === s0, r);
+  });
+  const empty = env.post(Object.assign({ action: 'reorder', kind: 'biz', ids: [] }, K));
+  const kind = env.post(Object.assign({ action: 'reorder', kind: 'memo', ids: ['m1'] }, K));
+  check('並べ替え：空の並び・知らない種類は断り、シートは変えない', empty.status === 'error' && kind.status === 'error' && snap() === s0, [empty, kind]);
+
+  // 鍵（LockService）を取ってから書く
+  const env2 = makeEnv({ users: USERS, sheets: { '業務': bizs, 'ツール': tools } });
+  const order = [];
+  env2.ctx.LockService.getScriptLock = () => ({ waitLock: () => order.push('lock'), releaseLock: () => order.push('release') });
+  const realOpen = env2.ctx.SpreadsheetApp.openById;
+  env2.ctx.SpreadsheetApp.openById = id => { const ss = realOpen(id); return { getSheetByName: n => { const sh = ss.getSheetByName(n); return sh && Object.assign({}, sh, { getRange: (r, c) => ({ setValue: v => { order.push('write'); sh.getRange(r, c).setValue(v); } }) }); } }; };
+  env2.post(Object.assign({ action: 'reorder', kind: 'biz', ids: ['b2', 'b1', 'b3', 'b4', 'b5'] }, K));
+  check('並べ替え：鍵を取ってから書き、書き終えてから鍵を外す', order[0] === 'lock' && order.filter(x => x === 'write').length === 2 && order[order.length - 1] === 'release', order);
 }
 
 /* ---------- 見出しの並びが変わっても動く／列が足りないときのエラー ---------- */
