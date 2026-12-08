@@ -6,6 +6,7 @@
 //  - 変えたところがないときは履歴を書かない／業務を移したときは移した先を書く
 //  - 履歴の手修正：内容は変わり「自動で書いた内容」は残る／元に戻す／隠す
 //  - GitHub の取り込み：PR番号の切り出し・同じコミットは2回足さない・失敗したら「GitHub取込済み」を進めない
+//  - 種類「フォルダ」：一覧の並び・登録・変更
 //  - 読むブランチ：sha=main を付ける（デフォルトのブランチは main ではない）・「設定」タブの「GitHubブランチ」を使う
 //  - 「=」で始まる文字が数式にならない／見出しの列の並びが変わっても動く
 // 実行：node tests/info-hub/verify_gas_info_hub.js
@@ -96,8 +97,17 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   check('「=」「-」で始まる文字は数式にならず、そのまま入る', f.status === 'ok' && env.rowsOf('ツール').find(t => t['ID'] === f.id)['ツール名'] === '=HYPERLINK("x")'
     && env.rowsOf('仕様').find(s => s['ツールID'] === f.id)['使い方・注意点'] === '-1 から始まる手順', env.rowsOf('ツール'));
 
+  // 種類「フォルダ」（ドライブのフォルダ）
+  check('種類の一覧に「フォルダ」が「画像」と「その他」の間にある', env.post(Object.assign({ action: 'load' }, K)).toolTypes.join(',') === 'ダッシュボード,スプレッドシート,GAS,PDF,画像,フォルダ,その他');
+  const fo = env.post(Object.assign({ action: 'saveTool', tool: { businessId: 'b1', type: 'フォルダ', name: '収穫管理表フォルダ', url: 'https://drive.google.com/drive/folders/1PU6S5OGTJgaQ6hP07aaGmcNfGS1Kuxf4', source: '' } }, K));
+  const foRow = env.rowsOf('ツール').find(t => t['ID'] === fo.id);
+  check('種類「フォルダ」で登録でき、履歴に「（フォルダ）を登録」と残る', fo.status === 'ok' && foRow && foRow['種類'] === 'フォルダ'
+    && env.rowsOf('履歴').slice(-1)[0]['内容'] === '「収穫管理表フォルダ」（フォルダ）を登録', fo);
+  const toFolder = env.post(Object.assign({ action: 'saveTool', tool: { id: fo.id, businessId: 'b1', type: 'その他', name: '収穫管理表フォルダ', url: foRow['開く先URL'], source: '' } }, K));
+  check('「フォルダ」からほかの種類への変更も履歴に残る', toFolder.changed === true && env.rowsOf('履歴').slice(-1)[0]['内容'] === '「収穫管理表フォルダ」を変更（種類）', env.rowsOf('履歴').slice(-1)[0]);
+
   // 業務
-  const nb = env.post(Object.assign({ action: 'saveBusiness', name: '経営・組織' }, K));
+  const nb =env.post(Object.assign({ action: 'saveBusiness', name: '経営・組織' }, K));
   check('業務を追加できる（並び順は最後）', nb.status === 'ok' && env.rowsOf('業務').find(b => b['ID'] === nb.id)['並び順'] === 6);
   const dup = env.post(Object.assign({ action: 'saveBusiness', name: '出荷・在庫' }, K));
   check('同じ名前の業務は断る', dup.status === 'error', dup);
