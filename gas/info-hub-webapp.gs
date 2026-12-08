@@ -26,6 +26,7 @@
  * 移し替えは、エディタで toolLinksDryRun（何も書かずに確かめる）→ toolLinksMigrate（控えのタブを作ってから写す）の順に実行する。
  * 1つのツールを複数のパネルに出せる（窓のレ点で、保存のとき出すパネルを全部受け取る。linkTool は同じ URL のツールを今のパネルにも出す）。
  * 履歴：ツールの中身の変更・GitHub 取込は1行（画面では、出ている全部のパネルの履歴に出る）。パネルに足した・外したは、そのパネルの業務に1行。
+ * 同じツール（開く先 URL が同じ）をまとめるときは、エディタで toolMergeDryRun（何も書かずに確かめる）→ toolMergeRun の順に実行する（組は TOOL_MERGES）。
  *
  * ── 見られる人・編集できる人 ──────────────────────────
  * 画面は Firebase の Google ログイン（拠点シフト表と同じ shiitake-iot プロジェクト）を使い、
@@ -836,6 +837,131 @@ function backupSheets_(ss, keys) {
     src.copyTo(ss).setName(name);
     return name;
   });
+}
+
+/* ===================== 同じツールをまとめる（エディタで実行する） ===================== */
+
+// まとめる組：[残す方のツールID, 消す方のツールID]（開く先 URL が完全に同じ組。決めたこと2）
+const TOOL_MERGES = [
+  ['t14', 't012629c071'],         // 拠点シフト表 ← 拠点シフト
+  ['t06', 'tca32d6127a'],         // 日々の過不足確認シート
+  ['t01', 't83686f181a'],         // 収穫状況ダッシュボード Plus ← 🍄 収穫状況ダッシュボード
+  ['tb5c8f6a10a', 't0a8a40e820'], // 出荷・販売予実管理
+  ['t62d505c25f', 'teed9f4657c'], // 販売予実抽出シート
+  ['t905d5b0f1c', 't0e2ec78eb5'], // 菌床_発芽進捗_拠点別・号機別
+  ['t27d8ff8692', 'tf652676eca'], // ファーム温度集計表
+];
+
+// 組ごとに何をするかを決める（何も書かない）。
+// 組の status：'ok'（まとめる）・'done'（消す方がもう無い＝まとめ済み）・'stop'（止める理由あり）
+// stops：全体を止める理由（「ツール_業務」タブが無い）
+function toolMergePlan_(ctx) {
+  const lt = ctx.lt;
+  if (!lt) return { stops: ['「' + SHEETS.link.name + '」タブがありません（先に toolLinksMigrate で移し替えてください）'], pairs: [] };
+  const rank = bizRank_(ctx.bizT.rows);
+  const bizName = id => { const b = findBy_(ctx.bizT, 'ID', id); return b ? b['業務名'] : id; };
+  const pairs = TOOL_MERGES.map((m, i) => {
+    const p = { no: i + 1, keep: m[0], drop: m[1], status: 'ok', stops: [], rewrite: [], remove: [], hist: [], specMove: null, logBiz: [] };
+    const keepRow = findBy_(ctx.toolT, 'ID', p.keep), dropRow = findBy_(ctx.toolT, 'ID', p.drop);
+    p.keepRow = keepRow; p.dropRow = dropRow;
+    p.keepName = keepRow ? keepRow['ツール名'] : p.keep;
+    p.dropName = dropRow ? dropRow['ツール名'] : p.drop;
+    if (!keepRow) { p.status = 'stop'; p.stops.push('残す方のツール（' + p.keep + '）がツールタブにありません'); return p; }
+    if (!dropRow) { p.status = 'done'; return p; }
+    const u1 = String(keepRow['開く先URL']).trim(), u2 = String(dropRow['開く先URL']).trim();
+    if (!u1 || u1 !== u2) p.stops.push('開く先 URL が完全には一致しません（残す方：' + (u1 || '空') + ' ／ 消す方：' + (u2 || '空') + '）');
+    const keepSpec = findBy_(ctx.specT, 'ツールID', p.keep), dropSpec = findBy_(ctx.specT, 'ツールID', p.drop);
+    if (keepSpec && dropSpec) p.stops.push('仕様が両方にあります（どちらを残すか決めて、片方の仕様の行を消してから実行してください）');
+    else if (dropSpec) p.specMove = dropSpec;
+    // つながり：消す方の行のツールID を残す方に書き換える（並び順はそのまま）。残す方がもうその業務に出ていれば、消す方の行は消すだけ
+    const keepBiz = lt.rows.filter(r => r['ツールID'] === p.keep).map(r => r['業務ID']);
+    sortLinks_(linkRows_(lt, ctx.toolT).filter(l => l.toolId === p.drop), rank).forEach(l => {
+      if (keepBiz.indexOf(l.businessId) >= 0 || p.rewrite.some(x => x.businessId === l.businessId)) p.remove.push(l);
+      else p.rewrite.push(l);
+    });
+    p.logBiz = p.rewrite.concat(p.remove).map(l => l.businessId).filter((b, k, a) => a.indexOf(b) === k);
+    p.hist = ctx.histT.rows.filter(r => r['ツールID'] === p.drop);
+    p.bizName = bizName;
+    if (p.stops.length) p.status = 'stop';
+    return p;
+  });
+  return { stops: [], pairs: pairs };
+}
+
+function mergeCtx_() {
+  return { lt: table_('link'), bizT: table_('biz'), toolT: table_('tool'), specT: table_('spec'), histT: table_('hist') };
+}
+
+function logMergePlan_(plan) {
+  plan.stops.forEach(s => console.log('止める理由：' + s));
+  plan.pairs.forEach(p => {
+    const head = '組' + p.no + '：「' + p.dropName + '」（' + p.drop + '）→「' + p.keepName + '」（' + p.keep + '）';
+    if (p.status === 'done') { console.log(head + '：済み（消す方はもうありません）'); return; }
+    console.log(head + (p.status === 'stop' ? '：止める' : ''));
+    p.stops.forEach(s => console.log('  止める理由：' + s));
+    if (p.status === 'stop') return;
+    p.rewrite.forEach(l => console.log('  つながり：' + p.bizName(l.businessId) + '（' + l.businessId + '）の行のツールID を ' + p.keep + ' に書き換え（並び順 ' + l.order + ' のまま）'));
+    p.remove.forEach(l => console.log('  つながり：' + p.bizName(l.businessId) + '（' + l.businessId + '）の行を消す（残す方がもう出ている）'));
+    if (!p.rewrite.length && !p.remove.length) console.log('  つながり：なし（消す方はどのパネルにも出ていません）');
+    console.log('  履歴の付け替え：' + p.hist.length + ' 件');
+    console.log('  仕様：' + (p.specMove ? '消す方の仕様を残す方へ移す' : '移すものなし'));
+    console.log('  まとめた記録：' + (p.logBiz.length ? p.logBiz.map(p.bizName).join('・') + ' の履歴に1行' : '業務なしで1行'));
+  });
+  const n = s => plan.pairs.filter(p => p.status === s).length;
+  console.log('まとめる組：' + n('ok') + ' ／ 済み：' + n('done') + ' ／ 止める：' + n('stop'));
+}
+
+// まとめる下見：何も書かない。組ごとに、書き換えるつながりの行・付け替える履歴の件数・止める理由・済みかどうかをログに出す
+function toolMergeDryRun() {
+  const plan = toolMergePlan_(mergeCtx_());
+  console.log('【下見】何も書いていません');
+  logMergePlan_(plan);
+  return summarizeMerge_(plan);
+}
+
+function summarizeMerge_(plan) {
+  const stopped = plan.stops.length > 0 || plan.pairs.some(p => p.status === 'stop');
+  return {
+    status: stopped ? 'stopped' : plan.pairs.every(p => p.status === 'done') ? 'done' : 'ok',
+    stops: plan.stops.concat(...plan.pairs.map(p => p.stops.map(s => '組' + p.no + '：' + s))),
+    pairs: plan.pairs.map(p => ({ keep: p.keep, drop: p.drop, status: p.status, rewrite: p.rewrite.map(l => l.businessId), remove: p.remove.map(l => l.businessId), hist: p.hist.length, specMove: !!p.specMove })),
+  };
+}
+
+// まとめる：止める理由が1つでもあれば、何も書かずに止める。全部済みなら何もしない。
+// 書く前に「ツール」「ツール_業務」「履歴」の控えのタブを作る。画面からの保存と重ならないように鍵をかける
+function toolMergeRun() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ctx = mergeCtx_();
+    const plan = toolMergePlan_(ctx);
+    const sum = summarizeMerge_(plan);
+    if (sum.status === 'stopped') { console.log('【止めました】何も書いていません'); logMergePlan_(plan); return sum; }
+    if (sum.status === 'done') { console.log('全部の組がまとめ済みです。何もしません'); logMergePlan_(plan); return sum; }
+    const backups = backupSheets_(SpreadsheetApp.openById(INFO_SS_ID), ['tool', 'link', 'hist']);
+    let who = 'toolMergeRun';
+    try { who = Session.getEffectiveUser().getEmail() || who; } catch (err) { /* 分からないときは関数名 */ }
+    const me = { email: who };
+    plan.pairs.filter(p => p.status === 'ok').forEach(p => {
+      p.rewrite.forEach(l => ctx.lt.update(l.row, { 'ツールID': p.keep }));
+      p.remove.forEach(l => ctx.lt.remove(l.row));
+      p.hist.forEach(r => ctx.histT.update(r, { 'ツールID': p.keep }));
+      if (p.specMove) ctx.specT.update(p.specMove, { 'ツールID': p.keep });
+      ctx.toolT.remove(p.dropRow);
+      // まとめた記録：消す方が出ていた業務の履歴に1行（業務の行として書く。ツールID を付けると、残す方が出ている全部のパネルに出てしまうため）
+      (p.logBiz.length ? p.logBiz : ['']).forEach(bid => {
+        const text = '「' + p.dropName + '」を「' + p.keepName + '」にまとめました';
+        ctx.histT.append({ 'ID': newId_('h'), '日時': now_(), '業務ID': bid, 'ツールID': '', '出どころ': '画面', '操作': 'まとめる', '内容': text, '人': me.email, '自動で書いた内容': text });
+      });
+    });
+    SpreadsheetApp.flush();
+    console.log('【まとめました】控えのタブ：' + backups.join('・'));
+    logMergePlan_(plan);
+    return Object.assign(sum, { backups: backups });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ===================== 初めの準備 ===================== */

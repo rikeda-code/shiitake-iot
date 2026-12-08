@@ -8,6 +8,8 @@
   `=` などで始まる文字がそのまま入ったときは「数式として読まれた」印を付ける
 - `verify_gas_info_hub.js` … GAS の検証（ダッシュボードの配信は不要）
 - `verify_info_hub_page.js` … 画面の検証（Playwright。dashboard の配信はテストが自分でポート 8813 で行う）
+- `verify_gas_tool_merge.js` … 同じツールをまとめる関数（toolMergeDryRun・toolMergeRun）の検証。シートは本番の形
+  （業務 9 件・ツール 63 件・ツール_業務 63 行・履歴はツールごとの本番の件数 304 行）。まとめる7組は本番と同じ
 - `verify_gas_tool_links.js` … 「ツール_業務」タブ（ツールとパネルのつながり）と移し替えの関数（toolLinksDryRun・toolLinksMigrate）の検証。
   シートは本番の形（2026-12-08：業務 9 件・ツール 63 件。ID・業務ID・並び順・名前は本番どおり）
 
@@ -19,6 +21,8 @@ node tests/info-hub/verify_gas_info_hub.js --links   # 同じテストを「ツ�
 node tests/info-hub/verify_gas_tool_links.js # つながりでの読み込み・登録・変更（業務の付け替え・2つのパネル）・削除・業務の削除・並べ替え・GitHub 取込、
                                              # DryRun（何も書かない・63 行）・Migrate（控えのタブ → ツール_業務タブ → 1対1）・もうあれば何もしない、
                                              # 出すパネルを複数受け取る保存（足す・外す・両方・履歴の行・古い形も動く）・このパネルにも出す（linkTool）
+node tests/info-hub/verify_gas_tool_merge.js # まとめる：DryRun は何も書かない・Run でつながり／履歴／仕様／ツールの行が変わる・控えのタブ・
+                                             # 残す方がもう出ているとき・止める理由（URL・仕様・タブ無し・残す方が無い）・済みの組は飛ばす・2回目は何もしない
 node tests/info-hub/verify_info_hub_page.js  # ログイン画面、見るだけの人（カード・絞り込み・検索・開く・4つのタブ・ボタンが出ない）、
                                              # 編集できる人（ツールの変更・履歴の手修正・隠す・書き足す・メモが正しく送られる）、
                                              # つながり（2つのパネルに出る・履歴・最終更新・パネルごとの並べ替え・変更の窓・削除の確認）、

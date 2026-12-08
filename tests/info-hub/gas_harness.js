@@ -166,6 +166,8 @@ function makeEnv(opts) {
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s).digest()),
       base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
     },
+    // エディタで関数を実行した人（opts.runner。省略すると m.kodama@10-ff.com）
+    Session: { getEffectiveUser: () => ({ getEmail: () => opts.runner === undefined ? 'm.kodama@10-ff.com' : opts.runner }) },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, inTimezone() { return this; }, create() {} }) },
   };
   vm.createContext(ctx);
