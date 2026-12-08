@@ -12,7 +12,11 @@
 //    最後に押してから約1秒で、そのときの並びを1回だけ送る（業務とツールは別々。同時には送らない。保存中に押したら終わってからもう1回）／
 //    「保存中…」→「並び順を保存しました」／保存が終わる前に閉じると警告／失敗したらシートの並びに戻して読み直す／見るだけの人・絞り込み中・検索中・GAS が canReorder を返さないときはボタンを出さない
 //  - GAS のエラーを画面に出す／ツール名などに HTML を入れても文字のまま出る／http(s) 以外の URL はリンクにしない
+//  - ツールとパネルのつながり（links）：1つのツールが2つのパネルに出る・links の方を使う・どこにも出ていないツールは出さない／
+//    履歴はツールの行を出ている全部のパネルに出す（パネルに足した・外したの行はそのパネルだけ）・最終更新も同じ／
+//    並べ替えはパネルごと／変更の窓は開いたパネルを送る／削除の確認に出ているパネル／業務の削除の確認の文
 // 実行：node tests/info-hub/verify_info_hub_page.js （dashboard の配信はこのテストが自分で行う。ポート 8813）
+//       --links を付けると、GAS が「ツール_業務」タブで動いているときの返事（links・linkTab・businessIds つき）で、同じテストを全部動かす
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -21,6 +25,15 @@ const { chromium } = require('playwright');
 const PORT = 8813;
 const DASH = path.join(__dirname, '..', '..', 'dashboard');
 const GAS_URL = 'https://script.google.com/macros/s/TEST_INFO_HUB/exec';
+const LINKS = process.argv.includes('--links');
+// 「ツール_業務」タブで動いている GAS の load の返事にする（移し替えた直後と同じ1対1。links が書いてあればそのまま）
+function withLinks(d) {
+  if (!d || d.status !== 'ok' || d.links) return d;
+  const rank = Object.fromEntries(d.businesses.map((b, i) => [b.id, i]));
+  const links = d.tools.filter(t => t.businessId in rank).map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order }))
+    .sort((a, b) => (rank[a.businessId] - rank[b.businessId]) || (a.order - b.order));
+  return Object.assign({}, d, { linkTab: true, links, tools: d.tools.map(t => Object.assign({}, t, { businessIds: t.businessId in rank ? [t.businessId] : [] })) });
+}
 const results = [];
 function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
 
@@ -99,7 +112,7 @@ async function open(browser, opt) {
     posts.push(body);
     if (opt.handle) { const done = await opt.handle(body, r); if (done) return; } // テストごとに返事を変える（待たせる・失敗させる）
     if (opt.fail && body.action === opt.fail) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'error', message: '編集できる人ではありません（見ることだけできます）' }) });
-    if (body.action === 'load') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+    if (body.action === 'load') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(LINKS ? withLinks(data) : data) });
     return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', id: body.id || 'new1' }) });
   });
   await page.goto(`http://localhost:${PORT}/info-hub.html`);
@@ -653,6 +666,94 @@ async function open(browser, opt) {
       await b.page.waitForSelector('article.card');
       check('並べ替え：GAS が canReorder を返さないとき（再デプロイ前）は、編集できる人にもボタンを出さない', (await b.page.$$('[data-mv]')).length === 0 && (await b.page.$$('[data-tool-edit]')).length > 0);
       await b.page.close();
+    }
+
+    /* ---- ツールとパネルのつながり（links） ---- */
+    {
+      // GAS が「ツール_業務」タブで動いているときの返事。t05 は 出荷・在庫（1番）と シフト（最後）に出ている。
+      // t06 はツールの businessId が b2 のまま（今の形）だが、つながりでは 工数・要員計画 だけ → links の方を使う。t20 はどこにも出ていない
+      const d = baseData(true);
+      const rank = Object.fromEntries(d.businesses.map((b, i) => [b.id, i]));
+      let links = d.tools.filter(t => !['t06', 't20'].includes(t.id)).map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order }));
+      links.push({ toolId: 't05', businessId: 'b4', order: 4 }, { toolId: 't06', businessId: 'b3', order: 7 });
+      links = links.sort((a, b) => (rank[a.businessId] - rank[b.businessId]) || (a.order - b.order));
+      d.links = links; d.linkTab = true;
+      d.tools.forEach(t => { t.businessIds = links.filter(l => l.toolId === t.id).map(l => l.businessId); });
+      d.history.unshift( // GAS は新しい順で返す
+        { id: 'h5', at: '2026-12-07 09:00', businessId: 'b1', toolId: '', origin: '手入力', op: 'メモ', text: '収穫管理の業務全体のこと', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false },
+        { id: 'h4', at: '2026-12-06 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: 'パネルに追加', text: '「在庫検証ダッシュボード」をこのパネルに追加', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
+      const dialogs = [];
+      const { page, posts } = await open(browser, { canEdit: true, data: d });
+      page.on('dialog', dl => { dialogs.push([dl.type(), dl.message()]); dl.dismiss(); });
+      await page.waitForSelector('article.card');
+      const names = biz => page.$$eval(`article.card[data-biz="${biz}"] .trow .nm`, els => els.map(e => e.textContent).join(','));
+      const count = biz => page.textContent(`article.card[data-biz="${biz}"] .row span`);
+      check('つながり：1つのツールが2つのパネルに出る（シフトでは最後）', await names('b2') === '在庫検証ダッシュボード,出荷・在庫・収穫予測（いなべ）'
+        && await names('b4') === '拠点シフト表,配送シフト管理,拠点シフト表 Webアプリ,在庫検証ダッシュボード' && await count('b4') === '4件', [await names('b2'), await names('b4')]);
+      check('つながり：ツールの businessId ではなく links の方を使う（t06 は 工数・要員計画 の最後）', !(await names('b2')).includes('日々の過不足確認シート') && (await names('b3')).endsWith('要員計画 Webアプリ,日々の過不足確認シート'), await names('b3'));
+      check('つながり：どこにも出ていないツール（工程カウント）はどのカードにも出ない', !(await page.textContent('#cards')).includes('工程カウント') && await count('b5') === '3件');
+
+      // 履歴：ツールの行は出ている全部のパネルに。パネルに足した行はそのパネルだけ
+      await page.click('article.card[data-biz="b4"] h2');
+      await page.click('[data-tab="history"]');
+      const hs = await page.$$eval('#detail .hist li', els => els.map(e => e.dataset.hist).join(','));
+      check('履歴：ツールの変更・GitHub 取込の行は、そのツールが出ている別のパネル（シフト）にも出る（パネルに足した行は出ない）', hs === 'h3,h1', hs);
+      await page.click('article.card[data-biz="b2"] h2');
+      const hs2 = await page.$$eval('#detail .hist li', els => els.map(e => e.dataset.hist).join(','));
+      check('履歴：パネルに足した行は、そのパネル（出荷・在庫）には出る', hs2 === 'h4,h3,h1', hs2);
+      await page.click('article.card[data-biz="b1"] h2');
+      check('履歴：業務全体の行はその業務だけ', await page.$$eval('#detail .hist li', els => els.map(e => e.dataset.hist).join(',')) === 'h5');
+      const foot = biz => page.textContent(`article.card[data-biz="${biz}"] .foot`);
+      check('最終更新：出ているツールの履歴から決める（シフトは t05 の 2026-12-04、出荷・在庫はパネルに足した 12-06）', (await foot('b4')).includes('2026-12-04') && (await foot('b2')).includes('2026-12-06') && (await foot('b3')).includes('—'), [await foot('b4'), await foot('b2'), await foot('b3')]);
+
+      // 並べ替え：パネルごと
+      await page.click('article.card[data-biz="b4"] h2');
+      await page.click('[data-tab="tools"]');
+      const tb = await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool + ':' + [...e.querySelectorAll('[data-mv]')].map(b => b.dataset.bid + (b.disabled ? '×' : '')).join('/')).join(','));
+      check('並べ替え：詳細のボタンはそのパネルの中の並び（シフトでは t05 が最後なので ↓ は押せない）', tb === 't14:b4×/b4,t15:b4/b4,t16:b4/b4,t05:b4/b4×', tb);
+      await page.click('#detail [data-mv="tool"][data-id="t05"][data-dir="-1"]');
+      check('並べ替え：シフトの中で動かすと、シフトのカードだけ変わり、出荷・在庫の並びは変わらない', await names('b4') === '拠点シフト表,配送シフト管理,在庫検証ダッシュボード,拠点シフト表 Webアプリ'
+        && await names('b2') === '在庫検証ダッシュボード,出荷・在庫・収穫予測（いなべ）');
+      await page.waitForFunction(() => document.getElementById('toast').textContent === '並び順を保存しました', null, { timeout: 5000 });
+      const ro = posts.filter(p => p.action === 'reorder').slice(-1)[0];
+      check('並べ替え：そのパネルのツールの並びを送る', ro && ro.kind === 'tool' && ro.businessId === 'b4' && ro.ids.join(',') === 't14,t15,t05,t16', ro);
+
+      // 変更の窓：開いたパネルを選び、そのパネルを送る
+      await page.click('[data-tool-edit="t05"]');
+      check('変更の窓：シフトから開くと、業務にシフトが選ばれる', await page.inputValue('#toolForm [name=businessId]') === 'b4');
+      await page.selectOption('#toolForm [name=businessId]', 'b3');
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const sv = posts.find(p => p.action === 'saveTool');
+      check('変更の窓：開いたパネル（fromBusinessId）と選んだ業務を送る', sv && sv.fromBusinessId === 'b4' && sv.tool.businessId === 'b3' && sv.tool.id === 't05', sv);
+      await page.click('article.card[data-biz="b2"] h2');
+      await page.click('[data-tool-edit="t05"]');
+      check('変更の窓：出荷・在庫から開くと、業務に出荷・在庫が選ばれる', await page.inputValue('#toolForm [name=businessId]') === 'b2');
+      await page.click('#toolDlg [data-close]');
+
+      // 削除の確認：出ているパネルを並べる
+      await page.click('[data-tool-delete="t05"]');
+      await page.waitForTimeout(100);
+      check('削除の確認：2つ以上のパネルに出ているときは、出ているパネルを並べる', dialogs.length === 1 && dialogs[0][1] === '「在庫検証ダッシュボード」を削除します（出ているパネル：出荷・在庫・シフト。全部のパネルから消えます）。理由があれば書いてください（履歴に残ります）', dialogs);
+      await page.click('[data-tool-delete="t07"]');
+      await page.waitForTimeout(100);
+      check('削除の確認：1つのパネルだけなら今までどおり', dialogs[1][1] === '「出荷・在庫・収穫予測（いなべ）」を削除します。理由があれば書いてください（履歴に残ります）', dialogs[1]);
+      await page.click('[data-biz-delete]');
+      await page.waitForTimeout(100);
+      check('業務の削除の確認：つながりで動いているときは「ツールは消えません」', dialogs[2][1] === '業務「出荷・在庫」を削除しますか？（ツールは消えません。この業務にしか出ていないツールは、どのパネルにも出ていないツールになります）', dialogs[2]);
+      check('つながり：取り消した削除は送っていない', !posts.some(p => p.action === 'deleteTool' || p.action === 'deleteBusiness'));
+      await page.close();
+    }
+    if (!LINKS) {
+      // 再デプロイ前の GAS（links・linkTab を返さない）：業務の削除の確認は今までどおり
+      const dialogs = [];
+      const { page } = await open(browser, { canEdit: true });
+      page.on('dialog', dl => { dialogs.push(dl.message()); dl.dismiss(); });
+      await page.waitForSelector('article.card');
+      await page.click('[data-biz-delete]');
+      await page.waitForTimeout(100);
+      check('業務の削除の確認：GAS が links を返さないときは今までどおり「ツールが残っていると削除できません」', dialogs[0] === '業務「収穫管理」を削除しますか？（ツールが残っていると削除できません）', dialogs);
+      await page.close();
     }
 
     /* ---- GAS のエラー・中身の書き方 ---- */

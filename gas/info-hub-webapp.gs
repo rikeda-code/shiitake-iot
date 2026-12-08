@@ -17,6 +17,13 @@
  *   メモ：ID・業務ID・内容・書いた人・書いた日時・更新日時
  *   設定：項目・値・説明（「編集できる人」は1行に1人、「見られるドメイン」「GitHubリポジトリ」「GitHubブランチ」「GitHub取込済み」）
  *         「GitHubブランチ」は取り込むブランチ（行がない・空欄なら main）。このリポジトリのデフォルトのブランチは main ではないため、必ずブランチを付けて読む
+ *   ツール_業務：ツールID・業務ID・並び順（どのツールをどのパネル（業務）に出すか。1行が1つのつながり。並び順は業務ごと）
+ *
+ * ── ツールとパネル（業務）のつながり ────────────────────
+ * 「ツール_業務」タブがあるときは、つながりと業務ごとの並び順をそこから読み書きする
+ * （ツールタブの「業務ID」「並び順」の列は消さずに残すが、読まない・書かない）。
+ * 無いときは今までどおり、ツールタブの「業務ID」「並び順」で動く（移し替える前・再デプロイの途中も壊れない）。
+ * 移し替えは、エディタで toolLinksDryRun（何も書かずに確かめる）→ toolLinksMigrate（控えのタブを作ってから写す）の順に実行する。
  *
  * ── 見られる人・編集できる人 ──────────────────────────
  * 画面は Firebase の Google ログイン（拠点シフト表と同じ shiitake-iot プロジェクト）を使い、
@@ -49,6 +56,8 @@ const SHEETS = {
   hist: { name: '履歴',   cols: ['ID', '日時', '業務ID', 'ツールID', '出どころ', '操作', '内容', '人', 'PR番号', 'コミット', '自動で書いた内容', '手修正した人', '手修正日時', '非表示'] },
   memo: { name: 'メモ',   cols: ['ID', '業務ID', '内容', '書いた人', '書いた日時', '更新日時'] },
   conf: { name: '設定',   cols: ['項目', '値', '説明'] },
+  // optional：タブが無くてもよい（無いときは table_ が null を返す）
+  link: { name: 'ツール_業務', cols: ['ツールID', '業務ID', '並び順'], optional: true },
 };
 // ツールの変更で、履歴に「何を変えたか」として書く項目（画面の名前 → ツールタブの列）
 const TOOL_FIELDS = [['businessId', '業務ID', '業務'], ['type', '種類', '種類'], ['name', 'ツール名', 'ツール名'], ['url', '開く先URL', '開く先URL'], ['source', 'ソースの場所', 'ソースの場所']];
@@ -146,9 +155,11 @@ function config_() {
 /* ===================== タブの読み書き ===================== */
 
 // タブを見出しの名前で読む。rows は { 見出し: 値, _row: シートの行番号 }（空の行は除く）
+// optional のタブ（ツール_業務）が無いときは null
 function table_(key) {
   const def = SHEETS[key];
   const sh = SpreadsheetApp.openById(INFO_SS_ID).getSheetByName(def.name);
+  if (!sh && def.optional) return null;
   if (!sh) throw new Error('「' + def.name + '」タブが見つかりません');
   const values = sh.getDataRange().getValues();
   const head = (values[0] || []).map(v => String(v).trim());
@@ -209,22 +220,63 @@ function findBy_(t, col, id) {
   const hit = t.rows.filter(r => r[col] === String(id))[0];
   return hit || null;
 }
+const num_ = v => (v === '' || isNaN(Number(v))) ? 9999 : Number(v);
+// rows の中で一番大きい並び順 + 1（その業務の最後に入れるとき）
+const nextOrder_ = rows => rows.reduce((m, r) => Math.max(m, Number(r['並び順']) || 0), 0) + 1;
+
+/* ===================== つながり（ツール × パネル） ===================== */
+
+// つながりの一覧 [{ toolId, businessId, order, row }]。row は書き直すときに使うシートの行
+// lt（ツール_業務タブ）があればそこから、無ければツールタブの「業務ID」「並び順」から作る
+function linkRows_(lt, toolT) {
+  if (lt) return lt.rows.filter(r => r['ツールID'] && r['業務ID']).map(r => ({ toolId: r['ツールID'], businessId: r['業務ID'], order: r['並び順'], row: r }));
+  return toolT.rows.filter(r => r['ID'] && r['業務ID']).map(r => ({ toolId: r['ID'], businessId: r['業務ID'], order: r['並び順'], row: r }));
+}
+// 業務ID → 業務の並び（0,1,2…）。つながりを業務の並び順で並べるときに使う
+function bizRank_(bizRows) {
+  const rank = {};
+  bizRows.slice().sort((a, b) => num_(a['並び順']) - num_(b['並び順'])).forEach((r, i) => { rank[r['ID']] = i; });
+  return rank;
+}
+// 業務の並び → 業務の中の並び順 の順に並べる（知らない業務は最後）
+function sortLinks_(links, rank) {
+  const rk = id => id in rank ? rank[id] : 1e9;
+  return links.slice().sort((a, b) => (rk(a.businessId) - rk(b.businessId)) || (num_(a.order) - num_(b.order)));
+}
 
 /* ===================== 読み込み ===================== */
 
 function load_(me) {
   const conf = config_();
-  const bizs = table_('biz').rows, tools = table_('tool').rows, specs = table_('spec').rows, hist = table_('hist').rows, memos = table_('memo').rows;
-  const num = v => (v === '' || isNaN(Number(v))) ? 9999 : Number(v);
+  const bizT = table_('biz'), toolT = table_('tool'), lt = table_('link');
+  const bizs = bizT.rows, tools = toolT.rows, specs = table_('spec').rows, hist = table_('hist').rows, memos = table_('memo').rows;
+  const num = num_;
+  // つながり（業務の並び → 業務の中の並び順）。業務やツールが無くなった行は出さない
+  const rank = bizRank_(bizs);
+  const toolIds = {};
+  tools.forEach(r => { toolIds[r['ID']] = true; });
+  const links = sortLinks_(linkRows_(lt, toolT).filter(l => toolIds[l.toolId] && l.businessId in rank), rank)
+    .map(l => ({ toolId: l.toolId, businessId: l.businessId, order: num(l.order) }));
+  const linksOf = {};
+  links.forEach(l => { (linksOf[l.toolId] = linksOf[l.toolId] || []).push(l); });
+  // businessId・order：今までの形（古い画面用）。つながりがあるときは、一番前のパネルのもの（どこにも出ていなければ空・9999）
+  const place = r => {
+    if (!lt) return { businessId: r['業務ID'], order: num(r['並び順']) };
+    const first = (linksOf[r['ID']] || [])[0];
+    return first ? { businessId: first.businessId, order: first.order } : { businessId: '', order: 9999 };
+  };
   return {
     me: { email: me.email, canEdit: me.canEdit, canReorder: me.canEdit }, // canReorder：この版の GAS は並べ替え（reorder）ができる印
     repo: conf.repo,
     githubImported: conf.imported,
     toolTypes: TOOL_TYPES,
+    linkTab: !!lt, // 「ツール_業務」タブで動いているか
     businesses: bizs.map(r => ({ id: r['ID'], name: r['業務名'], order: num(r['並び順']), updatedAt: r['更新日時'], updatedBy: r['更新した人'] }))
       .sort((a, b) => a.order - b.order),
-    tools: tools.map(r => ({ id: r['ID'], businessId: r['業務ID'], type: r['種類'], name: r['ツール名'], url: r['開く先URL'], source: r['ソースの場所'], order: num(r['並び順']), updatedAt: r['更新日時'], updatedBy: r['更新した人'] }))
+    tools: tools.map(r => { const p = place(r); return { id: r['ID'], businessId: p.businessId, type: r['種類'], name: r['ツール名'], url: r['開く先URL'], source: r['ソースの場所'], order: p.order, updatedAt: r['更新日時'], updatedBy: r['更新した人'],
+        businessIds: (linksOf[r['ID']] || []).map(l => l.businessId) }; }) // 出ている業務（パネルの並び順）
       .sort((a, b) => a.order - b.order),
+    links: links, // 業務ごとのツールの並び：[{ toolId, businessId, order }]（パネルの並び → 業務の中の並び順）
     specs: specs.map(r => ({ toolId: r['ツールID'], purpose: r['目的'], data: r['読むデータ・書くデータ'], usage: r['使い方・注意点'], updatedAt: r['更新日時'], updatedBy: r['更新した人'] })),
     history: hist.map(r => ({ id: r['ID'], at: r['日時'], businessId: r['業務ID'], toolId: r['ツールID'], origin: r['出どころ'], op: r['操作'], text: r['内容'], by: r['人'], pr: r['PR番号'], commit: r['コミット'], autoText: r['自動で書いた内容'], editedBy: r['手修正した人'], editedAt: r['手修正日時'], hidden: r['非表示'] !== '' }))
       .sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0),
@@ -270,10 +322,26 @@ function deleteBusiness_(req, me) {
   const t = table_('biz');
   const row = findBy_(t, 'ID', req.id);
   if (!row) throw new Error('業務が見つかりません（ほかの人が消したかもしれません）');
-  if (table_('tool').rows.some(r => r['業務ID'] === row['ID'])) throw new Error('ツールが残っているので消せません。先にツールを消すか、ほかの業務に移してください');
+  const lt = table_('link');
+  if (!lt) {
+    if (table_('tool').rows.some(r => r['業務ID'] === row['ID'])) throw new Error('ツールが残っているので消せません。先にツールを消すか、ほかの業務に移してください');
+    t.remove(row);
+    logHistory_(me, { businessId: row['ID'], op: '削除', text: '業務「' + row['業務名'] + '」を削除' });
+    return { id: row['ID'] };
+  }
+  // つながりがあるとき：ツールは消さず、この業務とのつながりだけ外す（この業務にしか出ていなかったツールは、どのパネルにも出ていないツールになる）
+  const mine = lt.rows.filter(r => r['業務ID'] === row['ID']);
+  const ids = mine.map(r => r['ツールID']);
+  const alone = ids.filter(id => !lt.rows.some(r => r['ツールID'] === id && r['業務ID'] !== row['ID']));
+  mine.slice().sort((a, b) => b._row - a._row).forEach(r => lt.remove(r));
   t.remove(row);
-  logHistory_(me, { businessId: row['ID'], op: '削除', text: '業務「' + row['業務名'] + '」を削除' });
-  return { id: row['ID'] };
+  const toolT = table_('tool');
+  const nm = id => { const r = findBy_(toolT, 'ID', id); return '「' + (r ? r['ツール名'] : id) + '」'; };
+  let text = '業務「' + row['業務名'] + '」を削除';
+  if (ids.length) text += '（ツール ' + ids.length + ' 件のつながりを外しました' + (alone.length ? '。どのパネルにも出ていないツールになったもの：' + alone.map(nm).join('') : '') + '）';
+  if (text.length > 1900) text = text.slice(0, 1900) + '…）';
+  logHistory_(me, { businessId: row['ID'], op: '削除', text: text });
+  return { id: row['ID'], unlinked: ids.length, orphaned: alone };
 }
 
 /* ===================== ツール ===================== */
@@ -295,26 +363,45 @@ function cleanSpec_(raw) {
 }
 
 // req.tool { id?, businessId, type, name, url, source }・req.spec { purpose, data, usage }・req.reason
+// req.fromBusinessId：変更の窓を開いたパネル（業務）。業務を変えたとき、どのつながりを付け替えるかに使う
 function saveTool_(req, me) {
   const bizT = table_('biz');
   const tool = cleanTool_(req.tool || {}, bizT.rows);
   const spec = cleanSpec_(req.spec);
   const reason = text_(req.reason, 300);
-  const tools = table_('tool'), specs = table_('spec');
+  const tools = table_('tool'), specs = table_('spec'), lt = table_('link');
   const stamp = now_();
   let row, prevBiz = tool.businessId;
   const isNew = !(req.tool && req.tool.id);
   const changed = [];
-  if (isNew) {
-    const order = tools.rows.filter(r => r['業務ID'] === tool.businessId).reduce((m, r) => Math.max(m, Number(r['並び順']) || 0), 0) + 1;
+  if (isNew && lt) {
+    // つながりがあるとき：ツールタブの業務ID・並び順は空。つながりを1行足す（その業務の最後）
+    row = tools.append({ 'ID': newId_('t'), '業務ID': '', '種類': tool.type, 'ツール名': tool.name, '開く先URL': tool.url, 'ソースの場所': tool.source, '並び順': '', '更新日時': stamp, '更新した人': me.email });
+    lt.append({ 'ツールID': row['ID'], '業務ID': tool.businessId, '並び順': nextOrder_(lt.rows.filter(r => r['業務ID'] === tool.businessId)) });
+  } else if (isNew) {
+    const order = nextOrder_(tools.rows.filter(r => r['業務ID'] === tool.businessId));
     row = tools.append({ 'ID': newId_('t'), '業務ID': tool.businessId, '種類': tool.type, 'ツール名': tool.name, '開く先URL': tool.url, 'ソースの場所': tool.source, '並び順': order, '更新日時': stamp, '更新した人': me.email });
   } else {
     row = findBy_(tools, 'ID', req.tool.id);
     if (!row) throw new Error('ツールが見つかりません（ほかの人が消したかもしれません）');
-    prevBiz = row['業務ID'];
     const patch = {};
-    TOOL_FIELDS.forEach(f => { if (row[f[1]] !== tool[f[0]]) { patch[f[1]] = tool[f[0]]; changed.push(f[2]); } });
-    if (patch['業務ID']) patch['並び順'] = tools.rows.filter(r => r['業務ID'] === tool.businessId).reduce((m, r) => Math.max(m, Number(r['並び順']) || 0), 0) + 1;
+    if (lt) {
+      // 業務：選んだ業務にもう出ていれば、つながりはそのまま。出ていなければ、窓を開いたパネルの（無ければ一番前のパネルの）つながりを付け替える（新しい業務では最後）
+      const mine = sortLinks_(linkRows_(lt, tools).filter(l => l.toolId === row['ID']), bizRank_(bizT.rows));
+      if (!mine.some(l => l.businessId === tool.businessId)) {
+        const from = mine.filter(l => l.businessId === String(req.fromBusinessId || ''))[0] || mine[0];
+        prevBiz = from ? from.businessId : '';
+        const order = nextOrder_(lt.rows.filter(r => r['業務ID'] === tool.businessId));
+        if (from) lt.update(from.row, { '業務ID': tool.businessId, '並び順': order });
+        else lt.append({ 'ツールID': row['ID'], '業務ID': tool.businessId, '並び順': order });
+        changed.push('業務');
+      }
+      TOOL_FIELDS.forEach(f => { if (f[1] !== '業務ID' && row[f[1]] !== tool[f[0]]) { patch[f[1]] = tool[f[0]]; changed.push(f[2]); } });
+    } else {
+      prevBiz = row['業務ID'];
+      TOOL_FIELDS.forEach(f => { if (row[f[1]] !== tool[f[0]]) { patch[f[1]] = tool[f[0]]; changed.push(f[2]); } });
+      if (patch['業務ID']) patch['並び順'] = nextOrder_(tools.rows.filter(r => r['業務ID'] === tool.businessId));
+    }
     if (changed.length) { patch['更新日時'] = stamp; patch['更新した人'] = me.email; tools.update(row, patch); }
   }
   // 仕様（中身が空なら行を作らない）
@@ -332,7 +419,7 @@ function saveTool_(req, me) {
     let text = '「' + tool.name + '」を変更（' + what.join('・') + '）';
     if (prevBiz !== tool.businessId) {
       const name = id => { const b = findBy_(bizT, 'ID', id); return b ? b['業務名'] : id; };
-      text += '。業務を「' + name(prevBiz) + '」から「' + name(tool.businessId) + '」に移動';
+      text += prevBiz ? '。業務を「' + name(prevBiz) + '」から「' + name(tool.businessId) + '」に移動' : '。業務「' + name(tool.businessId) + '」に出す';
     }
     logHistory_(me, { businessId: tool.businessId, toolId: row['ID'], op: '変更', text: text + tail });
   }
@@ -347,10 +434,19 @@ function deleteTool_(req, me) {
   const specs = table_('spec');
   const sRow = findBy_(specs, 'ツールID', row['ID']);
   if (sRow) specs.remove(sRow);
+  // つながりがあるときは、出ている全部のパネルから外す。履歴は出ていたパネルごとに1行（どのパネルにも出ていなければ業務なしで1行）
+  const lt = table_('link');
+  let bizIds = [row['業務ID']];
+  if (lt) {
+    const mine = sortLinks_(linkRows_(lt, tools).filter(l => l.toolId === row['ID']), bizRank_(table_('biz').rows));
+    bizIds = mine.map(l => l.businessId).filter((id, i, a) => a.indexOf(id) === i);
+    if (!bizIds.length) bizIds = [''];
+    mine.map(l => l.row).sort((a, b) => b._row - a._row).forEach(r => lt.remove(r));
+  }
   tools.remove(row);
   const where = row['開く先URL'] || row['ソースの場所'];
-  logHistory_(me, { businessId: row['業務ID'], toolId: row['ID'], op: '削除',
-    text: '「' + row['ツール名'] + '」（' + row['種類'] + (where ? '・' + where : '') + '）を削除' + (reason ? '：' + reason : '') });
+  bizIds.forEach(bid => logHistory_(me, { businessId: bid, toolId: row['ID'], op: '削除',
+    text: '「' + row['ツール名'] + '」（' + row['種類'] + (where ? '・' + where : '') + '）を削除' + (reason ? '：' + reason : '') }));
   return { id: row['ID'] };
 }
 
@@ -363,20 +459,27 @@ function deleteTool_(req, me) {
 function reorder_(req, me) {
   const ids = Array.isArray(req.ids) ? req.ids.map(v => String(v)) : null;
   if (!ids || !ids.length) throw new Error('並び順が送られてきませんでした');
-  let t, rows;
+  let t, rows, idCol = 'ID';
   if (req.kind === 'biz') {
     t = table_('biz');
     rows = t.rows.filter(r => r['ID'] !== '');
   } else if (req.kind === 'tool') {
     const bid = String(req.businessId || '');
     if (!findBy_(table_('biz'), 'ID', bid)) throw new Error('ほかの人が変えたので読み直します');
-    t = table_('tool');
-    rows = t.rows.filter(r => r['ID'] !== '' && r['業務ID'] === bid);
+    // つながりがあるときは「ツール_業務」タブのその業務の行（ID はツールID）の並び順を書き直す
+    const lt = table_('link');
+    if (lt) {
+      t = lt; idCol = 'ツールID';
+      rows = lt.rows.filter(r => r['ツールID'] !== '' && r['業務ID'] === bid);
+    } else {
+      t = table_('tool');
+      rows = t.rows.filter(r => r['ID'] !== '' && r['業務ID'] === bid);
+    }
   } else {
     throw new Error('並べ替えるものが分かりません');
   }
   const byId = {};
-  rows.forEach(r => { byId[r['ID']] = r; });
+  rows.forEach(r => { byId[r[idCol]] = r; });
   const uniq = {};
   ids.forEach(id => { uniq[id] = true; });
   if (ids.length !== rows.length || Object.keys(uniq).length !== ids.length || ids.some(id => !byId[id])) {
@@ -472,7 +575,12 @@ function importGitHubCommits() {
   const started = new Date();
   const since = conf.imported ? new Date(conf.imported.replace(' ', 'T') + ':00+09:00') : new Date(started.getTime() - GITHUB_FIRST_DAYS * 864e5);
   if (isNaN(since.getTime())) throw new Error('「GitHub取込済み」の日時が読めません：' + conf.imported);
-  const tools = table_('tool').rows.filter(r => r['ソースの場所']);
+  const toolT = table_('tool'), lt = table_('link');
+  const tools = toolT.rows.filter(r => r['ソースの場所']);
+  // 履歴の業務ID：つながりがあるときは一番前のパネル（どこにも出ていなければ空）。履歴はツールIDで、出ている全部のパネルに出る
+  const firstBiz = {};
+  if (lt) sortLinks_(linkRows_(lt, toolT), bizRank_(table_('biz').rows)).forEach(l => { if (!(l.toolId in firstBiz)) firstBiz[l.toolId] = l.businessId; });
+  const bizOf = tool => lt ? (firstBiz[tool['ID']] || '') : tool['業務ID'];
   const hist = table_('hist');
   const seen = {};
   hist.rows.forEach(r => { if (r['コミット']) seen[r['コミット'] + '|' + r['ツールID']] = true; });
@@ -491,7 +599,7 @@ function importGitHubCommits() {
   });
   found.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0).forEach(f => {
     hist.append({
-      'ID': newId_('h'), '日時': f.at, '業務ID': f.tool['業務ID'], 'ツールID': f.tool['ID'], '出どころ': 'GitHub', '操作': '変更',
+      'ID': newId_('h'), '日時': f.at, '業務ID': bizOf(f.tool), 'ツールID': f.tool['ID'], '出どころ': 'GitHub', '操作': '変更',
       '内容': f.text, '人': f.by, 'PR番号': f.pr, 'コミット': f.sha, '自動で書いた内容': f.text,
     });
   });
@@ -538,9 +646,106 @@ function parseCommit_(c) {
   };
 }
 
+/* ===================== つながりの移し替え（エディタで1回だけ実行する） ===================== */
+
+// ツールタブの「業務ID」「並び順」から、「ツール_業務」タブに書く行を作る（1つのツールに1行）
+// stops：移し替えを止める理由（同じ ID のツールが2行ある・ID が空）
+// issues：気になる点（写さない行・並び順が数でない・同じ業務の中で並び順が重なる）。写すかどうかは書いてあるとおり
+function toolLinksPlan_() {
+  const bizT = table_('biz'), toolT = table_('tool');
+  const bizName = {};
+  bizT.rows.forEach(r => { bizName[r['ID']] = r['業務名']; });
+  const rank = bizRank_(bizT.rows);
+  const stops = [], issues = [], seen = {}, plan = [];
+  toolT.rows.forEach(r => {
+    const id = r['ID'], label = '「' + r['ツール名'] + '」（' + (id || r._row + '行目') + '）';
+    if (!id) { stops.push('ツールタブの ' + r._row + ' 行目：ID が空です'); return; }
+    if (seen[id]) { stops.push('ツールタブに ID「' + id + '」が2行あります（' + seen[id] + ' 行目と ' + r._row + ' 行目）'); return; }
+    seen[id] = r._row;
+    if (!r['業務ID']) { issues.push(label + '：業務ID が空なので写しません（どのパネルにも出ていないツールになります。今の画面にも出ていません）'); return; }
+    if (!(r['業務ID'] in rank)) { issues.push(label + '：業務「' + r['業務ID'] + '」が業務タブに無いので写しません（どのパネルにも出ていないツールになります。今の画面にも出ていません）'); return; }
+    const n = r['並び順'] === '' || isNaN(Number(r['並び順'])) ? null : Number(r['並び順']);
+    if (n === null) issues.push(label + '：並び順「' + r['並び順'] + '」が数ではありません（そのまま写します。その業務の最後に出ます）');
+    plan.push({ toolId: id, businessId: r['業務ID'], order: n === null ? r['並び順'] : n, name: r['ツール名'], bizName: bizName[r['業務ID']] });
+  });
+  const sorted = sortLinks_(plan, rank);
+  const dup = {};
+  sorted.forEach(p => { const k = p.businessId + '|' + p.order; (dup[k] = dup[k] || []).push(p); });
+  Object.keys(dup).forEach(k => { if (dup[k].length > 1) issues.push('業務「' + dup[k][0].bizName + '」で並び順 ' + dup[k][0].order + ' が重なっています：' + dup[k].map(p => '「' + p.name + '」').join('') + '（そのまま写します。今と同じ並びで出ます）'); });
+  return { rows: sorted, stops: stops, issues: issues, toolCount: toolT.rows.length };
+}
+
+function logPlan_(p) {
+  console.log('書く予定の行：' + p.rows.length + ' 行（ツールタブのツール ' + p.toolCount + ' 件）');
+  p.rows.forEach((r, i) => console.log((i + 1) + '. ' + r.toolId + ' ／ ' + r.bizName + '（' + r.businessId + '）／ 並び順 ' + r.order + ' ／ ' + r.name));
+  console.log('気になる点：' + (p.issues.length ? p.issues.length + ' 件' : 'なし'));
+  p.issues.forEach(s => console.log('・' + s));
+  if (p.stops.length) {
+    console.log('移し替えを止める理由：' + p.stops.length + ' 件（ツールタブを直してから、もう一度実行してください）');
+    p.stops.forEach(s => console.log('・' + s));
+  }
+}
+
+// 移し替えの下見：何も書かない。書く予定の行と気になる点をログに出す
+function toolLinksDryRun() {
+  if (table_('link')) {
+    console.log('「' + SHEETS.link.name + '」タブはもうあります。移し替えは済んでいるので、何もしません');
+    return { status: 'exists' };
+  }
+  const p = toolLinksPlan_();
+  console.log('【下見】何も書いていません');
+  logPlan_(p);
+  return { status: p.stops.length ? 'stopped' : 'ok', rows: p.rows.map(r => [r.toolId, r.businessId, r.order]), issues: p.issues, stops: p.stops };
+}
+
+// 移し替え：控えのタブ（ツール・履歴）を作る → 「ツール_業務」タブを作る → ツール1件につき1行を写す。
+// 「ツール_業務」タブがもうあるとき・止める理由があるときは、何も書かずに止める
+function toolLinksMigrate() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000); // 画面からの保存と重ならないように
+  try {
+    const ss = SpreadsheetApp.openById(INFO_SS_ID);
+    if (ss.getSheetByName(SHEETS.link.name)) {
+      console.log('「' + SHEETS.link.name + '」タブはもうあります。何もしません');
+      return { status: 'exists' };
+    }
+    const p = toolLinksPlan_();
+    if (p.stops.length) {
+      console.log('【止めました】何も書いていません');
+      logPlan_(p);
+      return { status: 'stopped', stops: p.stops };
+    }
+    const backups = backupSheets_(ss, ['tool', 'hist']);
+    const sh = ss.insertSheet(SHEETS.link.name);
+    const values = [SHEETS.link.cols].concat(p.rows.map(r => [r.toolId, r.businessId, r.order]));
+    sh.getRange(1, 1, values.length, SHEETS.link.cols.length).setValues(values);
+    SpreadsheetApp.flush();
+    const written = table_('link').rows.length;
+    console.log('【移し替えました】控えのタブ：' + backups.join('・'));
+    logPlan_(p);
+    console.log('「' + SHEETS.link.name + '」タブの行：' + written + ' 行' + (written === p.rows.length ? '（予定どおり）' : '（予定の ' + p.rows.length + ' 行と合いません。確かめてください）'));
+    return { status: 'ok', written: written, backups: backups, issues: p.issues };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// タブの控えを作る（名前：控え_ツール_20261208_1530）。同じ名前があれば止める
+function backupSheets_(ss, keys) {
+  const stamp = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd_HHmm');
+  return keys.map(k => {
+    const name = '控え_' + SHEETS[k].name + '_' + stamp;
+    if (ss.getSheetByName(name)) throw new Error('「' + name + '」タブがもうあります。1分待ってから実行してください');
+    const src = ss.getSheetByName(SHEETS[k].name);
+    if (!src) throw new Error('「' + SHEETS[k].name + '」タブが見つかりません');
+    src.copyTo(ss).setName(name);
+    return name;
+  });
+}
+
 /* ===================== 初めの準備 ===================== */
 
-// 見出しの確認（足りない列があればエラー）・毎朝5時の取り込みの登録・初回の取り込み
+// 見出しの確認（足りない列があればエラー。「ツール_業務」タブは無くてもよい）・毎朝5時の取り込みの登録・初回の取り込み
 function setup() {
   Object.keys(SHEETS).forEach(k => table_(k));
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'importGitHubCommits').forEach(t => ScriptApp.deleteTrigger(t));
