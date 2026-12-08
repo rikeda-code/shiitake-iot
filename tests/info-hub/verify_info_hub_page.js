@@ -32,9 +32,11 @@ function withLinks(d) {
   const rank = Object.fromEntries(d.businesses.map((b, i) => [b.id, i]));
   const links = d.tools.filter(t => t.businessId in rank).map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order }))
     .sort((a, b) => (rank[a.businessId] - rank[b.businessId]) || (a.order - b.order));
-  return Object.assign({}, d, { linkTab: true, links, tools: d.tools.map(t => Object.assign({}, t, { businessIds: t.businessId in rank ? [t.businessId] : [] })) });
+  return Object.assign({}, d, { linkTab: true, multiPanel: true, links, tools: d.tools.map(t => Object.assign({}, t, { businessIds: t.businessId in rank ? [t.businessId] : [] })) });
 }
 const results = [];
+// 窓の「出すパネル」でレ点の付いている業務（PR②で業務のプルダウンをレ点の一覧にしたため、前のプルダウンの値の代わりに使う）
+const picked = page => page.$$eval('#bizPickList input:checked', els => els.map(e => e.value).join(','));
 function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
 
 // load の返事（実際の初期データ：5業務・20ツール）
@@ -197,7 +199,7 @@ async function open(browser, opt) {
       }
       await page.click('[data-tool-edit="t05"]');
       check('変更のダイアログに今の内容が入る', await page.inputValue('#toolForm [name=name]') === '在庫検証ダッシュボード' && await page.inputValue('#toolForm [name=purpose]') === '在庫の数を確かめる'
-        && await page.inputValue('#toolForm [name=businessId]') === 'b2' && await page.isVisible('#toolDelBtn'));
+        && await picked(page) === 'b2' && await page.isVisible('#toolDelBtn'));
       await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html?v=2');
       await page.fill('#toolForm [name=reason]', 'URL を差し替え');
       await page.click('#toolSaveBtn');
@@ -209,7 +211,7 @@ async function open(browser, opt) {
       check('保存のあと読み直す', posts.filter(p => p.action === 'load').length === 2, posts.map(p => p.action));
 
       await page.click('[data-tool-new]');
-      check('新しい登録では業務に今の業務が選ばれ、削除ボタンは出ない', await page.inputValue('#toolForm [name=businessId]') === 'b2' && !(await page.isVisible('#toolDelBtn')) && await page.inputValue('#toolForm [name=name]') === '');
+      check('新しい登録では業務に今の業務が選ばれ、削除ボタンは出ない', await picked(page) === 'b2' && !(await page.isVisible('#toolDelBtn')) && await page.inputValue('#toolForm [name=name]') === '');
       await page.click('#toolDlg [data-close]');
 
       await page.click('[data-tab="history"]');
@@ -677,7 +679,7 @@ async function open(browser, opt) {
       let links = d.tools.filter(t => !['t06', 't20'].includes(t.id)).map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order }));
       links.push({ toolId: 't05', businessId: 'b4', order: 4 }, { toolId: 't06', businessId: 'b3', order: 7 });
       links = links.sort((a, b) => (rank[a.businessId] - rank[b.businessId]) || (a.order - b.order));
-      d.links = links; d.linkTab = true;
+      d.links = links; d.linkTab = true; d.multiPanel = true; // PR② の GAS（出すパネルを複数受け取れる）
       d.tools.forEach(t => { t.businessIds = links.filter(l => l.toolId === t.id).map(l => l.businessId); });
       d.history.unshift( // GAS は新しい順で返す
         { id: 'h5', at: '2026-12-07 09:00', businessId: 'b1', toolId: '', origin: '手入力', op: 'メモ', text: '収穫管理の業務全体のこと', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false },
@@ -718,17 +720,19 @@ async function open(browser, opt) {
       const ro = posts.filter(p => p.action === 'reorder').slice(-1)[0];
       check('並べ替え：そのパネルのツールの並びを送る', ro && ro.kind === 'tool' && ro.businessId === 'b4' && ro.ids.join(',') === 't14,t15,t05,t16', ro);
 
-      // 変更の窓：開いたパネルを選び、そのパネルを送る
+      // 変更の窓：出ているパネル全部にレ点。開いたパネルは青い太字。レ点のとおりに送る（PR②：プルダウンをレ点の一覧に変えた）
+      const here = () => page.$$eval('#bizPickList .nm.here', els => els.map(e => e.closest('label').querySelector('input').value).join(','));
       await page.click('[data-tool-edit="t05"]');
-      check('変更の窓：シフトから開くと、業務にシフトが選ばれる', await page.inputValue('#toolForm [name=businessId]') === 'b4');
-      await page.selectOption('#toolForm [name=businessId]', 'b3');
+      check('変更の窓：シフトから開くと、出ているパネル（出荷・在庫・シフト）にレ点、シフトが今のパネル', await picked(page) === 'b2,b4' && await here() === 'b4', [await picked(page), await here()]);
+      await page.uncheck('#bizPickList input[value="b4"]');
+      await page.check('#bizPickList input[value="b3"]');
       await page.click('#toolSaveBtn');
       await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
       const sv = posts.find(p => p.action === 'saveTool');
-      check('変更の窓：開いたパネル（fromBusinessId）と選んだ業務を送る', sv && sv.fromBusinessId === 'b4' && sv.tool.businessId === 'b3' && sv.tool.id === 't05', sv);
+      check('変更の窓：レ点のとおりの業務（businessIds）と、開いたパネル（fromBusinessId）を送る', sv && sv.fromBusinessId === 'b4' && sv.tool.businessIds.join(',') === 'b2,b3' && sv.tool.businessId === 'b2' && sv.tool.id === 't05', sv);
       await page.click('article.card[data-biz="b2"] h2');
       await page.click('[data-tool-edit="t05"]');
-      check('変更の窓：出荷・在庫から開くと、業務に出荷・在庫が選ばれる', await page.inputValue('#toolForm [name=businessId]') === 'b2');
+      check('変更の窓：出荷・在庫から開くと、出荷・在庫が今のパネル', await picked(page) === 'b2,b4' && await here() === 'b2');
       await page.click('#toolDlg [data-close]');
 
       // 削除の確認：出ているパネルを並べる
@@ -737,13 +741,180 @@ async function open(browser, opt) {
       check('削除の確認：2つ以上のパネルに出ているときは、出ているパネルを並べる', dialogs.length === 1 && dialogs[0][1] === '「在庫検証ダッシュボード」を削除します（出ているパネル：出荷・在庫・シフト。全部のパネルから消えます）。理由があれば書いてください（履歴に残ります）', dialogs);
       await page.click('[data-tool-delete="t07"]');
       await page.waitForTimeout(100);
-      check('削除の確認：1つのパネルだけなら今までどおり', dialogs[1][1] === '「出荷・在庫・収穫予測（いなべ）」を削除します。理由があれば書いてください（履歴に残ります）', dialogs[1]);
+      check('削除の確認：1つのパネルだけでも、出ているパネルを書く（PR②：決めたこと6）', dialogs[1][1] === '「出荷・在庫・収穫予測（いなべ）」を削除します（出ているパネル：出荷・在庫）。理由があれば書いてください（履歴に残ります）', dialogs[1]);
       await page.click('[data-biz-delete]');
       await page.waitForTimeout(100);
       check('業務の削除の確認：つながりで動いているときは「ツールは消えません」', dialogs[2][1] === '業務「出荷・在庫」を削除しますか？（ツールは消えません。この業務にしか出ていないツールは、どのパネルにも出ていないツールになります）', dialogs[2]);
       check('つながり：取り消した削除は送っていない', !posts.some(p => p.action === 'deleteTool' || p.action === 'deleteBusiness'));
       await page.close();
     }
+    /* ---- 窓のレ点・二重登録の知らせ・ほかにも出ているパネル（PR②） ---- */
+    // 本番の形：業務 9 件（パネルの並び順）。t05（在庫検証ダッシュボード）は 出荷・在庫 と 朝１ に出ている
+    const pr2Data = () => {
+      const d = baseData(true);
+      d.businesses = [['b2d1f0deded', '朝１'], ['b03f4a75b12', '朝２'], ['b1', '栽培管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽'], ['b71b6a05b3f', 'DB_共有'], ['bf25207f340', '開発管理']]
+        .map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '', updatedBy: '' }));
+      const rank = Object.fromEntries(d.businesses.map((b, i) => [b.id, i]));
+      d.links = d.tools.map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order })).concat([{ toolId: 't05', businessId: 'b2d1f0deded', order: 3 }])
+        .sort((a, b) => (rank[a.businessId] - rank[b.businessId]) || (a.order - b.order));
+      d.tools.forEach(t => { t.businessIds = d.links.filter(l => l.toolId === t.id).map(l => l.businessId); });
+      d.linkTab = true; d.multiPanel = true;
+      return d;
+    };
+    {
+      const { page, posts } = await open(browser, { canEdit: true, data: pr2Data() });
+      await page.waitForSelector('article.card');
+      const labels = () => page.$$eval('#bizPickList label', els => els.map(e => e.querySelector('.nm').textContent + (e.querySelector('input').checked ? '✓' : '') + e.querySelector('.mk').textContent));
+      // 追加の窓
+      await page.click('article.card[data-biz="b4"] h2');
+      await page.click('[data-tool-new]');
+      check('窓：登録されている業務が全部、パネルの並び順で並ぶ', (await labels()).map(s => s.replace(/[✓＋－].*$/, '')).join(',') === '朝１,朝２,栽培管理,出荷・在庫,工数・要員計画,シフト,栽培・発芽,DB_共有,開発管理', await labels());
+      check('窓：パネルの「追加」から開くと、そのパネル（シフト）に最初からレ点', await picked(page) === 'b4');
+      const hs = await page.$eval('#bizPickList .nm.here', e => [e.textContent, getComputedStyle(e).color, getComputedStyle(e).fontWeight]);
+      check('窓：今のパネルは青い太字', hs[0] === 'シフト' && hs[1] === 'rgb(29, 78, 216)' && hs[2] === '700', hs);
+      check('窓：追加の窓では「＋足す」「－外す」を出さない', (await labels()).every(s => !/[＋－]/.test(s)));
+      const cols = await page.$eval('#bizPickList', e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+      check('窓：パソコンでは4列', cols === 4, cols);
+      check('窓：「業務」のプルダウンは無い', (await page.$$('#toolForm select[name=businessId]')).length === 0);
+      // 全部外すと保存できない
+      await page.uncheck('#bizPickList input[value="b4"]');
+      const none = await page.evaluate(() => ({ dis: document.getElementById('toolSaveBtn').disabled, help: document.getElementById('bizPickHelp').textContent, cls: document.getElementById('bizPickHelp').className }));
+      check('窓：レ点を全部外すと保存ボタンが押せず、「少なくとも1つ」と出る', none.dis && none.help.startsWith('少なくとも1つのパネルを選んでください') && none.cls.includes('bad'), none);
+      await page.fill('#toolForm [name=name]', 'シフトの決め方');
+      await page.evaluate(() => document.getElementById('toolForm').requestSubmit());
+      await page.waitForTimeout(200);
+      check('窓：レ点が1つも無いときは、Enter などで送ろうとしても送らない', !posts.some(p => p.action === 'saveTool') && await page.$eval('#toolDlg', d => d.open));
+      await page.check('#bizPickList input[value="b4"]');
+      await page.check('#bizPickList input[value="b71b6a05b3f"]');
+      check('窓：レ点を付け直すと保存できる', !(await page.$eval('#toolSaveBtn', b => b.disabled)));
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const add = posts.find(p => p.action === 'saveTool');
+      check('窓：登録で、レ点の業務を全部（パネルの並び順）送る。今のパネルを businessId に', add && !add.tool.id && add.tool.businessIds.join(',') === 'b4,b71b6a05b3f' && add.tool.businessId === 'b4', add);
+
+      // 変更の窓：＋足す・－外す
+      await page.click('article.card[data-biz="b2"] h2');
+      await page.click('[data-tool-edit="t05"]');
+      check('変更の窓：出ているパネル（朝１・出荷・在庫）にレ点、印はまだ無い', await picked(page) === 'b2d1f0deded,b2' && (await labels()).every(s => !/[＋－]/.test(s)), await labels());
+      await page.check('#bizPickList input[value="b71b6a05b3f"]');
+      await page.uncheck('#bizPickList input[value="b2d1f0deded"]');
+      const lb = await labels();
+      check('変更の窓：付けたパネルの横に「＋足す」、外したパネルの横に「－外す」', lb.includes('DB_共有✓＋足す') && lb.includes('朝１－外す') && lb.includes('出荷・在庫✓'), lb);
+      const colors = await page.$$eval('#bizPickList .mk.add, #bizPickList .mk.del', els => els.map(e => e.className + ':' + getComputedStyle(e).color));
+      check('変更の窓：「＋足す」は緑、「－外す」は赤', colors.includes('mk add:rgb(22, 101, 52)') && colors.includes('mk del:rgb(185, 28, 28)'), colors);
+      await page.check('#bizPickList input[value="b2d1f0deded"]');
+      check('変更の窓：付け直すと「－外す」は消える', !(await labels()).some(s => s.includes('－外す')));
+      await page.uncheck('#bizPickList input[value="b2d1f0deded"]');
+      if (process.env.SHOT_DIR) await page.locator('#toolDlg').screenshot({ path: path.join(process.env.SHOT_DIR, 'pr2-edit.png') });
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const ed = posts.filter(p => p.action === 'saveTool')[1];
+      check('変更の窓：レ点のとおり（出荷・在庫・DB_共有）を送る', ed && ed.tool.id === 't05' && ed.tool.businessIds.join(',') === 'b2,b71b6a05b3f' && ed.tool.businessId === 'b2', ed);
+      await page.click('[data-tool-edit="t05"]');
+      await page.uncheck('#bizPickList input[value="b2d1f0deded"]');
+      await page.uncheck('#bizPickList input[value="b2"]');
+      check('変更の窓：全部外すと保存できない', await page.$eval('#toolSaveBtn', b => b.disabled) && (await page.textContent('#bizPickHelp')).startsWith('少なくとも1つ'));
+      await page.click('#toolDlg [data-close]');
+
+      // 詳細：ほかにも出ているパネル
+      const shown = () => page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool + ':' + ((e.querySelector('.shown-in') || {}).textContent || '')));
+      const s2 = await shown();
+      check('詳細：ほかのパネルにも出ているツールに「ほかにも出ているパネル：朝１」', s2.includes('t05:ほかにも出ているパネル：朝１'), s2);
+      check('詳細：このパネルにだけ出ているツールには出さない', s2.includes('t06:') && s2.includes('t07:'), s2);
+      await page.click('article.card[data-biz="b2d1f0deded"] h2');
+      check('詳細：朝１ から見ると「ほかにも出ているパネル：出荷・在庫」', (await shown()).includes('t05:ほかにも出ているパネル：出荷・在庫'), await shown());
+      await page.close();
+    }
+    {
+      // 二重登録の知らせ（追加の窓で、開く先の URL がもうあるツールと完全に一致したときだけ）
+      let linkOk = true;
+      const { page, posts } = await open(browser, { canEdit: true, data: pr2Data(), handle: async (body, r) => {
+        if (body.action === 'linkTool' && !linkOk) { await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'error', message: 'ツールが見つかりません（ほかの人が消したかもしれません）' }) }); return true; }
+        return false;
+      } });
+      await page.waitForSelector('article.card');
+      await page.click('article.card[data-biz="b4"] h2');
+      await page.click('[data-tool-new]');
+      const note = () => page.evaluate(() => { const n = document.getElementById('dupNote'); return n.hidden ? '' : n.textContent.replace(/\s+/g, ' ').trim(); });
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html?v=2');
+      check('二重登録：? の後ろが違う URL では知らせない', await note() === '', await note());
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.htm');
+      check('二重登録：途中まで同じでも知らせない', await note() === '');
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html');
+      check('二重登録：完全に一致したら、ツール名と出ているパネルを知らせる', await note() === '同じ URL のツール「在庫検証ダッシュボード」がもうあります（出ているパネル：朝１・出荷・在庫）。そのツールを「シフト」にも出す別のツールとして登録', await note());
+      if (process.env.SHOT_DIR) await page.locator('#toolDlg').screenshot({ path: path.join(process.env.SHOT_DIR, 'pr2-dup.png') });
+      // 失敗したときは窓に残ってエラーを出す
+      linkOk = false;
+      await page.click('[data-dup-link="t05"]');
+      await page.waitForFunction(() => document.getElementById('toolErr').textContent !== '');
+      check('二重登録：「このパネルにも出す」に失敗したら、窓を閉じずにエラーを出す', await page.$eval('#toolDlg', d => d.open) && (await page.textContent('#toolErr')).includes('ツールが見つかりません'));
+      linkOk = true;
+      const loads = posts.filter(p => p.action === 'load').length;
+      await page.click('[data-dup-link="t05"]');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      await page.waitForTimeout(200);
+      const lk = posts.filter(p => p.action === 'linkTool').slice(-1)[0];
+      check('二重登録：「そのツールを「シフト」にも出す」で、そのツールにこのパネルのつながりを足すよう送り、窓を閉じて読み直す', lk && lk.toolId === 't05' && lk.businessId === 'b4'
+        && !posts.some(p => p.action === 'saveTool') && posts.filter(p => p.action === 'load').length === loads + 1 && (await page.textContent('#toast')) === '「在庫検証ダッシュボード」を「シフト」にも出しました', lk);
+      // もう出ているパネルから開いたとき
+      await page.click('article.card[data-biz="b2"] h2');
+      await page.click('[data-tool-new]');
+      check('二重登録：窓を開き直すと知らせは消えている', await note() === '');
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html');
+      check('二重登録：そのツールがもうこのパネルに出ているときは、出すボタンは押せない', (await note()).includes('「出荷・在庫」にはもう出ています') && await page.$eval('#dupNote button[disabled]', b => !!b));
+      // 別のツールとして登録
+      await page.fill('#toolForm [name=name]', '在庫検証ダッシュボード（群馬用）');
+      await page.click('[data-dup-new]');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const sv = posts.find(p => p.action === 'saveTool');
+      check('二重登録：「別のツールとして登録」で、新しいツールとして登録を送る', sv && !sv.tool.id && sv.tool.url === 'https://shiitake-iot.web.app/stock-check.html' && sv.tool.name === '在庫検証ダッシュボード（群馬用）' && sv.tool.businessIds.join(',') === 'b2', sv);
+      // 変更の窓では知らせない
+      await page.click('[data-tool-edit="t06"]');
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html');
+      check('二重登録：変更の窓では知らせない', await note() === '');
+      await page.click('#toolDlg [data-close]');
+      await page.close();
+    }
+    {
+      // スマホ：2列
+      const { page } = await open(browser, { canEdit: true, data: pr2Data(), page: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+      await page.waitForSelector('article.card');
+      await page.click('[data-tool-new]');
+      const m = await page.$eval('#bizPickList', e => ({ cols: getComputedStyle(e).gridTemplateColumns.split(' ').length, h: e.querySelector('label').getBoundingClientRect().height, over: e.scrollWidth > e.clientWidth }));
+      check('窓：スマホでは2列（横にはみ出さない・1行 40px）', m.cols === 2 && m.h === 40 && !m.over, m);
+      await page.close();
+    }
+    {
+      // 業務が多いときは、一覧の中だけスクロールする
+      const d = pr2Data();
+      for (let i = 10; i <= 60; i++) d.businesses.push({ id: 'bx' + i, name: '追加の業務 ' + i, order: i, updatedAt: '', updatedBy: '' });
+      const { page } = await open(browser, { canEdit: true, data: d, page: { viewport: { width: 1360, height: 700 } } });
+      await page.waitForSelector('article.card');
+      await page.click('[data-tool-new]');
+      const s = await page.$eval('#bizPickList', e => ({ sh: e.scrollHeight, ch: e.clientHeight, oy: getComputedStyle(e).overflowY, n: e.querySelectorAll('input').length }));
+      check('窓：業務が多いときは、一覧の中だけスクロールする（高さは画面の 4割まで）', s.n === 60 && s.sh > s.ch && s.ch <= 280 && s.oy === 'auto', s);
+      await page.close();
+    }
+    {
+      // GAS が複数のパネルを受け取れないとき（PR① の GAS）・移し替えの前：出すパネルは1つだけ選べる。二重登録の「出す」ボタンも出さない
+      const d = pr2Data(); delete d.multiPanel;
+      const { page, posts } = await open(browser, { canEdit: true, data: d });
+      await page.waitForSelector('article.card');
+      await page.click('article.card[data-biz="b2"] h2');
+      await page.click('[data-tool-edit="t05"]');
+      check('1つだけ選べるとき：変更の窓では開いたパネルだけにレ点', await picked(page) === 'b2', await picked(page));
+      await page.check('#bizPickList input[value="b3"]');
+      check('1つだけ選べるとき：ほかにレ点を付けると、前のレ点は外れる', await picked(page) === 'b3', await picked(page));
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const sv = posts.find(p => p.action === 'saveTool');
+      check('1つだけ選べるとき：選んだ業務と開いたパネルを今までの形で送る', sv && sv.tool.businessId === 'b3' && sv.fromBusinessId === 'b2' && sv.tool.businessIds.join(',') === 'b3', sv);
+      await page.click('[data-tool-new]');
+      await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html');
+      check('1つだけ選べるとき：二重登録の知らせは出すが、「このパネルにも出す」ボタンは出さない', (await page.$$('#dupNote [data-dup-link]')).length === 0 && (await page.$$('#dupNote [data-dup-new]')).length === 1);
+      await page.close();
+    }
+
     if (!LINKS) {
       // 再デプロイ前の GAS（links・linkTab を返さない）：業務の削除の確認は今までどおり
       const dialogs = [];

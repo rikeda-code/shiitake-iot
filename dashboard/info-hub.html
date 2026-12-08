@@ -107,12 +107,32 @@ dialog h2 { margin: 0; font-size: 18px; flex: 1; }
 fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 legend { padding: 0 6px; font-weight: 700; }
 .err { color: var(--danger); font-size: 13px; }
+/* 窓の「出すパネル（業務）」：全部の業務のレ点（パネルの並び順。パソコン4列・スマホ2列。多いときは一覧の中だけスクロール） */
+.bizpick { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: block; }
+.bizpick legend { font-weight: 700; font-size: 13px; padding: 0 6px; }
+.bizpick .pick-help { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+.bizpick .pick-help b { color: var(--accent); }
+.bizpick .pick-help.bad { color: var(--danger); font-weight: 600; }
+.bizpick .list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 12px; max-height: 40vh; overflow: auto; }
+.bizpick label { display: flex; align-items: center; gap: 6px; font-size: 13px; min-height: 30px; min-width: 0; }
+.bizpick input { width: 16px; height: 16px; flex: none; margin: 0; }
+.bizpick .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bizpick .nm.here { color: var(--accent); font-weight: 700; }
+.bizpick .mk { font-size: 11px; white-space: nowrap; flex: none; }
+.bizpick .mk.add { color: #166534; }
+.bizpick .mk.del { color: var(--danger); }
+/* 同じ URL のツールがもうあるときの知らせ */
+.dup { border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+.dup .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 詳細のツール：ほかにも出ているパネル */
+.shown-in { font-size: 12px; color: var(--muted); }
+@media (hover: none) { .bizpick label { min-height: 40px; } }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: calc(100vw - 32px); }
 #toast.bad { background: var(--danger); }
 #login { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 40; padding: 20px; }
 #login .box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; max-width: 420px; display: flex; flex-direction: column; gap: 14px; text-align: center; }
 #status { padding: 20px; color: var(--muted); }
-@media (max-width: 560px) { header .sub { display: none; } .grid2 { grid-template-columns: 1fr; } dl.spec { grid-template-columns: 1fr; } .hist li { grid-template-columns: 1fr; gap: 2px; } }
+@media (max-width: 560px) { header .sub { display: none; } .grid2 { grid-template-columns: 1fr; } .bizpick .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } dl.spec { grid-template-columns: 1fr; } .hist li { grid-template-columns: 1fr; gap: 2px; } }
 </style>
 </head>
 <body>
@@ -148,13 +168,18 @@ legend { padding: 0 6px; font-weight: 700; }
 <dialog id="toolDlg">
   <form method="dialog" id="toolForm">
     <div class="row"><h2 id="toolDlgTitle">ツールの登録</h2><button type="button" class="btn small" data-close aria-label="閉じる">×</button></div>
+    <fieldset class="bizpick" id="bizPick">
+      <legend>出すパネル（業務）</legend>
+      <p class="pick-help" id="bizPickHelp"></p>
+      <div class="list" id="bizPickList"></div>
+    </fieldset>
     <div class="grid2">
-      <label class="field">業務<select name="businessId" required></select></label>
       <label class="field">種類<select name="type" required></select></label>
     </div>
     <label class="field">ツール名<input name="name" required maxlength="100"></label>
     <label class="field">開く先（URL）<input name="url" type="url" maxlength="1000" placeholder="https://">
       <span class="help">ダッシュボード・スプレッドシート・Apps Script・ドライブの PDF／画像／フォルダの URL を貼ります。「開く」で新しいタブに出ます。</span></label>
+    <div class="dup" id="dupNote" hidden></div>
     <label class="field">ソースの場所（任意）<input name="source" maxlength="300" placeholder="dashboard/〇〇.html や gas/〇〇.gs">
       <span class="help">GitHub のファイルを書くと、そのファイルの変更（コミット）を毎朝、履歴に取り込みます。</span></label>
     <fieldset>
@@ -367,6 +392,7 @@ function paneTools(b) {
   const mv = canReorder();
   return '<div class="pane">' + ts.map((t, i) => `<div class="tbox${t.id === S.moved ? ' moved' : ''}" data-tool="${esc(t.id)}">
       <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length, b.id) : ''}</div>
+      ${(o => o.length ? `<div class="shown-in">ほかにも出ているパネル：${o.map(x => esc(bizName(x))).join('・')}</div>` : '')(panelsOf(t.id).filter(x => x !== b.id))}
       <div class="where">${esc(t.url || '（開く先の URL 未登録）')}${t.source ? '<br>ソース：' + esc(t.source) : ''}</div>
       <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${canEdit() ? `
         <button class="btn small" data-tool-edit="${esc(t.id)}">変更</button>
@@ -452,20 +478,56 @@ function paneMemo(b) {
 }
 
 /* ---------- ツールの登録・変更 ---------- */
+// 1つのツールを複数のパネルに出せるか：GAS が「ツール_業務」タブで動いていて（linkTab）、業務を複数受け取れる版（multiPanel）のとき。
+// そうでなければ、出すパネルは1つだけ選べる（レ点を付けると、ほかのレ点は外れる）
+const multiPanel = () => !!(D && D.linkTab && D.multiPanel);
+// 窓の「出すパネル」：PK.before は変更の窓を開いたときに出ていたパネル（登録の窓では null）、PK.here は今開いているパネル
+const PK = { before: null, here: '' };
+const pickedBiz = () => [...document.querySelectorAll('#bizPickList input:checked')].map(i => i.value);
+function renderPick(checked) {
+  $('bizPickList').innerHTML = D.businesses.map(b => `<label><input type="checkbox" name="pickBiz" value="${esc(b.id)}"${checked.includes(b.id) ? ' checked' : ''}><span class="nm${b.id === PK.here ? ' here' : ''}" title="${esc(b.name)}">${esc(b.name)}</span><span class="mk"></span></label>`).join('');
+  updatePick();
+}
+// レ点を付け外ししたとき：「＋足す」「－外す」（変更の窓だけ）と、1つも無いときの知らせ・保存ボタン
+function updatePick() {
+  const on = new Set(pickedBiz());
+  document.querySelectorAll('#bizPickList label').forEach(l => {
+    const id = l.querySelector('input').value, mk = l.querySelector('.mk');
+    const add = PK.before && on.has(id) && !PK.before.includes(id), del = PK.before && !on.has(id) && PK.before.includes(id);
+    mk.className = 'mk' + (add ? ' add' : del ? ' del' : '');
+    mk.textContent = add ? '＋足す' : del ? '－外す' : '';
+  });
+  const none = on.size === 0, help = $('bizPickHelp');
+  help.className = 'pick-help' + (none ? ' bad' : '');
+  help.innerHTML = none ? '少なくとも1つのパネルを選んでください（全部外すと保存できません）'
+    : multiPanel() ? 'レ点を付けたパネルに出ます。新しく付けたパネルでは一覧の最後に入ります。<b>青い太字</b>は今開いているパネルです。'
+    : '出すパネルを1つ選びます。<b>青い太字</b>は今開いているパネルです。';
+  $('toolSaveBtn').disabled = none;
+}
+$('bizPickList').addEventListener('change', ev => {
+  // 1つだけ選べるとき（移し替えの前・古い GAS）は、付けたもの以外を外す
+  if (!multiPanel() && ev.target.checked) document.querySelectorAll('#bizPickList input').forEach(i => { if (i !== ev.target) i.checked = false; });
+  updatePick();
+});
+
 function openToolDlg(toolId) {
   const f = $('toolForm'), t = toolId ? toolById(toolId) : null, sp = t ? specOf(t.id) : {};
   $('toolDlgTitle').textContent = t ? 'ツールの変更' : 'ツールの登録';
-  f.businessId.innerHTML = D.businesses.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
   f.type.innerHTML = D.toolTypes.map(x => `<option>${esc(x)}</option>`).join('');
-  // 変更のとき：今のパネルに出ていればそのパネル、出ていなければ一番前のパネル。業務を変えると、このパネルのつながりを付け替える
+  // 窓を開いたパネル（古い GAS のときは、業務を変えるとこのパネルのつながりを付け替える）
   const from = t ? (isLinked(t.id, S.sel) ? S.sel : (panelsOf(t.id)[0] || '')) : '';
-  f.businessId.value = t ? (from || S.sel) : S.sel;
   f.dataset.from = from;
+  PK.here = S.sel;
+  PK.before = t ? panelsOf(t.id) : null;
+  // 変更：出ているパネルにレ点（1つだけ選べるときは開いたパネル）。登録：開いたパネルにレ点
+  renderPick(t ? (multiPanel() ? PK.before : (from ? [from] : [])) : (S.sel ? [S.sel] : []));
   f.type.value = t ? t.type : D.toolTypes[0];
   f.name.value = t ? t.name : ''; f.url.value = t ? t.url : ''; f.source.value = t ? t.source : '';
   f.purpose.value = sp.purpose || ''; f.data.value = sp.data || ''; f.usage.value = sp.usage || ''; f.reason.value = '';
   f.dataset.id = t ? t.id : '';
   f.dataset.prevUrl = f.url.value;
+  f.dataset.dupOk = '';
+  checkDup();
   $('toolDelBtn').hidden = !t;
   $('toolErr').textContent = '';
   $('toolDlg').showModal();
@@ -473,21 +535,59 @@ function openToolDlg(toolId) {
 $('toolForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const f = ev.target;
+  const bids = pickedBiz();
+  if (!bids.length) { updatePick(); return; }
   if (!f.reportValidity()) return;
+  // businessId：今までの形（古い GAS 用）。今のパネルにレ点があればそのパネル、無ければ一番前のパネル
+  const main = bids.includes(S.sel) ? S.sel : bids[0];
   $('toolSaveBtn').disabled = true; $('toolErr').textContent = '';
   try {
     await call('saveTool', {
-      tool: { id: f.dataset.id || '', businessId: f.businessId.value, type: f.type.value, name: f.name.value, url: f.url.value, source: f.source.value },
+      tool: { id: f.dataset.id || '', businessId: main, businessIds: bids, type: f.type.value, name: f.name.value, url: f.url.value, source: f.source.value },
       spec: { purpose: f.purpose.value, data: f.data.value, usage: f.usage.value },
       reason: f.reason.value,
       fromBusinessId: f.dataset.from || '',
     });
     $('toolDlg').close();
-    S.sel = f.businessId.value;
+    S.sel = main;
     toast('保存しました');
     await load();
   } catch (e) { $('toolErr').textContent = e.message; }
-  finally { $('toolSaveBtn').disabled = false; }
+  finally { updatePick(); }
+});
+
+/* ---------- 同じ URL のツールがもうあるとき（登録の窓だけ） ---------- */
+// 開く先の URL が、もうあるツールの URL と完全に一致したときだけ知らせる（? の後ろが違えば別の URL）。
+// 「そのツールをこのパネルにも出す」：そのツールに今のパネルのつながりを足して窓を閉じる／「別のツールとして登録」：知らせを閉じて登録する
+function checkDup() {
+  const f = $('toolForm'), u = f.url.value.trim(), box = $('dupNote');
+  const hits = !f.dataset.id && u && u !== f.dataset.dupOk ? D.tools.filter(t => String(t.url || '').trim() === u) : [];
+  box.hidden = !hits.length;
+  if (!hits.length) { box.innerHTML = ''; return; }
+  const here = bizName(PK.here);
+  box.innerHTML = hits.map(t => {
+    const ps = panelsOf(t.id);
+    const where = ps.length ? `出ているパネル：${ps.map(bizName).join('・')}` : 'どのパネルにも出ていません';
+    const btn = !multiPanel() ? ''
+      : ps.includes(PK.here) ? `<button type="button" class="btn small" disabled>「${esc(here)}」にはもう出ています</button>`
+      : `<button type="button" class="btn small primary" data-dup-link="${esc(t.id)}">そのツールを「${esc(here)}」にも出す</button>`;
+    return `<div>同じ URL のツール「${esc(t.name)}」がもうあります（${esc(where)}）。</div>${btn ? `<div class="acts">${btn}</div>` : ''}`;
+  }).join('') + '<div class="acts"><button type="button" class="btn small" data-dup-new>別のツールとして登録</button></div>';
+}
+$('dupNote').addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const f = $('toolForm');
+  if ('dupNew' in b.dataset) { f.dataset.dupOk = f.url.value.trim(); checkDup(); f.requestSubmit(); return; }
+  if (b.dataset.dupLink) {
+    const t = toolById(b.dataset.dupLink);
+    b.disabled = true; $('toolErr').textContent = '';
+    try {
+      await call('linkTool', { toolId: t.id, businessId: PK.here });
+      $('toolDlg').close();
+      toast(`「${t.name}」を「${bizName(PK.here)}」にも出しました`);
+      await load();
+    } catch (e) { $('toolErr').textContent = e.message; b.disabled = false; }
+  }
 });
 // 開く先に Google ドライブのフォルダの URL が入ったら、種類を「フォルダ」にする。
 // フォルダの URL ではなかった欄にフォルダの URL が入ったときだけ動く（そのあと手で別の種類に変えても、戻さない）。
@@ -497,13 +597,15 @@ $('toolForm').url.addEventListener('input', ev => {
   const f = $('toolForm'), now = ev.target.value;
   if (isFolderUrl(now) && !isFolderUrl(f.dataset.prevUrl) && D.toolTypes.includes('フォルダ')) f.type.value = 'フォルダ';
   f.dataset.prevUrl = now;
+  checkDup();
 });
 $('toolDelBtn').onclick = () => { const id = $('toolForm').dataset.id; $('toolDlg').close(); deleteTool(id); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => $('toolDlg').close(); });
 async function deleteTool(id) {
   const t = toolById(id); if (!t) return;
   const ps = panelsOf(id);
-  const where = ps.length > 1 ? `（出ているパネル：${ps.map(bizName).join('・')}。全部のパネルから消えます）` : '';
+  // 出ているパネルを全部並べる（2つ以上なら、全部のパネルから消えることも書く）
+  const where = ps.length ? `（出ているパネル：${ps.map(bizName).join('・')}${ps.length > 1 ? '。全部のパネルから消えます' : ''}）` : '';
   const reason = prompt(`「${t.name}」を削除します${where}。理由があれば書いてください（履歴に残ります）`, '');
   if (reason === null) return;
   await act('deleteTool', { id, reason }, '削除しました');
