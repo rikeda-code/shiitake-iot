@@ -7,6 +7,7 @@
  * ・ツールの登録・変更・削除、業務の追加・名前の変更・削除のたびに「履歴」タブへ1行書き足す（出どころ＝画面）
  * ・1日1回、ツールの「ソースの場所」（GitHub のファイル）のコミットを「履歴」タブへ取り込む（出どころ＝GitHub）
  * ・自動で書いた履歴はあとから手で直せる。元の文章は「自動で書いた内容」の列に残し、「元に戻す」で戻せる
+ * ・業務の並び・業務の中のツールの並びを画面から並べ替えられる（「並び順」だけ書き直す。履歴・更新日時は変えない）
  *
  * ── 保存先のタブ（1行目が見出し。列は見出しの名前で探すので、並べ替えや列の追加をしても動く）──
  *   業務：ID・業務名・並び順・更新日時・更新した人
@@ -81,6 +82,7 @@ function doPost(e) {
       case 'hideHistory':   return json_(hideHistory_(req, me));
       case 'saveMemo':      return json_(saveMemo_(req, me));
       case 'deleteMemo':    return json_(deleteMemo_(req, me));
+      case 'reorder':       return json_(reorder_(req, me));
       default: throw new Error('不明な操作です');
     }
   } catch (err) {
@@ -215,7 +217,7 @@ function load_(me) {
   const bizs = table_('biz').rows, tools = table_('tool').rows, specs = table_('spec').rows, hist = table_('hist').rows, memos = table_('memo').rows;
   const num = v => (v === '' || isNaN(Number(v))) ? 9999 : Number(v);
   return {
-    me: { email: me.email, canEdit: me.canEdit },
+    me: { email: me.email, canEdit: me.canEdit, canReorder: me.canEdit }, // canReorder：この版の GAS は並べ替え（reorder）ができる印
     repo: conf.repo,
     githubImported: conf.imported,
     toolTypes: TOOL_TYPES,
@@ -350,6 +352,42 @@ function deleteTool_(req, me) {
   logHistory_(me, { businessId: row['業務ID'], toolId: row['ID'], op: '削除',
     text: '「' + row['ツール名'] + '」（' + row['種類'] + (where ? '・' + where : '') + '）を削除' + (reason ? '：' + reason : '') });
   return { id: row['ID'] };
+}
+
+/* ===================== 並べ替え ===================== */
+
+// req.kind：'biz'（業務の並び）か 'tool'（req.businessId の業務の中のツールの並び）
+// req.ids：並べたい順の ID（全部）。「並び順」を 1,2,3… で書き直す。
+// 履歴は残さず、「更新日時」「更新した人」も変えない（カードの「最終更新」が並べ替えで変わらないように）。
+// シートの ID と合わないとき（ほかの人が足した・消した・移した）は何も書かない
+function reorder_(req, me) {
+  const ids = Array.isArray(req.ids) ? req.ids.map(v => String(v)) : null;
+  if (!ids || !ids.length) throw new Error('並び順が送られてきませんでした');
+  let t, rows;
+  if (req.kind === 'biz') {
+    t = table_('biz');
+    rows = t.rows.filter(r => r['ID'] !== '');
+  } else if (req.kind === 'tool') {
+    const bid = String(req.businessId || '');
+    if (!findBy_(table_('biz'), 'ID', bid)) throw new Error('ほかの人が変えたので読み直します');
+    t = table_('tool');
+    rows = t.rows.filter(r => r['ID'] !== '' && r['業務ID'] === bid);
+  } else {
+    throw new Error('並べ替えるものが分かりません');
+  }
+  const byId = {};
+  rows.forEach(r => { byId[r['ID']] = r; });
+  const uniq = {};
+  ids.forEach(id => { uniq[id] = true; });
+  if (ids.length !== rows.length || Object.keys(uniq).length !== ids.length || ids.some(id => !byId[id])) {
+    throw new Error('ほかの人が変えたので読み直します');
+  }
+  let changed = 0;
+  ids.forEach((id, i) => {
+    const row = byId[id];
+    if (row['並び順'] !== String(i + 1)) { t.update(row, { '並び順': i + 1 }); changed++; }
+  });
+  return { changed: changed };
 }
 
 /* ===================== 履歴（手で書く・直す） ===================== */
