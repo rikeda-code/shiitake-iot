@@ -8,6 +8,14 @@ const crypto = require('crypto');
 
 const DEFAULT_BRANCH = 'claude/gallant-hopper-GeggO'; // このリポジトリの GitHub 上のデフォルトのブランチ（main ではない）
 const GS_PATH =path.join(__dirname, '..', '..', 'gas', 'info-hub-webapp.gs');
+// --links を付けて動かすと、移し替えたあとの形（「ツール_業務」タブがある）で動かす。
+// そのときは makeEnv が、ツールタブの「業務ID」「並び順」から「ツール_業務」タブを作り（toolLinksMigrate と同じ1対1）、
+// ツールタブの2列は移し替えたときの値のまま残す（GAS はもう読まない・書かない）。
+// rowsOf('ツール') は、前からのテストがそのまま使えるよう「業務ID」「並び順」を「ツール_業務」タブの値（一番前のパネル）で返す。
+// ツールタブそのものを見たいときは rawRowsOf を使う
+const LINKS_ARG = process.argv.includes('--links');
+const LINK_TAB = 'ツール_業務';
+const LINK_HEAD = ['ツールID', '業務ID', '並び順'];
 
 // 実際のタブの見出し（並びも実物どおり）
 const HEADERS = {
@@ -55,16 +63,31 @@ function sheetValue(v, RealmDate) {
 function fakeSheet(rows, RealmDate) {
   const sv = v => sheetValue(v, RealmDate);
   const data = rows.map(r => r.map(sv));
-  const width = () => Math.max(...data.map(r => r.length));
+  const width = () => Math.max(0, ...data.map(r => r.length));
+  const put = (r, c, v) => { while (data.length < r) data.push([]); while (data[r - 1].length < c) data[r - 1].push(''); data[r - 1][c - 1] = v; };
   return {
     data,
     getDataRange: () => ({ getValues: () => data.map(r => { const a = r.slice(); while (a.length < width()) a.push(''); return a; }) }),
-    getRange: (r, c) => ({ setValue: v => { while (data.length < r) data.push([]); while (data[r - 1].length < c) data[r - 1].push(''); data[r - 1][c - 1] = sv(v); } }),
+    getRange: (r, c, nr, nc) => ({
+      setValue: v => put(r, c, sv(v)),
+      // setValues は数式・日時の読み替えをしない（本物も、値そのものとして入る。数字の文字は数値になる）
+      setValues: vals => {
+        if (vals.length !== (nr || 1) || vals.some(row => row.length !== (nc || 1))) throw new Error('setValues の大きさが範囲と合いません');
+        vals.forEach((row, i) => row.forEach((v, j) => put(r + i, c + j, typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v)));
+      },
+    }),
     // 人がシートに手で打ち込んだのと同じに入れる（テスト用）
     type: (r, c, v) => { data[r - 1][c - 1] = sv(v); },
     appendRow: arr => { data.push(arr.map(sv)); },
     deleteRow: r => { data.splice(r - 1, 1); },
   };
+}
+
+// ツールタブ（見出しつきの行）から「ツール_業務」タブの行を作る（toolLinksMigrate と同じ1対1。業務ID が空の行は写さない）
+function linksFromTools(toolRows) {
+  const [head, ...rest] = toolRows;
+  const i = h => head.indexOf(h);
+  return [LINK_HEAD].concat(rest.filter(r => r[i('ID')] && r[i('業務ID')]).map(r => [r[i('ID')], r[i('業務ID')], r[i('並び順')]]));
 }
 
 const JST = 9 * 3600e3;
@@ -76,11 +99,26 @@ function formatDate(d, tz, fmt) {
 }
 
 // opts.users：{ トークン: メール }（'expired' は期限切れ）・opts.commits：{ ファイルのパス: [GitHub のコミット] }・opts.githubFail：[失敗させるパス]
+// opts.linkTab：true＝「ツール_業務」タブを作る（opts.sheets に無ければツールタブから作る）／false＝作らない／省略＝ --links のときだけ作る
 function makeEnv(opts) {
   opts = opts || {};
   const raw = Object.assign(seedSheets(), opts.sheets || {});
+  const linkMode = opts.linkTab === undefined ? LINKS_ARG : !!opts.linkTab;
+  if (linkMode && !raw[LINK_TAB]) raw[LINK_TAB] = linksFromTools(raw['ツール']);
+  if (!linkMode) delete raw[LINK_TAB];
   const sheets = {};
-  const calls = { lookup: 0, github: [] };
+  const calls = { lookup: 0, github: [], inserted: [], copied: [] };
+  // タブに名前を付けて登録し、copyTo（控えを作る）を付ける。控えは中身をそのまま写す（値の読み替えはしない）
+  const addApi = (name, sh) => {
+    sheets[name] = sh;
+    sh.copyTo = () => {
+      const c = fakeSheet([], null);
+      sh.data.forEach(r => c.data.push(r.slice()));
+      c.setName = n => { if (sheets[n]) throw new Error('同じ名前のタブがあります：' + n); calls.copied.push([name, n]); addApi(n, c); return c; };
+      return c;
+    };
+    return sh;
+  };
   const cache = {};
   const UrlFetchApp = {
     fetch(url, o) {
@@ -108,7 +146,14 @@ function makeEnv(opts) {
     console: { log: () => {} },
     UrlFetchApp,
     SpreadsheetApp: {
-      openById: id => { if (id !== '1nnK4G_L_RbJMvhDmlxsdUnqMjmbc8QFyTKI7EBbIP6g') throw new Error('違うファイル'); return { getSheetByName: n => sheets[n] || null }; },
+      openById: id => {
+        if (id !== '1nnK4G_L_RbJMvhDmlxsdUnqMjmbc8QFyTKI7EBbIP6g') throw new Error('違うファイル');
+        const ss = {
+          getSheetByName: n => sheets[n] || null,
+          insertSheet: n => { if (sheets[n]) throw new Error('同じ名前のタブがあります：' + n); calls.inserted.push(n); return addApi(n, fakeSheet([], RealmDate)); },
+        };
+        return ss;
+      },
       flush: () => {},
     },
     CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
@@ -125,15 +170,27 @@ function makeEnv(opts) {
   };
   vm.createContext(ctx);
   const RealmDate = vm.runInContext('Date', ctx);
-  Object.keys(raw).forEach(k => { sheets[k] = fakeSheet(raw[k], RealmDate); });
+  Object.keys(raw).forEach(k => { addApi(k, fakeSheet(raw[k], RealmDate)); });
   vm.runInContext(fs.readFileSync(GS_PATH, 'utf8'), ctx);
   const post = body => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).content);
   // タブを見出しつきのオブジェクトで読む（日時は表示どおりの文字にする）
-  const rowsOf = name => {
+  const rawRowsOf = name => {
     const [head, ...rest] = sheets[name].data;
     return rest.map(r => Object.fromEntries(head.map((h, i) => [h, Object.prototype.toString.call(r[i]) === '[object Date]' ? formatDate(r[i], '', 'yyyy-MM-dd HH:mm') : (r[i] === undefined ? '' : r[i])])));
   };
-  return { ctx, sheets, calls, post, rowsOf };
+  // 「ツール_業務」タブがあるときのツールタブ：業務ID・並び順は「ツール_業務」タブの一番前のパネル（業務の並び順で一番前）のもの
+  const rowsOf = name => {
+    const rows = rawRowsOf(name);
+    if (name !== 'ツール' || !linkMode || !sheets[LINK_TAB]) return rows;
+    const bizOrder = {};
+    rawRowsOf('業務').forEach(b => { bizOrder[b['ID']] = Number(b['並び順']); });
+    const links = rawRowsOf(LINK_TAB).filter(l => l['ツールID'] !== '');
+    return rows.map(r => {
+      const mine = links.filter(l => l['ツールID'] === r['ID']).sort((a, b) => (bizOrder[a['業務ID']] - bizOrder[b['業務ID']]) || (Number(a['並び順']) - Number(b['並び順'])));
+      return Object.assign({}, r, mine.length ? { '業務ID': mine[0]['業務ID'], '並び順': mine[0]['並び順'] } : { '業務ID': '', '並び順': '' });
+    });
+  };
+  return { ctx, sheets, calls, post, rowsOf, rawRowsOf, linkMode };
 }
 
 // GitHub の API が返す形のコミット
@@ -153,4 +210,4 @@ function finish() {
   process.exit(ng ? 1 : 0);
 }
 
-module.exports = { makeEnv, commit, check, finish, HEADERS, formatDate };
+module.exports = { makeEnv, commit, check, finish, HEADERS, formatDate, LINKS_ARG, LINK_TAB, LINK_HEAD };

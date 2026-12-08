@@ -11,6 +11,7 @@
 //  - 読むブランチ：sha=main を付ける（デフォルトのブランチは main ではない）・「設定」タブの「GitHubブランチ」を使う
 //  - 「=」で始まる文字が数式にならない／見出しの列の並びが変わっても動く
 // 実行：node tests/info-hub/verify_gas_info_hub.js
+//       --links を付けると、「ツール_業務」タブがある形（移し替えたあと）で同じテストを動かす（gas_harness.js の説明を参照）
 const { makeEnv, commit, check, finish, HEADERS } = require('./gas_harness');
 
 const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside: 'someone@gmail.com' };
@@ -113,7 +114,10 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const dup = env.post(Object.assign({ action: 'saveBusiness', name: '出荷・在庫' }, K));
   check('同じ名前の業務は断る', dup.status === 'error', dup);
   const delBiz = env.post(Object.assign({ action: 'deleteBusiness', id: 'b2' }, K));
-  check('ツールが残っている業務は消せない', delBiz.status === 'error' && /ツールが残って/.test(delBiz.message), delBiz);
+  if (!env.linkMode) check('ツールが残っている業務は消せない', delBiz.status === 'error' && /ツールが残って/.test(delBiz.message), delBiz);
+  // 「ツール_業務」タブがあるとき（決めたこと5）：ツールは消さず、その業務とのつながりだけ外す
+  else check('（ツール_業務あり）ツールが残っている業務も消せ、ツールは残ってつながりだけ外れる', delBiz.status === 'ok' && delBiz.unlinked === 3
+    && ['t05', 't06'].every(id => env.rowsOf('ツール').some(t => t['ID'] === id && t['業務ID'] === '')) && !env.rawRowsOf('ツール_業務').some(l => l['業務ID'] === 'b2'), delBiz);
   const delEmpty = env.post(Object.assign({ action: 'deleteBusiness', id: nb.id }, K));
   check('空の業務は消せて、履歴に残る', delEmpty.status === 'ok' && env.rowsOf('履歴').slice(-1)[0]['内容'] === '業務「経営・組織」を削除');
 }

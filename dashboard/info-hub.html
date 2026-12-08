@@ -220,6 +220,7 @@ async function call(action, body) {
 async function load() {
   try {
     D = await call('load');
+    normalizeLinks();
     S.moved = '';
     rememberSheetOrder();
     if (!S.sel || !D.businesses.some(b => b.id === S.sel)) S.sel = D.businesses[0] ? D.businesses[0].id : null;
@@ -249,14 +250,31 @@ function toast(msg, bad, sticky) {
   clearTimeout(toastTimer); if (!sticky) toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 2500);
 }
 
+/* ---------- ツールとパネル（業務）のつながり ---------- */
+// D.links：[{ toolId, businessId, order }]。配列の順が、業務の中のツールの並び（並べ替えはこの配列の中で入れ替える）。
+// GAS が links を返さないとき（再デプロイ前の GAS）は、今までどおりツールの businessId と並び順から作る
+function normalizeLinks() {
+  const ids = new Set(D.tools.map(t => t.id)), bizs = new Set(D.businesses.map(b => b.id));
+  const src = Array.isArray(D.links) ? D.links
+    : D.tools.filter(t => t.businessId).map(t => ({ toolId: t.id, businessId: t.businessId, order: t.order }));
+  D.links = src.filter(l => ids.has(l.toolId) && bizs.has(l.businessId)).map(l => ({ toolId: l.toolId, businessId: l.businessId, order: l.order, key: l.businessId + '|' + l.toolId }));
+}
+// 履歴の行のうち、パネルの中の足した・外したの行（そのパネルの履歴にだけ出す）
+const LINK_OPS = ['パネルに追加', 'パネルから外す'];
+const isLinked = (tid, bid) => D.links.some(l => l.toolId === tid && l.businessId === bid);
+// パネル（業務）の履歴に出す行：その業務の行と、今そのパネルに出ているツールの行（ツールの変更・GitHub 取込は1行で、出ている全部のパネルに出す）
+const inPanel = (h, bid) => h.businessId === bid || (!!h.toolId && !LINK_OPS.includes(h.op) && isLinked(h.toolId, bid));
+const panelsOf = tid => D.links.filter(l => l.toolId === tid).map(l => l.businessId).filter((b, i, a) => a.indexOf(b) === i);
+
 /* ---------- 表示 ---------- */
 const canEdit = () => !!(D && D.me.canEdit);
-const toolsOf = bid => D.tools.filter(t => t.businessId === bid);
+const toolById = tid => D.tools.find(t => t.id === tid);
+const toolsOf = bid => D.links.filter(l => l.businessId === bid).map(l => toolById(l.toolId)).filter(Boolean);
 const specOf = tid => D.specs.find(s => s.toolId === tid) || { purpose: '', data: '', usage: '' };
 const bizName = bid => (D.businesses.find(b => b.id === bid) || {}).name || '';
-const toolName = tid => (D.tools.find(t => t.id === tid) || {}).name || '';
+const toolName = tid => (toolById(tid) || {}).name || '';
 const lastUpdated = bid => {
-  const ds = D.history.filter(h => h.businessId === bid && !h.hidden).map(h => h.at).concat(toolsOf(bid).map(t => t.updatedAt)).filter(Boolean).sort();
+  const ds = D.history.filter(h => inPanel(h, bid) && !h.hidden).map(h => h.at).concat(toolsOf(bid).map(t => t.updatedAt)).filter(Boolean).sort();
   return ds.length ? ds[ds.length - 1].slice(0, 10) : '—';
 };
 const matchQ = t => {
@@ -272,9 +290,10 @@ const badge = type => `<span class="badge b-${esc(type)}">${esc(TYPE_LABEL[type]
 // 並べ替えのボタンを出すか：編集できる人で、GAS が並べ替えに対応していて（再デプロイ済み）、絞り込み・検索をしていないとき
 const canReorder = () => canEdit() && !!D.me.canReorder && S.filter === 'すべて' && !S.q;
 // 並べ替えのボタン（kind：'biz' は ← →、'tool' は ↑ ↓。i 番目／全 n 件。先頭・最後の向きは押せない。保存中も押せる）
-const mvBtns = (kind, id, i, n) => {
+// bid：ツールのときは、どの業務の中の並びか（1つのツールが複数の業務に出ることがあるため）
+const mvBtns = (kind, id, i, n, bid) => {
   const lab = kind === 'biz' ? [['←', '前へ'], ['→', '後ろへ']] : [['↑', '上へ'], ['↓', '下へ']];
-  return `<span class="mv">${[-1, 1].map((dir, k) => `<button type="button" data-mv="${kind}" data-id="${esc(id)}" data-dir="${dir}" title="${lab[k][1]}" aria-label="${lab[k][1]}"${
+  return `<span class="mv">${[-1, 1].map((dir, k) => `<button type="button" data-mv="${kind}" data-id="${esc(id)}"${bid ? ` data-bid="${esc(bid)}"` : ''} data-dir="${dir}" title="${lab[k][1]}" aria-label="${lab[k][1]}"${
     (dir < 0 ? i === 0 : i === n - 1) ? ' disabled' : ''}>${lab[k][0]}</button>`).join('')}</span>`;
 };
 // カードが縦1列に並んでいるときは、カードのボタンを ↑ ↓ にする（画面の幅ではなく、実際の並びで決める）
@@ -347,7 +366,7 @@ function paneTools(b) {
   if (!ts.length) return '<div class="pane"><div class="empty">ツールはまだありません</div></div>';
   const mv = canReorder();
   return '<div class="pane">' + ts.map((t, i) => `<div class="tbox${t.id === S.moved ? ' moved' : ''}" data-tool="${esc(t.id)}">
-      <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length) : ''}</div>
+      <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length, b.id) : ''}</div>
       <div class="where">${esc(t.url || '（開く先の URL 未登録）')}${t.source ? '<br>ソース：' + esc(t.source) : ''}</div>
       <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${canEdit() ? `
         <button class="btn small" data-tool-edit="${esc(t.id)}">変更</button>
@@ -379,7 +398,7 @@ function paneSpec(b) {
 }
 
 function paneHistory(b) {
-  const all = D.history.filter(h => h.businessId === b.id);
+  const all = D.history.filter(h => inPanel(h, b.id));
   const hiddenCount = all.filter(h => h.hidden).length;
   const rows = all.filter(h => S.showHidden || !h.hidden);
   const ed = canEdit();
@@ -434,11 +453,14 @@ function paneMemo(b) {
 
 /* ---------- ツールの登録・変更 ---------- */
 function openToolDlg(toolId) {
-  const f = $('toolForm'), t = toolId ? D.tools.find(x => x.id === toolId) : null, sp = t ? specOf(t.id) : {};
+  const f = $('toolForm'), t = toolId ? toolById(toolId) : null, sp = t ? specOf(t.id) : {};
   $('toolDlgTitle').textContent = t ? 'ツールの変更' : 'ツールの登録';
   f.businessId.innerHTML = D.businesses.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
   f.type.innerHTML = D.toolTypes.map(x => `<option>${esc(x)}</option>`).join('');
-  f.businessId.value = t ? t.businessId : S.sel;
+  // 変更のとき：今のパネルに出ていればそのパネル、出ていなければ一番前のパネル。業務を変えると、このパネルのつながりを付け替える
+  const from = t ? (isLinked(t.id, S.sel) ? S.sel : (panelsOf(t.id)[0] || '')) : '';
+  f.businessId.value = t ? (from || S.sel) : S.sel;
+  f.dataset.from = from;
   f.type.value = t ? t.type : D.toolTypes[0];
   f.name.value = t ? t.name : ''; f.url.value = t ? t.url : ''; f.source.value = t ? t.source : '';
   f.purpose.value = sp.purpose || ''; f.data.value = sp.data || ''; f.usage.value = sp.usage || ''; f.reason.value = '';
@@ -458,6 +480,7 @@ $('toolForm').addEventListener('submit', async ev => {
       tool: { id: f.dataset.id || '', businessId: f.businessId.value, type: f.type.value, name: f.name.value, url: f.url.value, source: f.source.value },
       spec: { purpose: f.purpose.value, data: f.data.value, usage: f.usage.value },
       reason: f.reason.value,
+      fromBusinessId: f.dataset.from || '',
     });
     $('toolDlg').close();
     S.sel = f.businessId.value;
@@ -478,8 +501,10 @@ $('toolForm').url.addEventListener('input', ev => {
 $('toolDelBtn').onclick = () => { const id = $('toolForm').dataset.id; $('toolDlg').close(); deleteTool(id); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => $('toolDlg').close(); });
 async function deleteTool(id) {
-  const t = D.tools.find(x => x.id === id); if (!t) return;
-  const reason = prompt(`「${t.name}」を削除します。理由があれば書いてください（履歴に残ります）`, '');
+  const t = toolById(id); if (!t) return;
+  const ps = panelsOf(id);
+  const where = ps.length > 1 ? `（出ているパネル：${ps.map(bizName).join('・')}。全部のパネルから消えます）` : '';
+  const reason = prompt(`「${t.name}」を削除します${where}。理由があれば書いてください（履歴に残ります）`, '');
   if (reason === null) return;
   await act('deleteTool', { id, reason }, '削除しました');
 }
@@ -490,22 +515,24 @@ async function deleteTool(id) {
 // 送るのは1つずつ（同時に2つ送らない）。送っている間に押されたら、終わってから最新の並びをもう1回送る。
 // 失敗したら、まとめていた分も捨ててシートの並び（最後に読んだ・保存できた並び）に戻し、エラーを出して読み直す
 const REORDER_WAIT = 1000;
-const RO = { dirty: new Set(), timer: 0, busy: false, sheetBiz: [], sheetTools: [] };
+const RO = { dirty: new Set(), timer: 0, busy: false, sheetBiz: [], sheetLinks: [] };
 const reorderPending = () => RO.dirty.size > 0 || RO.busy || !!RO.timer;
 // シートの並びを覚えておく（読み込んだとき）
-function rememberSheetOrder() { RO.sheetBiz = D.businesses.slice(); RO.sheetTools = D.tools.slice(); }
-// arr のうち ids に入っているものだけを ids の順に並べ替える（ほかの物の位置は変えない）
-function placeInOrder(arr, ids) {
-  const set = new Set(ids), byId = new Map(arr.map(x => [x.id, x]));
+function rememberSheetOrder() { RO.sheetBiz = D.businesses.slice(); RO.sheetLinks = D.links.slice(); }
+// arr のうち ids に入っているものだけを ids の順に並べ替える（ほかの物の位置は変えない）。keyOf：並べるものの ID
+function placeInOrder(arr, ids, keyOf) {
+  keyOf = keyOf || (x => x.id);
+  const set = new Set(ids), byId = new Map(arr.map(x => [keyOf(x), x]));
   let k = 0;
-  return arr.map(x => set.has(x.id) ? byId.get(ids[k++]) : x);
+  return arr.map(x => set.has(keyOf(x)) ? byId.get(ids[k++]) : x);
 }
 // 送る中身は、送るときの最新の並び
 const reorderBody = key => key === 'biz'
   ? { kind: 'biz', ids: D.businesses.map(b => b.id) }
   : { kind: 'tool', businessId: key.slice(5), ids: toolsOf(key.slice(5)).map(t => t.id) };
 
-function move(kind, id, dir) {
+// bid：ツールのときは、どの業務の中で動かすか
+function move(kind, id, dir, bid) {
   if (!canReorder()) return;
   let key;
   if (kind === 'biz') {
@@ -514,12 +541,11 @@ function move(kind, id, dir) {
     [a[i], a[j]] = [a[j], a[i]];
     key = 'biz';
   } else {
-    const t = D.tools.find(x => x.id === id); if (!t) return;
-    const mine = toolsOf(t.businessId), i = mine.indexOf(t), other = mine[i + dir];
-    if (!other) return;
-    const ai = D.tools.indexOf(t), bi = D.tools.indexOf(other);
-    [D.tools[ai], D.tools[bi]] = [D.tools[bi], D.tools[ai]];
-    key = 'tool:' + t.businessId;
+    const mine = D.links.filter(l => l.businessId === bid), i = mine.findIndex(l => l.toolId === id), other = mine[i + dir];
+    if (i < 0 || !other) return;
+    const ai = D.links.indexOf(mine[i]), bi = D.links.indexOf(other);
+    [D.links[ai], D.links[bi]] = [D.links[bi], D.links[ai]];
+    key = 'tool:' + bid;
   }
   S.moved = id;
   renderCards(); renderDetail();
@@ -540,14 +566,14 @@ async function flushReorder() {
       const body = reorderBody(key);
       await call('reorder', body);
       if (body.kind === 'biz') RO.sheetBiz = placeInOrder(RO.sheetBiz, body.ids);
-      else RO.sheetTools = placeInOrder(RO.sheetTools, body.ids);
+      else RO.sheetLinks = placeInOrder(RO.sheetLinks, body.ids.map(tid => body.businessId + '|' + tid), l => l.key);
     }
     RO.busy = false;
     if (!reorderPending()) toast('並び順を保存しました');
   } catch (e) {
     clearTimeout(RO.timer);
     RO.timer = 0; RO.dirty.clear(); RO.busy = false;
-    D.businesses = RO.sheetBiz.slice(); D.tools = RO.sheetTools.slice();
+    D.businesses = RO.sheetBiz.slice(); D.links = RO.sheetLinks.slice();
     S.moved = '';
     renderCards(); renderDetail();
     toast(e.message, true);
@@ -575,7 +601,7 @@ document.addEventListener('click', async ev => {
   const el = ev.target.closest('button,article.card');
   if (!el || !D) return;
   const d = el.dataset;
-  if (d.mv) { move(d.mv, d.id, Number(d.dir)); return; }
+  if (d.mv) { move(d.mv, d.id, Number(d.dir), d.bid); return; }
   if (d.filter) { S.filter = d.filter; render(); return; }
   // カードを押す（名前のリンクは除く）→ 詳細を切り替え、詳細の欄が見えていなければそこまでスクロールする
   if (el.tagName === 'ARTICLE' && !ev.target.closest('a')) { S.sel = d.biz; S.editHist = S.editMemo = ''; render(); showDetail(); return; }
@@ -589,7 +615,11 @@ document.addEventListener('click', async ev => {
     return;
   }
   if ('bizDelete' in d) {
-    if (confirm(`業務「${bizName(S.sel)}」を削除しますか？（ツールが残っていると削除できません）`)) await act('deleteBusiness', { id: S.sel }, '削除しました');
+    // 「ツール_業務」タブで動いているときは、ツールは消さずに、この業務とのつながりだけ外す
+    const msg = D.linkTab
+      ? `業務「${bizName(S.sel)}」を削除しますか？（ツールは消えません。この業務にしか出ていないツールは、どのパネルにも出ていないツールになります）`
+      : `業務「${bizName(S.sel)}」を削除しますか？（ツールが残っていると削除できません）`;
+    if (confirm(msg)) await act('deleteBusiness', { id: S.sel }, '削除しました');
     return;
   }
   if (d.histEdit) { S.editHist = d.histEdit; renderDetail(); const ta = $('histText'); if (ta) ta.focus(); return; }
