@@ -53,6 +53,7 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .b-GAS { background: #ffedd5; color: #9a3412; }
 .b-PDF { background: #fee2e2; color: #991b1b; }
 .b-画像 { background: #ede9fe; color: #5b21b6; }
+.b-フォルダ { background: #fef9c3; color: #854d0e; }
 .b-その他 { background: #f3f4f6; color: #374151; }
 #detail { flex: 1 1 400px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 #detail .head { padding: 14px 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -136,7 +137,7 @@ legend { padding: 0 6px; font-weight: 700; }
     </div>
     <label class="field">ツール名<input name="name" required maxlength="100"></label>
     <label class="field">開く先（URL）<input name="url" type="url" maxlength="1000" placeholder="https://">
-      <span class="help">ダッシュボード・スプレッドシート・Apps Script・ドライブの PDF／画像の URL を貼ります。「開く」で新しいタブに出ます。</span></label>
+      <span class="help">ダッシュボード・スプレッドシート・Apps Script・ドライブの PDF／画像／フォルダの URL を貼ります。「開く」で新しいタブに出ます。</span></label>
     <label class="field">ソースの場所（任意）<input name="source" maxlength="300" placeholder="dashboard/〇〇.html や gas/〇〇.gs">
       <span class="help">GitHub のファイルを書くと、そのファイルの変更（コミット）を毎朝、履歴に取り込みます。</span></label>
     <fieldset>
@@ -394,6 +395,7 @@ function openToolDlg(toolId) {
   f.name.value = t ? t.name : ''; f.url.value = t ? t.url : ''; f.source.value = t ? t.source : '';
   f.purpose.value = sp.purpose || ''; f.data.value = sp.data || ''; f.usage.value = sp.usage || ''; f.reason.value = '';
   f.dataset.id = t ? t.id : '';
+  f.dataset.prevUrl = f.url.value;
   $('toolDelBtn').hidden = !t;
   $('toolErr').textContent = '';
   $('toolDlg').showModal();
@@ -415,6 +417,15 @@ $('toolForm').addEventListener('submit', async ev => {
     await load();
   } catch (e) { $('toolErr').textContent = e.message; }
   finally { $('toolSaveBtn').disabled = false; }
+});
+// 開く先に Google ドライブのフォルダの URL が入ったら、種類を「フォルダ」にする。
+// フォルダの URL ではなかった欄にフォルダの URL が入ったときだけ動く（そのあと手で別の種類に変えても、戻さない）。
+// GAS がまだ「フォルダ」を返さないとき（再デプロイ前）は何もしない
+const isFolderUrl = u => String(u || '').includes('drive.google.com/drive/folders/');
+$('toolForm').url.addEventListener('input', ev => {
+  const f = $('toolForm'), now = ev.target.value;
+  if (isFolderUrl(now) && !isFolderUrl(f.dataset.prevUrl) && D.toolTypes.includes('フォルダ')) f.type.value = 'フォルダ';
+  f.dataset.prevUrl = now;
 });
 $('toolDelBtn').onclick = () => { const id = $('toolForm').dataset.id; $('toolDlg').close(); deleteTool(id); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => $('toolDlg').close(); });

@@ -37,7 +37,7 @@
 const INFO_SS_ID = '1nnK4G_L_RbJMvhDmlxsdUnqMjmbc8QFyTKI7EBbIP6g';
 const FIREBASE_API_KEY = 'AIzaSyDUmBcQAHCnWlv5a5Lv7nS5tRBQ-LvVtjo'; // shiitake-iot（拠点シフト表と同じ。公開してよいキー）
 const TZ = 'Asia/Tokyo';
-const TOOL_TYPES = ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'その他'];
+const TOOL_TYPES = ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'];
 const WHO_CACHE_SEC = 600;
 const GITHUB_FIRST_DAYS = 90; // 初めて取り込むときは、さかのぼる日数
 

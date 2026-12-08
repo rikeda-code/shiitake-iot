@@ -4,6 +4,7 @@
 //  - ログインしていなければログイン画面を出す
 //  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
 //  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
+//  - 種類「フォルダ」：色つきのラベル・絞り込みボタン、開く先にドライブのフォルダの URL を入れると種類が「フォルダ」になる（ほかの URL では変わらない）
 //  - GAS のエラーを画面に出す／ツール名などに HTML を入れても文字のまま出る／http(s) 以外の URL はリンクにしない
 // 実行：node tests/info-hub/verify_info_hub_page.js （dashboard の配信はこのテストが自分で行う。ポート 8813）
 const http = require('http');
@@ -25,7 +26,7 @@ function baseData(canEdit) {
     me: { email: canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com', canEdit },
     repo: 'rikeda-code/shiitake-iot',
     githubImported: '2026-12-04 05:00',
-    toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'その他'],
+    toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'],
     businesses: [['b1', '収穫管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽']].map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '', updatedBy: '' })),
     tools: [
       T('t01', 'b1', 'ダッシュボード', '収穫状況ダッシュボード Plus', 'https://shiitake-iot.web.app/harvest-v2.html', 'dashboard/harvest-v2.html', 1),
@@ -217,6 +218,68 @@ async function open(browser, opt) {
       await page.waitForTimeout(200);
       const mm = posts.find(p => p.action === 'saveMemo');
       check('メモを保存する', mm && mm.businessId === 'b2' && mm.text === '来月の棚卸しで確認' && !mm.id, mm);
+      await page.close();
+    }
+
+    /* ---- 種類「フォルダ」 ---- */
+    {
+      // 実際に登録されているフォルダ（収穫管理表フォルダ）を「フォルダ」にした状態
+      const d = baseData(true);
+      d.tools.push({ id: 't4247fb4513', businessId: 'b1', type: 'フォルダ', name: '収穫管理表フォルダ', url: 'https://drive.google.com/drive/folders/1PU6S5OGTJgaQ6hP07aaGmcNfGS1Kuxf4', source: '', order: 5, updatedAt: '', updatedBy: '' });
+      const { page, posts } = await open(browser, { canEdit: true, data: d });
+      await page.waitForSelector('article.card');
+      const chips = await page.$$eval('.chip', els => els.map(e => e.textContent));
+      check('フォルダ：絞り込みボタンが「画像」と「その他」の間に出る', chips.join(',') === 'すべて,ダッシュボード,スプレッドシート,GAS,PDF,画像,フォルダ,その他', chips);
+      const lab = await page.$eval('article.card[data-biz="b1"] .badge.b-フォルダ', e => [e.textContent, getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+      check('フォルダ：ラベルは黄色（背景 #fef9c3・文字 #854d0e）', lab[0] === 'フォルダ' && lab[1] === 'rgb(254, 249, 195)' && lab[2] === 'rgb(133, 77, 14)', lab);
+      const gasLab = await page.$eval('article.card[data-biz="b1"] .badge.b-GAS', e => getComputedStyle(e).backgroundColor);
+      check('フォルダ：GAS のラベル（オレンジ）とは色が違う', gasLab !== lab[1], gasLab);
+      await page.click('.chip[data-filter="フォルダ"]');
+      const fCards = await page.$$eval('article.card', els => els.map(e => e.querySelector('h2').textContent + ':' + e.querySelectorAll('.trow').length));
+      check('フォルダ：絞り込むと、フォルダのある業務だけが出る', JSON.stringify(fCards) === JSON.stringify(['収穫管理:1']), fCards);
+      check('フォルダ：「開く」でフォルダが新しいタブに出る', await page.$eval('article.card[data-biz="b1"] a.open', a => a.href + '|' + a.target) === 'https://drive.google.com/drive/folders/1PU6S5OGTJgaQ6hP07aaGmcNfGS1Kuxf4|_blank');
+      await page.click('.chip[data-filter="すべて"]');
+
+      // 入力画面：URL を入れたときの種類の自動切り替え
+      await page.click('[data-tool-new]');
+      check('入力画面：開く先の説明に「フォルダ」が入っている', (await page.textContent('#toolForm .help')).includes('ドライブの PDF／画像／フォルダの URL'));
+      const sel = () => page.inputValue('#toolForm [name=type]');
+      await page.selectOption('#toolForm [name=type]', 'スプレッドシート');
+      await page.fill('#toolForm [name=url]', 'https://docs.google.com/spreadsheets/d/1nnK4G_L_RbJMvhDmlxsdUnqMjmbc8QFyTKI7EBbIP6g/edit');
+      check('入力画面：フォルダ以外の URL では種類を変えない', await sel() === 'スプレッドシート', await sel());
+      await page.fill('#toolForm [name=url]', 'https://drive.google.com/drive/folders/1WjzId59AFIVeQRt8oo6UmAA7zEjKmrY0');
+      check('入力画面：ドライブのフォルダの URL を入れると種類が「フォルダ」になる', await sel() === 'フォルダ', await sel());
+      await page.selectOption('#toolForm [name=type]', 'その他');
+      await page.type('#toolForm [name=url]', '?usp=sharing');
+      check('入力画面：そのあと手で変えた種類は、URL を書き足しても戻さない', await sel() === 'その他', await sel());
+      await page.fill('#toolForm [name=url]', '');
+      await page.type('#toolForm [name=url]', 'https://drive.google.com/drive/folders/abc');
+      check('入力画面：1文字ずつ打ち込んでも、フォルダの URL になった所で「フォルダ」になる', await sel() === 'フォルダ', await sel());
+      await page.fill('#toolForm [name=name]', '担当号機収穫管理フォルダ');
+      await page.click('#toolSaveBtn');
+      await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
+      const sv = posts.find(p => p.action === 'saveTool');
+      check('入力画面：「フォルダ」で保存を送る', sv && sv.tool.type === 'フォルダ' && sv.tool.url === 'https://drive.google.com/drive/folders/abc', sv);
+
+      // 今「スプレッドシート」で登録されているフォルダを開いても、種類はそのまま（URL を入れたときだけ動く）
+      d.tools.push({ id: 'ta955f1494c', businessId: 'b1', type: 'スプレッドシート', name: '担当号機収穫管理フォルダ', url: 'https://drive.google.com/drive/folders/1WjzId59AFIVeQRt8oo6UmAA7zEjKmrY0', source: '', order: 6, updatedAt: '', updatedBy: '' });
+      await page.waitForTimeout(200);
+      await page.evaluate(() => load());
+      await page.click('article.card[data-biz="b1"] [data-pick]');
+      await page.click('[data-tool-edit="ta955f1494c"]');
+      check('変更の画面を開いただけでは、種類を変えない', await sel() === 'スプレッドシート', await sel());
+      await page.click('#toolDlg [data-close]');
+      await page.close();
+    }
+    {
+      // GAS を再デプロイする前（種類の一覧に「フォルダ」がない）なら、フォルダの URL でも種類を変えない
+      const d = baseData(true);
+      d.toolTypes = d.toolTypes.filter(t => t !== 'フォルダ');
+      const { page } = await open(browser, { canEdit: true, data: d });
+      await page.waitForSelector('article.card');
+      await page.click('[data-tool-new]');
+      await page.fill('#toolForm [name=url]', 'https://drive.google.com/drive/folders/abc');
+      check('GAS が「フォルダ」を返さないときは、種類を変えない（空にしない）', await page.inputValue('#toolForm [name=type]') === 'ダッシュボード');
       await page.close();
     }
 
