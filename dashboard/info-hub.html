@@ -750,9 +750,162 @@ async function flushReorder() {
     await load();
   }
 }
+/* ---------- ツール一覧（行＝ツール、列＝業務。✓ で付け外し） ---------- */
+// 行の並び：種類のまとまり（種類の並び）→ 名前順。どのパネルにも出ていないツールは一番下にまとめる。
+// 並びは開いたときに決めて、閉じるまで動かさない（✓ を外して0個になっても、その場に残る）。
+// 付け外しは押したらすぐ画面に出し、最後に押してから LIST_WAIT たったら、まとめて1回 setLinks で送る（送るのは1つずつ）。
+// 失敗したら、まだ送っていない分も捨ててシートのつながり（最後に読んだ・保存できたつながり）に戻し、理由を出して読み直す
+const LIST_WAIT = 1000;
+const LS = { open: false, rows: null, base: new Set(), pending: new Map(), inflight: null, timer: 0, busy: false, sheetLinks: [], q: '' };
+const listPending = () => LS.pending.size > 0 || LS.busy || !!LS.timer;
+// ✓ を押せるか：編集できる人で、GAS が一覧の付け外しに対応していて（toolList）、「ツール_業務」タブで動いているとき
+const listCanToggle = () => canEdit() && !!D.toolList && !!D.linkTab;
+const typeRank = type => { const i = D.toolTypes.indexOf(type); return i < 0 ? D.toolTypes.length : i; };
+const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'ja');
+// 行の並びを決める。もう決めてあれば、今ある行の場所はそのままにして、新しいツールだけをそのまとまりの名前順の所に入れる（消えたツールは除く）
+function freezeList() {
+  const groupOf = t => panelsOf(t.id).length ? 't:' + t.type : 'orph';
+  if (!LS.rows) {
+    const g = new Map();
+    D.tools.slice().sort((a, b) => (typeRank(a.type) - typeRank(b.type)) || byName(a, b)).forEach(t => {
+      const k = groupOf(t);
+      if (!g.has(k)) g.set(k, []);
+      g.get(k).push(t.id);
+    });
+    // 種類の並び → 最後にどのパネルにも出ていないツール
+    LS.rows = [...g.keys()].filter(k => k !== 'orph').map(k => ({ key: k, type: k.slice(2), ids: g.get(k) }))
+      .concat(g.has('orph') ? [{ key: 'orph', type: '', ids: g.get('orph') }] : []);
+    return;
+  }
+  const now = new Set(D.tools.map(t => t.id)), placed = new Set();
+  LS.rows.forEach(gr => { gr.ids = gr.ids.filter(id => now.has(id)); gr.ids.forEach(id => placed.add(id)); });
+  D.tools.filter(t => !placed.has(t.id)).forEach(t => {
+    const k = groupOf(t);
+    let gr = LS.rows.find(x => x.key === k);
+    if (!gr) {
+      gr = { key: k, type: k === 'orph' ? '' : t.type, ids: [] };
+      const at = k === 'orph' ? LS.rows.length : LS.rows.findIndex(x => x.key === 'orph' || typeRank(x.type) > typeRank(t.type));
+      LS.rows.splice(at < 0 ? LS.rows.length : at, 0, gr);
+    }
+    const i = gr.ids.findIndex(id => byName(toolById(id), t) > 0);
+    gr.ids.splice(i < 0 ? gr.ids.length : i, 0, t.id);
+  });
+  LS.rows = LS.rows.filter(gr => gr.ids.length);
+}
+function renderList() {
+  const B = D.businesses, ed = listCanToggle(), q = LS.q;
+  const hit = t => !q || String(t.name).toLowerCase().includes(q);
+  const on = new Set(D.links.map(l => l.key));
+  const row = t => `<tr data-row="${esc(t.id)}"><td class="first nmcell"><div><button type="button" class="nmbtn" data-open-tool="${esc(t.id)}" title="${esc(t.name)}">${esc(t.name)}</button></div></td>${B.map(b => {
+    const k = b.id + '|' + t.id, has = on.has(k), was = LS.base.has(k);
+    const cls = has && !was ? ' add' : !has && was ? ' del' : '';
+    const label = `${t.name} を ${b.name} に${has ? '出している' : '出していない'}`;
+    return `<td class="ck${cls}">${ed ? `<button type="button" data-ck="${esc(k)}" aria-pressed="${has}" aria-label="${esc(label)}">${has ? '✓' : ''}</button>`
+      : `<span role="img" aria-label="${esc(label)}">${has ? '✓' : ''}</span>`}</td>`;
+  }).join('')}</tr>`;
+  let body = '', n = 0;
+  (LS.rows || []).forEach(gr => {
+    const ts = gr.ids.map(toolById).filter(t => t && hit(t));
+    if (!ts.length) return;
+    n += ts.length;
+    const label = gr.key === 'orph' ? `⚠ どのパネルにも出ていないツール（${ts.length}件）` : `${badge(gr.type)}<span class="n">${ts.length}件</span>`;
+    body += `<tr class="grp${gr.key === 'orph' ? ' orph' : ''}" data-grp="${esc(gr.key)}"><th colspan="${B.length + 1}"><div>${label}</div></th></tr>` + ts.map(row).join('');
+  });
+  if (!body) body = `<tr><td class="none" colspan="${B.length + 1}">${q ? '名前に合うツールはありません' : 'ツールはまだありません'}</td></tr>`;
+  const scroll = $('listScroll'), keep = [scroll.scrollLeft, scroll.scrollTop];
+  scroll.innerHTML = `<table class="tl"><thead><tr><th class="first hd">ツール（${n}件）</th>${B.map(b => `<th class="hd" data-biz-col="${esc(b.id)}">${esc(b.name)}</th>`).join('')}</tr>
+    <tr class="cnt"><th class="first cn">出ている数</th>${B.map(b => `<th class="cn" data-cnt="${esc(b.id)}">${D.links.filter(l => l.businessId === b.id).length}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+  [scroll.scrollLeft, scroll.scrollTop] = keep;
+}
+// 保存の知らせ（窓の中の上）。窓を閉じたあとは、いつもの知らせ（toast）に出す
+let listSavingTimer = 0;
+function listSaving(msg, kind) {
+  const el = $('listSaving');
+  clearTimeout(listSavingTimer);
+  if (!LS.open) { if (msg) toast(msg, kind === 'bad', kind === 'busy'); return; }
+  el.textContent = msg; el.className = 'saving' + (kind === 'ok' ? ' ok' : kind === 'bad' ? ' bad' : ''); el.hidden = !msg;
+  if (kind === 'ok') listSavingTimer = setTimeout(() => { el.hidden = true; }, 2500);
+}
+function openList() {
+  LS.open = true; LS.q = ''; $('listQ').value = '';
+  LS.rows = null; freezeList();
+  LS.base = new Set(D.links.map(l => l.key));
+  listSaving('');
+  renderList();
+  $('listDlg').showModal();
+}
+// シートのつながりで、そのマスが今（送っている分を足すと）出ているか
+const sheetHas = k => LS.inflight && LS.inflight.has(k) ? LS.inflight.get(k) : LS.sheetLinks.some(l => l.key === k);
+function toggleCell(k) {
+  if (!listCanToggle()) return;
+  const [bid, tid] = k.split('|');
+  if (!toolById(tid) || !D.businesses.some(b => b.id === bid)) return;
+  const has = D.links.some(l => l.key === k);
+  if (has && panelsOf(tid).length === 1 && !confirm('このツールはどのパネルにも出なくなります。外しますか？')) return;
+  if (has) D.links = D.links.filter(l => l.key !== k);
+  else D.links.push({ toolId: tid, businessId: bid, order: null, key: k }); // 新しく出したパネルでは最後
+  // シートと同じに戻ったマスは送らない（送っている途中のマスは、送り終わったあとの形と比べる）
+  if (sheetHas(k) === !has) LS.pending.delete(k); else LS.pending.set(k, !has);
+  renderList();
+  clearTimeout(LS.timer); LS.timer = 0;
+  if (LS.pending.size) { LS.timer = setTimeout(() => { LS.timer = 0; flushList(); }, LIST_WAIT); listSaving('保存中…', 'busy'); }
+  else if (!LS.busy) listSaving('');
+}
+async function flushList() {
+  if (LS.busy) return; // 今の保存が終わったら、続けて送る
+  LS.busy = true;
+  try {
+    while (LS.pending.size && !LS.timer) {
+      LS.inflight = new Map(LS.pending); LS.pending.clear();
+      const changes = [...LS.inflight].map(([k, v]) => { const [bid, tid] = k.split('|'); return { toolId: tid, businessId: bid, on: v }; });
+      listSaving('保存中…', 'busy');
+      await call('setLinks', { changes });
+      LS.inflight.forEach((v, k) => {
+        const [bid, tid] = k.split('|');
+        LS.sheetLinks = LS.sheetLinks.filter(l => l.key !== k);
+        if (v) LS.sheetLinks.push({ toolId: tid, businessId: bid, order: null, key: k });
+      });
+      LS.inflight = null;
+    }
+    LS.busy = false;
+    if (!listPending()) listSaving('保存しました', 'ok');
+  } catch (e) {
+    clearTimeout(LS.timer);
+    LS.timer = 0; LS.pending.clear(); LS.inflight = null; LS.busy = false;
+    D.links = LS.sheetLinks.slice();
+    if (LS.open) renderList();
+    listSaving('保存できませんでした：' + e.message + '（押した分は元に戻しました）', 'bad');
+    await load();
+  }
+}
+// まだ送っていない分をすぐ送り、送り終わるまで待つ（閉じるとき・名前を押して変更の窓を開くとき）
+async function settleList() {
+  clearTimeout(LS.timer); LS.timer = 0;
+  while (LS.busy || LS.pending.size) {
+    if (!LS.busy) await flushList();
+    else await new Promise(r => setTimeout(r, 50));
+  }
+}
+async function closeList() {
+  if (!LS.open) return;
+  const had = listPending();
+  LS.open = false;
+  $('listDlg').close();
+  if (had) { toast('保存中…', false, true); await settleList(); }
+  LS.rows = null;
+  await load(); // 閉じたら、行の並び・パネルの並び・履歴を読み直す
+}
+$('listDlg').addEventListener('cancel', ev => { ev.preventDefault(); closeList(); }); // Esc キー
+$('listClose').onclick = () => closeList();
+$('listQ').addEventListener('input', ev => { LS.q = ev.target.value.trim().toLowerCase(); renderList(); });
+$('listScroll').addEventListener('click', ev => {
+  const c = ev.target.closest('[data-ck]');
+  if (c) toggleCell(c.dataset.ck);
+});
+
 // 保存が終わっていないうちに閉じる・読み直すときは、ブラウザの警告を出す
 window.addEventListener('beforeunload', ev => {
-  if (!reorderPending()) return;
+  if (!reorderPending() && !listPending()) return;
   ev.preventDefault();
   ev.returnValue = '';
 });
@@ -773,6 +926,7 @@ document.addEventListener('click', async ev => {
   const d = el.dataset;
   if (d.mv) { move(d.mv, d.id, Number(d.dir), d.bid); return; }
   if (d.filter) { S.filter = d.filter; render(); return; }
+  if ('listOpen' in d) { openList(); return; }
   // カードを押す（名前のリンクは除く）→ 詳細を切り替え、詳細の欄が見えていなければそこまでスクロールする
   if (el.tagName === 'ARTICLE' && !ev.target.closest('a')) { S.sel = d.biz; S.editHist = S.editMemo = ''; render(); showDetail(); return; }
   if (d.tab) { S.tab = d.tab; renderDetail(); return; }
