@@ -496,7 +496,7 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       await cell(page, 'b4', 't05').tap();
       await page.waitForFunction(() => document.getElementById('listSaving').textContent === '保存しました');
       check('スマホ：マスをタップして付け外しできる', sets(posts).length === 1);
-      if (SHOT) await page.screenshot({ path: path.join(SHOT, '6_スマホ.png') });
+      if (SHOT) { await page.$eval('#listScroll', e => { e.scrollLeft = 0; }); await page.screenshot({ path: path.join(SHOT, '6_スマホ.png') }); }
       await page.close();
     }
   } finally {
