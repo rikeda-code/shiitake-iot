@@ -855,6 +855,7 @@
     site: '南丹', kind: 'both', unit: 'pct',  // kind：day／week／month／both（すべて＝月と週）
     startKey: null, endKey: null, dayPrev: null,
     dayFrom: null, dayTo: null, loadedKeys: '',  // サイクル「日」の開始日・終了日（'2026-10-04'）、読み込み済みの月
+    daySpan: null,  // URL の days=7／14／30（from・to が無いとき）。最新の日から何日間にするか。render() で期間を決めたら消す
     adjustments: getAdjustments(),
     data: null,        // { site: days }
     moves: [], direct: [], failed: [],
@@ -1258,13 +1259,16 @@
 
   function render(){
     // サイクル「日」に入った直後：終了日＝在庫の入力がある最新の日、開始日＝そこから30日間（「30日」と同じ）
-    // （URL に開始日だけが正しく残っていたときは、その開始日のまま終了日だけを決める）
+    // （URL に days=7／14／30 があるときは、その日数。開始日だけが正しく残っていたときは、その開始日のまま終了日だけを決める）
     if (state.kind === 'day' && !state.dayTo){
       var b = dayBounds(), last = latestStockDay(state.data && state.data[state.site], b) || b.max;
+      var span = state.daySpan || DAY_SPAN_DEFAULT;
+      state.daySpan = null;
       if (state.dayFrom) setDayRange(state.dayFrom, last, 'from');
-      else setDayRange(addDays(last, -(DAY_SPAN_DEFAULT - 1)), last, 'to');
+      else setDayRange(addDays(last, -(span - 1)), last, 'to');
       return;
     }
+    writeUrl(); // 読み込みが終わって最新の日が分かったので、days= で書けるか決めなおす
     var msg = document.getElementById('msg'), h = '';
     if (state.failed.length) h += '<div class="warn">読み込めなかったタブがあります：<br>' + state.failed.map(esc).join('<br>') + '</div>';
     if (sourcesFallback) h += '<div class="warn">DB共有が読めないため、登録済みの月だけ表示しています。</div>';
@@ -1547,9 +1551,22 @@
   // 残すもの：拠点・サイクル・グラフの単位・期間（週・月・すべて＝start/end の月、日＝from/to の日）、
   //   「日」のときは「日」に入る前の開始月・終了月・単位（pstart/pend/punit）。一覧でクリックした行は残さない。
   // 「7日・14日・30日」のボタンは開始日・終了日から決まるので、日付だけを残せば戻る。
+  // ただし「日」で、期間が 7／14／30 日で、終了日が在庫の入力がある最新の日のときは、from・to の代わりに days=日数 を書く
+  // （ブックマークすると、開くたびに最新の日までの その日数になる）。日付を自分で選んだときなどは from・to のまま。
   var SITE_CODES = { 'いなべ': 'inabe', '群馬': 'gunma', '南丹': 'nantan' };
   var KINDS = ['day', 'week', 'month', 'both'], UNITS = ['kg', 'pct'];
-  var URL_KEYS = ['site', 'kind', 'unit', 'start', 'end', 'from', 'to', 'pstart', 'pend', 'punit', 'tab'];
+  var DAY_SPANS = [7, 14, 30];
+  var URL_KEYS = ['site', 'kind', 'unit', 'start', 'end', 'from', 'to', 'days', 'pstart', 'pend', 'punit', 'tab'];
+
+  // 今の「日」の期間を days=日数 で書けるなら日数（7／14／30）、書けないなら null。
+  // 読み込んだデータが今の期間のものになっていて、終了日がその拠点の在庫の入力がある最新の日のときだけ
+  function daySpanForUrl(){
+    if (state.kind !== 'day' || !state.dayFrom || !state.dayTo) return null;
+    if (!state.data || state.loadedKeys !== loadMonths().join(',')) return null;
+    var span = Math.round((Date.parse(state.dayTo) - Date.parse(state.dayFrom)) / 86400000) + 1;
+    if (DAY_SPANS.indexOf(span) < 0) return null;
+    return latestStockDay(state.data[state.site], dayBounds()) === state.dayTo ? span : null;
+  }
 
   function writeUrl(){
     try {
@@ -1557,7 +1574,9 @@
       URL_KEYS.forEach(function(k){ p.delete(k); });  // ほかの項目（あれば）はそのまま残す
       p.set('site', SITE_CODES[state.site]); p.set('kind', state.kind); p.set('unit', state.unit);
       if (state.kind === 'day'){
-        if (state.dayFrom && state.dayTo){ p.set('from', state.dayFrom); p.set('to', state.dayTo); }
+        var span = daySpanForUrl();
+        if (span) p.set('days', String(span));
+        else if (state.dayFrom && state.dayTo){ p.set('from', state.dayFrom); p.set('to', state.dayTo); }
         if (state.dayPrev){ p.set('pstart', state.dayPrev.startKey); p.set('pend', state.dayPrev.endKey); p.set('punit', state.dayPrev.unit); }
       } else if (state.startKey && state.endKey){
         p.set('start', state.startKey); p.set('end', state.endKey);
@@ -1598,6 +1617,9 @@
     if (f && t && f > t) f = t;
     if (t && !f) f = clampDay(addDays(t, -(DAY_SPAN_DEFAULT - 1)), b);
     state.dayFrom = f; state.dayTo = t;
+    // days=7／14／30：from・to が無いときだけ使う（両方あるときは from・to を優先）。無い・おかしな値なら今までどおり30日
+    var ds = +p.get('days');
+    state.daySpan = (!f && !t && DAY_SPANS.indexOf(ds) >= 0) ? ds : null;
     // 終了日が無いときは、在庫の入力がある最新の日を探すため最後の選べる月を読み、render() で決める
     if (t){ state.startKey = f.slice(0, 7); state.endKey = t.slice(0, 7); }
     else state.startKey = state.endKey = b.max.slice(0, 7);
