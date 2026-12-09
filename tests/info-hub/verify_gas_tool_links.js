@@ -288,12 +288,11 @@ const toolTabCols = env => env.rawRowsOf('ツール').map(r => r['ID'] + '|' + r
   // 窓を開いたパネルは使わない（レ点のとおり）
   env.post(Object.assign(t06({ name: '日々の過不足確認シート（新）' }, ['b2d1f0deded', 'b2', 'b3']), { fromBusinessId: 'b2' }));
   check('業務を複数受け取ったときは、窓を開いたパネルのつながりを付け替えない（足すだけ）', links('t06') === 'b2d1f0deded:8,b2:8,b3:12', links('t06'));
-  // 全部外す・無い業務は断る
+  // 無い業務は断る（全部外した（空）は PR④ から受け付ける。verify_gas_tool_list.js で確かめる）
   const s0 = JSON.stringify([env.rawRowsOf(LINK_TAB), hist().length]);
-  const e1 = env.post(t06({}, []));
   const e2 = env.post(t06({}, ['b2', 'b9']));
-  check('全部外した（空）・無い業務が入っているときは断り、何も書かない', e1.status === 'error' && e1.message === '出すパネルを1つ以上選んでください' && e2.status === 'error' && /業務が見つかりません/.test(e2.message)
-    && JSON.stringify([env.rawRowsOf(LINK_TAB), hist().length]) === s0, [e1, e2]);
+  check('無い業務が入っているときは断り、何も書かない', e2.status === 'error' && /業務が見つかりません/.test(e2.message)
+    && JSON.stringify([env.rawRowsOf(LINK_TAB), hist().length]) === s0, [e2]);
   // 登録：複数のパネル
   const nw = env.post(Object.assign({ action: 'saveTool', tool: { businessId: 'b4', businessIds: ['b71b6a05b3f', 'b4'], type: 'PDF', name: 'シフトの決め方', url: 'https://drive.google.com/file/d/x/view', source: '' }, spec: { purpose: 'シフトの決め方を見る' } }, K));
   const nh = hist().slice(-1)[0];
