@@ -96,6 +96,7 @@ function doPost(e) {
       case 'deleteMemo':    return json_(deleteMemo_(req, me));
       case 'reorder':       return json_(reorder_(req, me));
       case 'linkTool':      return json_(linkTool_(req, me));
+      case 'setLinks':      return json_(setLinks_(req, me));
       default: throw new Error('不明な操作です');
     }
   } catch (err) {
@@ -276,6 +277,7 @@ function load_(me) {
     toolTypes: TOOL_TYPES,
     linkTab: !!lt, // 「ツール_業務」タブで動いているか
     multiPanel: true, // この版の GAS は、保存で出すパネルを複数受け取れる（businessIds）・linkTool ができる印
+    toolList: true,   // この版の GAS は、ツール一覧の ✓ の付け外し（setLinks）と、どのパネルにも出ていないツールの保存ができる印
     businesses: bizs.map(r => ({ id: r['ID'], name: r['業務名'], order: num(r['並び順']), updatedAt: r['更新日時'], updatedBy: r['更新した人'] }))
       .sort((a, b) => a.order - b.order),
     tools: tools.map(r => { const p = place(r); return { id: r['ID'], businessId: p.businessId, type: r['種類'], name: r['ツール名'], url: r['開く先URL'], source: r['ソースの場所'], order: p.order, updatedAt: r['更新日時'], updatedBy: r['更新した人'],
@@ -351,13 +353,14 @@ function deleteBusiness_(req, me) {
 
 /* ===================== ツール ===================== */
 
-function cleanTool_(raw, bizs) {
+// allowNone：業務が無くてもよい（どのパネルにも出ていないツール。出すパネルを複数受け取る保存のとき）
+function cleanTool_(raw, bizs, allowNone) {
   const t = {
     businessId: text_(raw.businessId, 40), type: text_(raw.type, 20), name: text_(raw.name, 100),
     url: text_(raw.url, 1000), source: text_(raw.source, 300).replace(/^\/+/, ''),
   };
   if (!t.name) throw new Error('ツール名を入れてください');
-  if (!bizs.some(b => b['ID'] === t.businessId)) throw new Error('業務を選んでください');
+  if (!(allowNone && !t.businessId) && !bizs.some(b => b['ID'] === t.businessId)) throw new Error('業務を選んでください');
   if (TOOL_TYPES.indexOf(t.type) < 0) throw new Error('種類を選んでください（' + TOOL_TYPES.join('・') + '）');
   if (t.url && !/^https?:\/\//i.test(t.url)) throw new Error('開く先URL は http:// か https:// で始めてください');
   return t;
@@ -367,7 +370,8 @@ function cleanSpec_(raw) {
   return { purpose: text_(raw.purpose, 2000), data: text_(raw.data, 2000), usage: text_(raw.usage, 4000) };
 }
 
-// 出すパネル（業務ID の一覧）を確かめる：重なりは1つにまとめ、無い業務は断り、1つも無ければ断る
+// 出すパネル（業務ID の一覧）を確かめる：重なりは1つにまとめ、無い業務は断る。
+// 0個（どのパネルにも出さない）も受け付ける（決めたこと15。PR④から）
 function cleanBizIds_(list, bizRows) {
   const out = [];
   list.forEach(v => {
@@ -375,7 +379,6 @@ function cleanBizIds_(list, bizRows) {
     if (!bizRows.some(b => b['ID'] === id)) throw new Error('業務が見つかりません（ほかの人が消したかもしれません）。読み直してください');
     if (out.indexOf(id) < 0) out.push(id);
   });
-  if (!out.length) throw new Error('出すパネルを1つ以上選んでください');
   return out;
 }
 // 仕様を保存する（中身が空なら行を作らない）。変えた項目の名前を返す
@@ -392,7 +395,7 @@ function saveSpec_(toolId, spec, stamp, me) {
 
 // req.tool { id?, businessId, businessIds?, type, name, url, source }・req.spec { purpose, data, usage }・req.reason
 // req.tool.businessIds：出すパネル（レ点の付いた業務）全部。あれば、そのとおりにつながりを足す・外す（新しく足したパネルでは最後）。
-//   「ツール_業務」タブが無いとき（移し替えの前）は1つだけ受け付ける
+//   0個なら、どのパネルにも出ていないツールになる（ツールのタブには残る）。「ツール_業務」タブが無いとき（移し替えの前）は1つだけ受け付ける
 // req.tool.businessIds が無いとき（古い画面）は今までどおり businessId を1つ受け取り、
 //   req.fromBusinessId（変更の窓を開いたパネル）のつながりを付け替える
 function saveTool_(req, me) {
@@ -401,6 +404,7 @@ function saveTool_(req, me) {
   if (Array.isArray(raw.businessIds)) {
     const bids = cleanBizIds_(raw.businessIds, bizT.rows);
     if (lt) return saveToolMulti_(req, me, bids, bizT, lt);
+    if (!bids.length) throw new Error('移し替え（「ツール_業務」タブ）の前なので、出すパネルを1つ選んでください');
     if (bids.length > 1) throw new Error('移し替え（「ツール_業務」タブ）の前なので、出せるパネルは1つです');
     raw.businessId = bids[0];
   }
@@ -464,8 +468,8 @@ function saveTool_(req, me) {
 function saveToolMulti_(req, me, bids, bizT, lt) {
   const rank = bizRank_(bizT.rows);
   bids = bids.slice().sort((a, b) => rank[a] - rank[b]);
-  const raw = Object.assign({}, req.tool, { businessId: bids.indexOf(String(req.tool.businessId || '')) >= 0 ? String(req.tool.businessId) : bids[0] });
-  const tool = cleanTool_(raw, bizT.rows);
+  const raw = Object.assign({}, req.tool, { businessId: bids.indexOf(String(req.tool.businessId || '')) >= 0 ? String(req.tool.businessId) : (bids[0] || '') });
+  const tool = cleanTool_(raw, bizT.rows, true);
   const spec = cleanSpec_(req.spec);
   const reason = text_(req.reason, 300);
   const tail = reason ? '：' + reason : '';
@@ -480,7 +484,7 @@ function saveToolMulti_(req, me, bids, bizT, lt) {
     bids.forEach(addLink);
     saveSpec_(row['ID'], spec, stamp, me);
     logHistory_(me, { businessId: tool.businessId, toolId: row['ID'], op: '登録',
-      text: '「' + tool.name + '」（' + tool.type + '）を登録' + (bids.length > 1 ? '（出すパネル：' + bids.map(bizName).join('・') + '）' : '') + tail });
+      text: '「' + tool.name + '」（' + tool.type + '）を登録' + (bids.length > 1 ? '（出すパネル：' + bids.map(bizName).join('・') + '）' : bids.length ? '' : '（どのパネルにも出していません）') + tail });
     return { id: row['ID'], changed: true };
   }
   row = findBy_(tools, 'ID', req.tool.id);
@@ -520,6 +524,43 @@ function linkTool_(req, me) {
   lt.append({ 'ツールID': row['ID'], '業務ID': biz['ID'], '並び順': nextOrder_(lt.rows.filter(r => r['業務ID'] === biz['ID'])) });
   logHistory_(me, { businessId: biz['ID'], toolId: row['ID'], op: 'パネルに追加', text: '「' + row['ツール名'] + '」を ' + biz['業務名'] + ' に追加' });
   return { id: row['ID'], changed: true };
+}
+
+// ツール一覧の ✓ の付け外しを、まとめて1回で保存する。
+// req.changes：[{ toolId, businessId, on }]（on＝true は出す・false は外す）。同じマスが2回あれば後のほう。
+// 出す：まだ出ていなければ、そのパネルの最後に入れる。外す：つながりを消す（ツールは残る。0個になってもよい）。
+// 履歴は、実際に変わったマスごとに、そのパネルの業務に1行（「パネルに追加」「パネルから外す」）。
+// 無いツール・無い業務が入っていたら、何も書かずに断る（ほかの人が消した）
+function setLinks_(req, me) {
+  const lt = table_('link');
+  if (!lt) throw new Error('移し替え（「ツール_業務」タブ）の前なので、一覧からは付け外しできません');
+  if (!Array.isArray(req.changes) || !req.changes.length) throw new Error('付け外しが送られてきませんでした');
+  if (req.changes.length > 2000) throw new Error('一度に送れる付け外しは 2000 マスまでです');
+  const bizT = table_('biz'), tools = table_('tool');
+  const want = {}, keys = [];
+  req.changes.forEach(c => {
+    const tid = text_(c && c.toolId, 40), bid = text_(c && c.businessId, 40);
+    if (!findBy_(tools, 'ID', tid) || !findBy_(bizT, 'ID', bid)) throw new Error('ほかの人がツールか業務を消したので読み直します');
+    const k = tid + '|' + bid;
+    if (!(k in want)) keys.push(k);
+    want[k] = !!c.on;
+  });
+  const out = { added: 0, removed: 0 };
+  keys.forEach(k => {
+    const [tid, bid] = k.split('|');
+    const mine = lt.rows.filter(r => r['ツールID'] === tid && r['業務ID'] === bid);
+    const name = findBy_(tools, 'ID', tid)['ツール名'], bname = findBy_(bizT, 'ID', bid)['業務名'];
+    if (want[k] && !mine.length) {
+      lt.append({ 'ツールID': tid, '業務ID': bid, '並び順': nextOrder_(lt.rows.filter(r => r['業務ID'] === bid)) });
+      logHistory_(me, { businessId: bid, toolId: tid, op: 'パネルに追加', text: '「' + name + '」を ' + bname + ' に追加' });
+      out.added++;
+    } else if (!want[k] && mine.length) {
+      mine.slice().sort((a, b) => b._row - a._row).forEach(r => lt.remove(r));
+      logHistory_(me, { businessId: bid, toolId: tid, op: 'パネルから外す', text: '「' + name + '」を ' + bname + ' から外す' });
+      out.removed++;
+    }
+  });
+  return out;
 }
 
 function deleteTool_(req, me) {
