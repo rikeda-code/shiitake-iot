@@ -5,7 +5,7 @@
 // 確かめること：
 //  ① 何も付けない URL で開くと最初の設定（南丹・すべて・%・9〜11月）。開いた時点で URL に状態が書かれる
 //  ② 「いなべ・日・2026-11-08〜2026-11-10・kg」を選んで再読み込みすると、同じ表示（一覧の数字も同じ）。クリックした行は残さない
-//  ③ 「7日」を押した結果（開始日・終了日）も残り、再読み込み後も「7日」が選ばれた状態になる
+//  ③ 「7日」を押した結果も残り（終了日が最新の日なので URL は days=7）、再読み込み後も「7日」が選ばれた状態になる
 //  ④ 再読み込みの後に「週」へ戻すと、「日」に入る前の開始月・終了月・単位に戻る
 //  ⑤ 週・月・すべてのときは、開始月・終了月・拠点・単位が残る
 //  ⑥ おかしな値の URL で開くと、その項目だけ最初の設定になる。日付は選べる範囲（7/1〜今日）の端に合わせる
@@ -99,7 +99,9 @@ async function newPage(browser) {
   // ③ 「7日」を押した結果
   await clickSeg(page, 'spanSeg', '7日');
   await waitRows(page, 'D:2026-11-04', 'D:2026-11-10');
-  check('③ 「7日」：2026-11-04〜2026-11-10 が URL に入る', params(await page.evaluate(() => location.search)).from === '2026-11-04');
+  // 終了日 11/10 は在庫の入力がある最新の日なので、from・to の代わりに days=7 を書く（verify_stock_check_days_url.js も参照）
+  const q7 = params(await page.evaluate(() => location.search));
+  check('③ 「7日」：終了日が最新の日（11/10）なので URL は days=7（from・to は書かない）', q7.days === '7' && q7.from === undefined && q7.to === undefined, q7);
   await page.reload();
   await waitRows(page, 'D:2026-11-04', 'D:2026-11-10');
   v = await view(page);
