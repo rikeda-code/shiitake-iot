@@ -1,5 +1,5 @@
 // dashboard/info-hub.html の「ツール一覧」の検証（PR④）。Playwright で開き、Firebase のログインと GAS を偽物に差し替える。
-// GAS の偽物は、本番の形（2026-12-08、まとめる関数を動かしたあと）：業務 9 件・ツール 56 件・つながり 63 行（並び順は本番どおり）。
+// GAS の偽物は、本番の形（2026-12-08、まとめる関数を動かしたあと。業務 b3 の名前は 2026-12-09 の「工数・勤怠締め」）：業務 9 件・ツール 56 件・つながり 63 行（並び順は本番どおり）。
 // 偽物の GAS は中身を覚えていて、setLinks・saveTool を受けると、そのとおりに変えて次の load で返す（本物と同じく、足したパネルでは最後）。
 // 確かめること：
 //  - 絞り込みのボタンの並びの右端に「ツール一覧」。押すと大きな窓
@@ -13,6 +13,9 @@
 //  - 登録・変更の窓：レ点を全部外して保存できる（確かめる）
 //  - 見るだけの人：✓ を押せない・「＋ ツール登録」が無い／GAS が古いとき（toolList が無い）は押せない
 //  - 列の幅は 90px 以上／スマホ：横にずらせる・名前の列は止まる・長い名前は2行まで
+//  - 見た目：レ点は太い ✔（文字として出す・18px）／出ているマスは薄い緑・足した直後は濃い緑＋「＋」・外した直後は赤＋「－」で見分けられる／
+//    行にマウスを乗せてもマスの色は消えない／業務の列は全部同じ幅で、一番長い業務名が1行に入る／表は窓いっぱいに広げない／
+//    名前の列は一番長いツール名に合わせる（320px で「…」）
 // 実行：node tests/info-hub/verify_info_hub_list.js （dashboard の配信はこのテストが自分で行う。ポート 8814）
 //       SHOT_DIR=フォルダ を付けると画面を保存する
 const http = require('http');
@@ -27,9 +30,27 @@ const SHOT = process.env.SHOT_DIR || '';
 const results = [];
 function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const CKS = String.fromCharCode(0x2714, 0xFE0E); // 画面のレ点（✔ ＋ U+FE0E）
+// 見た目の測り方：業務の列の幅・業務名が1行に入るか・表の幅・名前の列の幅
+const look = page => page.evaluate(() => {
+  const s = document.getElementById('listScroll'), tb = s.querySelector('table.tl');
+  const hs = [...s.querySelectorAll('thead tr:first-child th.hd:not(.first)')];
+  const lines = e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; };
+  const nm = [...s.querySelectorAll('tbody .nmbtn')], nc = s.querySelector('tbody td.nmcell');
+  const textW = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; }; // 業務名の文字そのものの幅
+  const longest = hs.reduce((a, e) => (textW(e) > textW(a) ? e : a), hs[0]);
+  return {
+    cols: hs.map(e => e.getBoundingClientRect().width), fit: hs.every(e => e.scrollWidth <= e.clientWidth && textW(e) <= e.clientWidth - 12), lines: hs.map(lines),
+    nowrap: hs.every(e => getComputedStyle(e).whiteSpace === 'nowrap'), longest: longest.textContent,
+    tableW: tb.getBoundingClientRect().width, scrollW: s.clientWidth, tableMin: getComputedStyle(tb).minWidth,
+    nameW: nc.getBoundingClientRect().width, nameNat: Math.max(...nm.map(e => e.scrollWidth)), cut: nm.filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent),
+    ellipsis: getComputedStyle(nm[0]).textOverflow,
+  };
+});
+const cellLook = (page, sel) => page.$eval(sel, b => ({ text: b.textContent, size: getComputedStyle(b).fontSize, emoji: getComputedStyle(b).fontVariantEmoji, bg: getComputedStyle(b).backgroundColor, weight: getComputedStyle(b).fontWeight }));
 
 const TYPES = ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'];
-const BIZ = [['b2d1f0deded', '朝１'], ['b03f4a75b12', '朝２'], ['b1', '栽培管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽'], ['b71b6a05b3f', 'DB_共有'], ['bf25207f340', '開発管理']];
+const BIZ = [['b2d1f0deded', '朝１'], ['b03f4a75b12', '朝２'], ['b1', '栽培管理'], ['b2', '出荷・在庫'], ['b3', '工数・勤怠締め'], ['b4', 'シフト'], ['b5', '栽培・発芽'], ['b71b6a05b3f', 'DB_共有'], ['bf25207f340', '開発管理']];
 const D_ = 'ダッシュボード', SS = 'スプレッドシート', F = 'フォルダ', G = 'GAS';
 // 本番のツールタブ（まとめる前）：[ID, 業務ID, 種類, ツール名, URL あり?, 並び順]
 const TOOLS = [
@@ -163,7 +184,7 @@ const grid = page => page.evaluate(() => {
     rows: q('#listScroll tbody tr[data-row]').map(e => e.dataset.row),
     names: q('#listScroll tbody tr[data-row] .nmbtn').map(e => e.textContent),
     groups: q('#listScroll tbody tr.grp').map(e => e.dataset.grp + ':' + e.textContent.replace(/\s+/g, ' ').trim()),
-    on: q('#listScroll [data-ck][aria-pressed="true"], #listScroll td.ck span').filter(e => e.textContent.includes('✓')).map(e => e.dataset.ck || '').sort(),
+    on: q('#listScroll [data-ck][aria-pressed="true"], #listScroll td.ck span').filter(e => e.textContent.includes(String.fromCharCode(0x2714))).map(e => e.dataset.ck || '').sort(),
     title: (document.querySelector('#listScroll thead th.first') || {}).textContent,
   };
 });
@@ -201,6 +222,23 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       check('窓の中に「＋ ツール登録」・名前で探す・使い方の説明', await page.isVisible('#listNew') && await page.isVisible('#listQ') && (await page.textContent('#listNote')).startsWith('✓ のマスを押すと'));
       const wd = await page.$$eval('#listScroll thead th.hd:not(.first)', es => es.map(e => e.getBoundingClientRect().width));
       check('列の幅は 90px 以上', wd.every(w => w >= 90), wd);
+      const lk = await look(page);
+      check('1920：業務の列は全部同じ幅', Math.max(...lk.cols) - Math.min(...lk.cols) < 0.5, lk.cols);
+      check('1920：業務名は折り返さず1行に収まる（一番長いのは「工数・勤怠締め」）', lk.nowrap && lk.fit && lk.lines.every(n => n === 1) && lk.longest === '工数・勤怠締め', lk);
+      check('1920：表は窓いっぱいに広げない（min-width 無し・表は窓より狭い）', lk.tableMin !== '100%' && lk.tableW < lk.scrollW - 100, [lk.tableMin, lk.tableW, lk.scrollW]);
+      check('1920：名前の列は一番長いツール名に合わせる（320px で「…」）', lk.nameW <= 320 && (lk.nameW >= 319 ? lk.cut.length > 0 : Math.abs(lk.nameW - (lk.nameNat + 26)) <= 2) && lk.ellipsis === 'ellipsis', [lk.nameW, lk.nameNat, lk.cut]);
+      // マスの見た目：出ているマス（薄い緑）・出ていないマス
+      const onSel = '#listScroll [data-ck="' + st.links[0].businessId + '|' + st.links[0].toolId + '"]';
+      const offSel = '#listScroll [data-ck][aria-pressed="false"]';
+      const on1 = await cellLook(page, onSel), off1 = await cellLook(page, offSel);
+      check('レ点は太い ✔ を文字として出す（U+FE0E・font-variant-emoji: text・18px・太字）', on1.text === CKS && on1.size === '18px' && on1.emoji === 'text' && Number(on1.weight) >= 700, on1);
+      check('出ているマスは薄い緑（#f0fdf4）、出ていないマスは色なし', on1.bg === 'rgb(240, 253, 244)' && off1.bg === 'rgba(0, 0, 0, 0)' && off1.text === '', [on1, off1]);
+      await page.hover('#listScroll tr[data-row="' + st.links[0].toolId + '"] td.nmcell');
+      const on2 = await cellLook(page, onSel);
+      check('行にマウスを乗せても、マスの色は消えない', on2.bg === on1.bg, on2);
+      await page.hover(onSel);
+      const on3 = await cellLook(page, onSel);
+      check('マスにマウスを乗せても、マスの色は消えない（枠で示す）', on3.bg === on1.bg, on3);
       // 名前で探す
       await page.fill('#listQ', '収穫');
       const g2 = await grid(page);
@@ -228,7 +266,8 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       await cell(page, 'b2d1f0deded', 't14').click();
       const a = await cellInfo(page, 'b4', 't05'), d = await cellInfo(page, 'b2d1f0deded', 't14');
       const g1 = await grid(page);
-      check('押すとすぐ ✓ が付く。足したマスは緑で「＋」', a.cls === 'ck add' && a.text === '✓' && a.pressed === 'true' && a.after.includes('＋') && a.bg === 'rgb(220, 252, 231)', a);
+      check('押すとすぐ ✓ が付く。足したマスは緑で「＋」', a.cls === 'ck add' && a.text === CKS && a.pressed === 'true' && a.after.includes('＋') && a.bg === 'rgb(187, 247, 208)', a);
+      check('出ているマス・足した直後・外した直後の色がそれぞれ違う', new Set(['rgb(240, 253, 244)', a.bg, d.bg]).size === 3, [a.bg, d.bg]);
       check('押すとすぐ ✓ が外れる。外したマスは赤で「－」', d.cls === 'ck del' && d.text === '' && d.pressed === 'false' && d.after.includes('－') && d.bg === 'rgb(254, 226, 226)', d);
       check('出ている数がすぐ変わる（シフト +1・朝１ −1）', g1.counts[col('b4')] === g0.counts[col('b4')] + 1 && g1.counts[col('b2d1f0deded')] === g0.counts[col('b2d1f0deded')] - 1, [g0.counts, g1.counts]);
       check('窓の中の上に「保存中…」', await saving(page) === '保存中…');
@@ -248,7 +287,7 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       page.removeAllListeners('dialog');
       page.once('dialog', dl => { dialogs.push(dl.message()); dl.dismiss(); });
       await cell(page, 'b5', 't20').click();
-      check('最後の ✓ を外すときは確かめる（取り消すと外さない）', dialogs.slice(-1)[0] === 'このツールはどのパネルにも出なくなります。外しますか？' && (await cellInfo(page, 'b5', 't20')).text === '✓', dialogs);
+      check('最後の ✓ を外すときは確かめる（取り消すと外さない）', dialogs.slice(-1)[0] === 'このツールはどのパネルにも出なくなります。外しますか？' && (await cellInfo(page, 'b5', 't20')).text === CKS, dialogs);
       page.once('dialog', dl => { dialogs.push(dl.message()); dl.accept(); });
       await cell(page, 'b5', 't20').click();
       check('確かめて外すと ✓ が外れる', (await cellInfo(page, 'b5', 't20')).cls === 'ck del');
@@ -436,6 +475,8 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       check('見るだけの人：✓ のマスは押せない（ボタンが無い）・名前も押せない・「＋ ツール登録」が無い', v.btn === 0 && v.span === 56 * 9 && v.name === 0 && v.reg && v.note === '見るだけです（付け外しは編集できる人だけ）。', v);
       const g = await grid(page);
       check('見るだけの人：✓ は出る（63 マス）', g.on.length === 63, g.on.length);
+      const vo = await cellLook(page, '#listScroll td.ck.on span'), vx = await cellLook(page, '#listScroll td.ck:not(.on) span');
+      check('見るだけの人：同じ ✔（18px・文字として）で、出ているマスは薄い緑', vo.text === CKS && vo.size === '18px' && vo.emoji === 'text' && vo.bg === 'rgb(240, 253, 244)' && vx.bg === 'rgba(0, 0, 0, 0)', [vo, vx]);
       await page.click('#listScroll td.ck >> nth=0');
       await wait(1300);
       check('見るだけの人：押しても何も送らない', sets(posts).length === 0 && !posts.some(p => p.action === 'saveTool'));
@@ -454,6 +495,17 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       await page.close();
     }
 
+    {
+      // 業務名がもっと長いとき（全角と半角がまじる）：業務の列はその名前に合わせて広がり、全部同じ幅で1行に収まる
+      const st = makeState({ canEdit: true });
+      st.businesses[7].name = 'DB_共有 Google Drive 管理';
+      const { page } = await open(browser, { state: st });
+      await openList(page);
+      const lk = await look(page);
+      check('長い業務名（半角まじり）：業務の列は全部同じ幅で、その名前が1行に収まる', Math.max(...lk.cols) - Math.min(...lk.cols) < 0.5 && lk.cols[0] > 150 && lk.fit && lk.lines.every(n => n === 1) && lk.longest === 'DB_共有 Google Drive 管理', lk);
+      await page.close();
+    }
+
     /* ---- 1366 ---- */
     {
       const st = makeState({ canEdit: true });
@@ -461,6 +513,9 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       await openList(page);
       const m = await page.evaluate(() => { const s = document.getElementById('listScroll'); return { over: s.scrollWidth > s.clientWidth, w: document.getElementById('listDlg').getBoundingClientRect().width, cols: [...document.querySelectorAll('#listScroll thead th.hd:not(.first)')].map(e => e.getBoundingClientRect().width) }; });
       check('1366：窓は画面の幅に合わせ、9列が横にずらさずに入る（列は 90px 以上）', m.w > 1300 && m.w <= 1366 - 24 && !m.over && m.cols.every(w => w >= 90), m);
+      const lk = await look(page);
+      check('1366：業務の列は全部同じ幅で、業務名は1行に収まる', Math.max(...lk.cols) - Math.min(...lk.cols) < 0.5 && lk.fit && lk.lines.every(n => n === 1), lk);
+      check('1366：名前の列は一番長いツール名に合わせる（320px まで）', lk.nameW <= 320 && lk.nameW < 1366 / 3, lk.nameW);
       const sticky = await page.evaluate(async () => {
         const s = document.getElementById('listScroll'); s.scrollTop = 600; await new Promise(r => requestAnimationFrame(r));
         return Math.round(document.querySelector('#listScroll thead th.first').getBoundingClientRect().top - s.getBoundingClientRect().top);
@@ -485,6 +540,9 @@ const saving = page => page.evaluate(() => { const e = document.getElementById('
       check('スマホ：横にずらして見る（列は 90px 以上）', m.over && m.cols.every(w => w >= 90), m);
       check('スマホ：名前の列は 150px、長い名前は2行まで折り返す', m.nameW === 150 && m.lines === 2 && m.clamp === '2', m);
       check('スマホ：マスは指で押しやすい高さ（36px）', m.cellH === 36, m.cellH);
+      const lk = await look(page);
+      check('スマホ：業務の列も全部同じ幅で、業務名は1行に収まる', Math.max(...lk.cols) - Math.min(...lk.cols) < 0.5 && lk.fit && lk.lines.every(n => n === 1), lk);
+      check('スマホ：レ点は同じ ✔（文字として・18px）', (await cellLook(page, '#listScroll td.ck.on button')).text === CKS && (await cellLook(page, '#listScroll td.ck.on button')).size === '18px');
       const st2 = await page.evaluate(async () => {
         const s = document.getElementById('listScroll'); s.scrollLeft = 400; await new Promise(r => requestAnimationFrame(r));
         const sl = s.getBoundingClientRect().left;
