@@ -550,7 +550,7 @@ function paneMemo(b) {
 // そうでなければ、出すパネルは1つだけ選べる（レ点を付けると、ほかのレ点は外れる）
 const multiPanel = () => !!(D && D.linkTab && D.multiPanel);
 // 窓の「出すパネル」：PK.before は変更の窓を開いたときに出ていたパネル（登録の窓では null）、PK.here は今開いているパネル
-const PK = { before: null, here: '' };
+const PK = { before: null, here: '', fromList: false };
 const pickedBiz = () => [...document.querySelectorAll('#bizPickList input:checked')].map(i => i.value);
 function renderPick(checked) {
   $('bizPickList').innerHTML = D.businesses.map(b => `<label><input type="checkbox" name="pickBiz" value="${esc(b.id)}"${checked.includes(b.id) ? ' checked' : ''}><span class="nm${b.id === PK.here ? ' here' : ''}" title="${esc(b.name)}">${esc(b.name)}</span><span class="mk"></span></label>`).join('');
@@ -565,30 +565,36 @@ function updatePick() {
     mk.className = 'mk' + (add ? ' add' : del ? ' del' : '');
     mk.textContent = add ? '＋足す' : del ? '－外す' : '';
   });
-  const none = on.size === 0, help = $('bizPickHelp');
-  help.className = 'pick-help' + (none ? ' bad' : '');
-  help.innerHTML = none ? '少なくとも1つのパネルを選んでください（全部外すと保存できません）'
+  const none = on.size === 0, help = $('bizPickHelp'), okNone = allowNoPanel();
+  help.className = 'pick-help' + (none && !okNone ? ' bad' : '');
+  help.innerHTML = none ? (okNone ? 'どのパネルにも出しません（「ツール一覧」の一番下の「どのパネルにも出ていないツール」に入ります）'
+      : '少なくとも1つのパネルを選んでください（全部外すと保存できません）')
     : multiPanel() ? 'レ点を付けたパネルに出ます。新しく付けたパネルでは一覧の最後に入ります。<b>青い太字</b>は今開いているパネルです。'
     : '出すパネルを1つ選びます。<b>青い太字</b>は今開いているパネルです。';
-  $('toolSaveBtn').disabled = none;
+  $('toolSaveBtn').disabled = none && !okNone;
 }
+// レ点を全部外して保存できるか：GAS が「ツール_業務」タブで動いていて、どのパネルにも出ていないツールを保存できる版（toolList）のとき
+const allowNoPanel = () => multiPanel() && !!D.toolList;
 $('bizPickList').addEventListener('change', ev => {
   // 1つだけ選べるとき（移し替えの前・古い GAS）は、付けたもの以外を外す
   if (!multiPanel() && ev.target.checked) document.querySelectorAll('#bizPickList input').forEach(i => { if (i !== ev.target) i.checked = false; });
   updatePick();
 });
 
-function openToolDlg(toolId) {
+// opt.fromList：ツール一覧から開いた（今開いているパネルは無いことにする。登録でもレ点を付けない）
+function openToolDlg(toolId, opt) {
+  const fromList = !!(opt && opt.fromList);
   const f = $('toolForm'), t = toolId ? toolById(toolId) : null, sp = t ? specOf(t.id) : {};
   $('toolDlgTitle').textContent = t ? 'ツールの変更' : 'ツールの登録';
   f.type.innerHTML = D.toolTypes.map(x => `<option>${esc(x)}</option>`).join('');
   // 窓を開いたパネル（古い GAS のときは、業務を変えるとこのパネルのつながりを付け替える）
   const from = t ? (isLinked(t.id, S.sel) ? S.sel : (panelsOf(t.id)[0] || '')) : '';
   f.dataset.from = from;
-  PK.here = S.sel;
+  PK.here = fromList ? '' : S.sel;
   PK.before = t ? panelsOf(t.id) : null;
-  // 変更：出ているパネルにレ点（1つだけ選べるときは開いたパネル）。登録：開いたパネルにレ点
-  renderPick(t ? (multiPanel() ? PK.before : (from ? [from] : [])) : (S.sel ? [S.sel] : []));
+  PK.fromList = fromList;
+  // 変更：出ているパネルにレ点（1つだけ選べるときは開いたパネル）。登録：開いたパネルにレ点（一覧から開いたときは付けない）
+  renderPick(t ? (multiPanel() ? PK.before : (from ? [from] : [])) : (PK.here ? [PK.here] : []));
   f.type.value = t ? t.type : D.toolTypes[0];
   f.name.value = t ? t.name : ''; f.url.value = t ? t.url : ''; f.source.value = t ? t.source : '';
   f.purpose.value = sp.purpose || ''; f.data.value = sp.data || ''; f.usage.value = sp.usage || ''; f.reason.value = '';
@@ -604,10 +610,13 @@ $('toolForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const f = ev.target;
   const bids = pickedBiz();
-  if (!bids.length) { updatePick(); return; }
+  if (!bids.length && !allowNoPanel()) { updatePick(); return; }
   if (!f.reportValidity()) return;
-  // businessId：今までの形（古い GAS 用）。今のパネルにレ点があればそのパネル、無ければ一番前のパネル
-  const main = bids.includes(S.sel) ? S.sel : bids[0];
+  // レ点を全部外したとき：今どこかのパネルに出ているツール・パネルから開いた登録の窓では確かめる（一覧から登録するときは聞かない）
+  if (!bids.length && (PK.before ? PK.before.length > 0 : !PK.fromList)
+    && !confirm('このツールはどのパネルにも出なくなります。外しますか？')) return;
+  // businessId：今までの形（古い GAS 用）。今のパネルにレ点があればそのパネル、無ければ一番前のパネル（0個なら空）
+  const main = bids.includes(S.sel) ? S.sel : (bids[0] || '');
   $('toolSaveBtn').disabled = true; $('toolErr').textContent = '';
   try {
     await call('saveTool', {
@@ -617,8 +626,8 @@ $('toolForm').addEventListener('submit', async ev => {
       fromBusinessId: f.dataset.from || '',
     });
     $('toolDlg').close();
-    S.sel = main;
-    toast('保存しました');
+    if (main) S.sel = main;
+    if (LS.open) listSaving('保存しました', 'ok'); else toast('保存しました');
     await load();
   } catch (e) { $('toolErr').textContent = e.message; }
   finally { updatePick(); }
@@ -636,7 +645,7 @@ function checkDup() {
   box.innerHTML = hits.map(t => {
     const ps = panelsOf(t.id);
     const where = ps.length ? `出ているパネル：${ps.map(bizName).join('・')}` : 'どのパネルにも出ていません';
-    const btn = !multiPanel() ? ''
+    const btn = !multiPanel() || !PK.here ? '' // 一覧から開いたとき（今のパネルが無い）は「このパネルにも出す」を出さない
       : ps.includes(PK.here) ? `<button type="button" class="btn small" disabled>「${esc(here)}」にはもう出ています</button>`
       : `<button type="button" class="btn small primary" data-dup-link="${esc(t.id)}">そのツールを「${esc(here)}」にも出す</button>`;
     return `<div>同じ URL のツール「${esc(t.name)}」がもうあります（${esc(where)}）。</div>${btn ? `<div class="acts">${btn}</div>` : ''}`;
@@ -796,7 +805,10 @@ function renderList() {
   const B = D.businesses, ed = listCanToggle(), q = LS.q;
   const hit = t => !q || String(t.name).toLowerCase().includes(q);
   const on = new Set(D.links.map(l => l.key));
-  const row = t => `<tr data-row="${esc(t.id)}"><td class="first nmcell"><div><button type="button" class="nmbtn" data-open-tool="${esc(t.id)}" title="${esc(t.name)}">${esc(t.name)}</button></div></td>${B.map(b => {
+  // 名前：編集できる人は押すと「変更」の窓が開く。見るだけの人は文字だけ
+  const nm = t => canEdit() ? `<button type="button" class="nmbtn" data-open-tool="${esc(t.id)}" title="${esc(t.name)}">${esc(t.name)}</button>`
+    : `<span class="nmbtn" title="${esc(t.name)}" style="cursor:default">${esc(t.name)}</span>`;
+  const row = t => `<tr data-row="${esc(t.id)}"><td class="first nmcell"><div>${nm(t)}</div></td>${B.map(b => {
     const k = b.id + '|' + t.id, has = on.has(k), was = LS.base.has(k);
     const cls = has && !was ? ' add' : !has && was ? ' del' : '';
     const label = `${t.name} を ${b.name} に${has ? '出している' : '出していない'}`;
@@ -831,6 +843,10 @@ function openList() {
   LS.rows = null; freezeList();
   LS.base = new Set(D.links.map(l => l.key));
   listSaving('');
+  $('listNew').hidden = !canEdit();
+  $('listNote').textContent = !canEdit() ? '見るだけです（付け外しは編集できる人だけ）。'
+    : listCanToggle() ? '✓ のマスを押すと、そのパネルに出す・外すを切り替えます（最後に押してから約1秒でまとめて保存）。ツール名を押すと「変更」の窓が開きます。'
+    : 'GAS がまだ新しい版ではないので、ここでは ✓ の付け外しはできません（GAS の再デプロイが必要です）。ツール名を押すと「変更」の窓が開きます。';
   renderList();
   $('listDlg').showModal();
 }
@@ -898,10 +914,14 @@ async function closeList() {
 $('listDlg').addEventListener('cancel', ev => { ev.preventDefault(); closeList(); }); // Esc キー
 $('listClose').onclick = () => closeList();
 $('listQ').addEventListener('input', ev => { LS.q = ev.target.value.trim().toLowerCase(); renderList(); });
-$('listScroll').addEventListener('click', ev => {
+$('listScroll').addEventListener('click', async ev => {
   const c = ev.target.closest('[data-ck]');
-  if (c) toggleCell(c.dataset.ck);
+  if (c) { toggleCell(c.dataset.ck); return; }
+  const o = ev.target.closest('[data-open-tool]');
+  if (o && canEdit()) { await settleList(); if (LS.open && toolById(o.dataset.openTool)) openToolDlg(o.dataset.openTool, { fromList: true }); }
 });
+// 一覧からの登録：出すパネルは選ばなくてよい（選ばなければ、どのパネルにも出ていないツールになる）
+$('listNew').onclick = async () => { if (!canEdit()) return; await settleList(); if (LS.open) openToolDlg('', { fromList: true }); };
 
 // 保存が終わっていないうちに閉じる・読み直すときは、ブラウザの警告を出す
 window.addEventListener('beforeunload', ev => {
