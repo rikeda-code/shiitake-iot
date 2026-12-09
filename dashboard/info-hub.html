@@ -40,7 +40,8 @@ header .right { flex: 1 1 260px; display: flex; justify-content: flex-end; gap: 
 /* 絞り込みのボタンの並びの右端：ツール一覧 */
 .listbtn { margin-left: auto; height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid var(--accent); background: #fff; color: var(--accent); font-size: 13px; font-weight: 600; }
 /* ツール一覧（ツール × 業務の表）。行＝ツール（種類のまとまり → 名前順）、列＝業務（パネルの並び順）。
-   列の幅は 90px より狭くしない（足りなければ横にずらす。名前の列と見出しは止める） */
+   業務の列は全部同じ幅で、業務名が一番長いものが1行に入る幅（--bizw を表を作るときに決める）。名前の列は一番長いツール名に合わせ、320px で「…」。
+   表は窓いっぱいに広げない（足りなければ横にずらす。名前の列と見出しは止める） */
 #listDlg { width: min(1500px, calc(100vw - 24px)); height: calc(100vh - 24px); max-height: none; }
 #listDlg .wrap { display: flex; flex-direction: column; height: 100%; }
 #listDlg .top { padding: 14px 18px 10px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; border-bottom: 1px solid var(--line); }
@@ -51,25 +52,29 @@ header .right { flex: 1 1 260px; display: flex; justify-content: flex-end; gap: 
 #listDlg .top .note { font-size: 12px; color: var(--muted); flex: 1 1 260px; }
 #listDlg .top input[type=search] { min-width: 200px; height: 34px; border: 1px solid var(--line2); border-radius: 8px; padding: 0 10px; }
 #listDlg .scroll { flex: 1; overflow: auto; }
-table.tl { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+table.tl { border-collapse: separate; border-spacing: 0; font-size: 13px; }
 table.tl th, table.tl td { border-bottom: 1px solid #eef0f3; padding: 0; background: #fff; }
 table.tl thead th { position: sticky; top: 0; z-index: 2; background: #f9fafb; font-weight: 600; font-size: 12px; vertical-align: bottom; border-bottom: 1px solid var(--line); }
 table.tl thead tr.cnt th { top: 44px; font-weight: 400; color: var(--muted); font-size: 11px; }
 table.tl .first { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--line); }
 table.tl thead .first { z-index: 3; text-align: left; padding-left: 10px; }
-table.tl .hd { padding: 4px 6px; text-align: center; min-width: 90px; line-height: 1.3; height: 44px; }
+table.tl .hd { padding: 4px 6px; text-align: center; line-height: 1.3; height: 44px; }
+table.tl th.hd:not(.first) { width: var(--bizw, 96px); min-width: var(--bizw, 96px); max-width: var(--bizw, 96px); white-space: nowrap; box-sizing: border-box; }
 table.tl .cn { padding: 2px 6px 6px; text-align: center; }
-table.tl .nmcell { padding: 0 10px 0 16px; min-width: 260px; max-width: 320px; }
-table.tl .nmcell > div { display: flex; align-items: center; min-height: 30px; }
+table.tl .nmcell { padding: 0 10px 0 16px; max-width: 320px; }
+table.tl .nmcell > div { display: flex; align-items: center; min-height: 30px; max-width: 294px; }
 table.tl .nmbtn { border: 0; background: none; padding: 0; font: inherit; color: var(--ink); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; max-width: 100%; }
 table.tl .nmbtn:hover { color: var(--accent); text-decoration: underline; }
 table.tl .nmbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 table.tl td.ck { text-align: center; }
-table.tl td.ck button, table.tl td.ck span { display: block; width: 100%; height: 30px; border: 0; background: none; font-size: 15px; color: #15803d; font-weight: 700; line-height: 30px; padding: 0; }
+/* ✔ は文字として出す（U+FE0E と font-variant-emoji。スマホで絵文字に化けないように） */
+table.tl td.ck button, table.tl td.ck span { display: block; width: 100%; height: 30px; border: 0; background: none; font-size: 18px; color: #15803d; font-weight: 700; line-height: 30px; padding: 0; font-variant-emoji: text; }
 table.tl td.ck button { cursor: pointer; }
-table.tl td.ck button:hover { background: #eef4ff; }
+/* 色はマスの中（button・span）に付ける：行にマウスを乗せたときの色（td）で消えない */
+table.tl td.ck.on button, table.tl td.ck.on span { background: #f0fdf4; }
+@media (hover: hover) { table.tl td.ck button:hover { box-shadow: inset 0 0 0 2px #c7d2fe; } } /* スマホでは押したあとに枠が残らないように */
 table.tl td.ck button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-table.tl td.ck.add button { background: #dcfce7; }
+table.tl td.ck.add button { background: #bbf7d0; }
 table.tl td.ck.add button::after { content: ' ＋'; font-size: 10px; }
 table.tl td.ck.del button { background: #fee2e2; color: var(--danger); }
 table.tl td.ck.del button::after { content: '－'; font-size: 13px; }
@@ -801,6 +806,14 @@ function freezeList() {
   });
   LS.rows = LS.rows.filter(gr => gr.ids.length);
 }
+// レ点（太いチェック ✔ ＋ U+FE0E：絵文字ではなく文字として出す）
+const CK = String.fromCharCode(0x2714, 0xFE0E);
+// 業務の列の幅：一番長い業務名の文字数から決める（見出しは 12px。全角＝1文字、半角＝0.6文字。左右の余白 12px ＋ ゆとり 6px）
+function bizColW(B) {
+  const half = c => { const n = c.codePointAt(0); return n <= 0x7e || (n >= 0xff61 && n <= 0xff9f); }; // 半角（英数字・半角カナ）
+  const u = s => [...String(s)].reduce((a, c) => a + (half(c) ? 0.6 : 1), 0);
+  return Math.max(48, Math.ceil(Math.max(0, ...B.map(b => u(b.name))) * 12 + 18));
+}
 function renderList() {
   const B = D.businesses, ed = listCanToggle(), q = LS.q;
   const hit = t => !q || String(t.name).toLowerCase().includes(q);
@@ -810,10 +823,10 @@ function renderList() {
     : `<span class="nmbtn" title="${esc(t.name)}" style="cursor:default">${esc(t.name)}</span>`;
   const row = t => `<tr data-row="${esc(t.id)}"><td class="first nmcell"><div>${nm(t)}</div></td>${B.map(b => {
     const k = b.id + '|' + t.id, has = on.has(k), was = LS.base.has(k);
-    const cls = has && !was ? ' add' : !has && was ? ' del' : '';
+    const cls = has && !was ? ' add' : !has && was ? ' del' : has ? ' on' : '';
     const label = `${t.name} を ${b.name} に${has ? '出している' : '出していない'}`;
-    return `<td class="ck${cls}">${ed ? `<button type="button" data-ck="${esc(k)}" aria-pressed="${has}" aria-label="${esc(label)}">${has ? '✓' : ''}</button>`
-      : `<span role="img" aria-label="${esc(label)}">${has ? '✓' : ''}</span>`}</td>`;
+    return `<td class="ck${cls}">${ed ? `<button type="button" data-ck="${esc(k)}" aria-pressed="${has}" aria-label="${esc(label)}">${has ? CK : ''}</button>`
+      : `<span role="img" aria-label="${esc(label)}">${has ? CK : ''}</span>`}</td>`;
   }).join('')}</tr>`;
   let body = '', n = 0;
   (LS.rows || []).forEach(gr => {
@@ -825,7 +838,7 @@ function renderList() {
   });
   if (!body) body = `<tr><td class="none" colspan="${B.length + 1}">${q ? '名前に合うツールはありません' : 'ツールはまだありません'}</td></tr>`;
   const scroll = $('listScroll'), keep = [scroll.scrollLeft, scroll.scrollTop];
-  scroll.innerHTML = `<table class="tl"><thead><tr><th class="first hd">ツール（${n}件）</th>${B.map(b => `<th class="hd" data-biz-col="${esc(b.id)}">${esc(b.name)}</th>`).join('')}</tr>
+  scroll.innerHTML = `<table class="tl" style="--bizw:${bizColW(B)}px"><thead><tr><th class="first hd">ツール（${n}件）</th>${B.map(b => `<th class="hd" data-biz-col="${esc(b.id)}">${esc(b.name)}</th>`).join('')}</tr>
     <tr class="cnt"><th class="first cn">出ている数</th>${B.map(b => `<th class="cn" data-cnt="${esc(b.id)}">${D.links.filter(l => l.businessId === b.id).length}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
   [scroll.scrollLeft, scroll.scrollTop] = keep;
 }
