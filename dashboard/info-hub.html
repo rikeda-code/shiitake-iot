@@ -136,7 +136,15 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .tab[aria-selected="true"] { color: var(--accent); font-weight: 700; border-bottom-color: var(--accent); }
 .pane { padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .tbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-.tbox .where { font-size: 12px; color: var(--muted); word-break: break-all; }
+/* ツールの枠のボタン（開く・変更・削除・↑ ↓）は 24px にして枠を低くする（文字は 12px のまま）。マウスの無い機械では今までどおり 30px（↑ ↓ は 26px） */
+.tbox .btn.small { height: 24px; padding: 0 8px; }
+.tbox a.open.big { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 10px; }
+.tbox .mv button { height: 24px; }
+@media (hover: none) {
+  .tbox .btn.small { height: 30px; padding: 0 10px; }
+  .tbox a.open.big { height: 30px; padding: 0 12px; }
+  .tbox .mv button { height: 26px; }
+}
 dl.spec { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 13px; line-height: 1.7; }
 dl.spec dt { color: var(--muted); }
 dl.spec dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
@@ -466,7 +474,6 @@ function paneTools(b) {
   return '<div class="pane">' + ts.map((t, i) => `<div class="tbox${t.id === S.moved ? ' moved' : ''}" data-tool="${esc(t.id)}">
       <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length, b.id) : ''}</div>
       ${(o => o.length ? `<div class="shown-in">ほかにも出ているパネル：${o.map(x => esc(bizName(x))).join('・')}</div>` : '')(panelsOf(t.id).filter(x => x !== b.id))}
-      <div class="where">${esc(t.url || '（開く先の URL 未登録）')}${t.source ? '<br>ソース：' + esc(t.source) : ''}</div>
       <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${canEdit() ? `
         <button class="btn small" data-tool-edit="${esc(t.id)}">変更</button>
         <button class="btn small danger" data-tool-delete="${esc(t.id)}">削除</button>` : ''}</div>

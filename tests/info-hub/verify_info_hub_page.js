@@ -2,12 +2,14 @@
 // GAS の偽物が返す中身は、gas/info-hub-webapp.gs の load が実際の「K_情報管理DB」（2026-12-04 の初期データ）から返す形に合わせてある。
 // 確かめること：
 //  - ログインしていなければログイン画面を出す
+//  - 詳細の「ツール」タブ：枠に開く先の URL・ソースは出さない（「変更」の窓で見る）・枠が低い・ボタン（開く・変更・削除・↑ ↓）は 24px で文字が切れない／
+//    マウスの無い機械では 30px（↑ ↓ は 26px）
 //  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
 //  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
 //  - 種類「フォルダ」：色つきのラベル・絞り込みボタン、開く先にドライブのフォルダの URL を入れると種類が「フォルダ」になる（ほかの URL では変わらない）
 //  - カードの行：名前を押すと新しいタブで開き、詳細は切り替えない（名前以外を押すと切り替える）／「開く」「詳細」ボタンは無い／
 //    URL のある名前はいつも青＋下線、マウスを当てると太字／マウスが反応するのは名前の文字の範囲だけ（行の右の空いたところは反応しない）／
-//    URL 未登録の名前は灰色で押せず、「URL 未登録」の印は出さない（詳細の欄の「（開く先の URL 未登録）」は残る）／title・Tab と Enter／
+//    URL 未登録の名前は灰色で押せず、「URL 未登録」の印は出さない（詳細の欄では「開く」の代わりに「URL 未登録」）／title・Tab と Enter／
 //    長い名前でも行が崩れない／マウスが無い画面でも名前の見た目は同じで、行が広い／詳細の欄が見えていなければ、カードを押すと上の端までスクロールする
 //  - 並べ替え：カードの ← →（1列のときは ↑ ↓）・詳細のツールの ↑ ↓ で隣とすぐ入れ替える／先頭・最後は押せない／保存中も押せる／
 //    最後に押してから約1秒で、そのときの並びを1回だけ送る（業務とツールは別々。同時には送らない。保存中に押したら終わってからもう1回）／
@@ -198,7 +200,24 @@ async function open(browser, opt) {
         await page.setViewportSize({ width: 1360, height: 900 });
         await page.click('[data-tab="tools"]');
       }
+      // 詳細の「ツール」タブ：枠に URL・ソースは出さない。ボタンは 24px で文字が切れない。枠は低い
+      await page.click('[data-tab="tools"]');
+      const tb = await page.$eval('#detail .tbox[data-tool="t05"]', e => {
+        const hs = [...e.querySelectorAll('a.open, .btn.small, .mv button')].map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height, fs: getComputedStyle(b).fontSize,
+          fit: b.scrollWidth <= b.clientWidth + 0.5 && b.scrollHeight <= b.clientHeight + 0.5 }));
+        return { text: e.textContent, where: e.querySelectorAll('.where').length, h: e.getBoundingClientRect().height, btns: hs };
+      });
+      check('ツールの枠：開く先の URL・ソースの行が無い', tb.where === 0 && !tb.text.includes('stock-check.html') && !tb.text.includes('ソース：'), tb.text);
+      check('ツールの枠：開く・変更・削除・↑ ↓ は 24px（文字は 12px）、文字が切れない', tb.btns.map(b => b.t).join(',') === '↑,↓,開く ↗,変更,削除' && tb.btns.every(b => b.h === 24 && b.fit) && tb.btns.filter(b => b.t.length > 1).every(b => b.fs === '12px'), tb.btns);
+      check('ツールの枠：高さが低い（URL の行とボタンの余白がなくなり 80px 以下）', tb.h <= 80, tb.h);
+      // 「ほかにも出ているパネル」の行（残す）がある枠はその行の分（行の高さ＋間 6px）を、名前が長くて折り返す枠は2行目の分を引いて比べる
+      const tbOther = await page.$$eval('#detail .tbox', els => els.map(e => { const si = e.querySelector('.shown-in'), nm = e.querySelector('.row').getBoundingClientRect().height; return Math.round(e.getBoundingClientRect().height - (si ? si.getBoundingClientRect().height + 6 : 0) - Math.max(0, nm - 26)); }));
+      check('ツールの枠：ほかの枠も同じく低い（「ほかにも出ているパネル」の行と、長い名前の2行目の分を除いて 80px 以下）', tbOther.every(h => h <= 80), tbOther);
+      check('ほかのところの小さいボタン（.btn.small）は 30px のまま', await page.$eval('[data-biz-rename]', b => b.getBoundingClientRect().height) === 30);
+      if (process.env.SHOT_DIR) await page.locator('#detail').screenshot({ path: path.join(process.env.SHOT_DIR, 'tool-pane-pc.png') });
       await page.click('[data-tool-edit="t05"]');
+      check('変更の窓で開く先の URL とソースが見られる', await page.inputValue('#toolForm [name=url]') === 'https://shiitake-iot.web.app/stock-check.html' && await page.inputValue('#toolForm [name=source]') === 'dashboard/stock-check.html'
+        && await page.isVisible('#toolForm [name=url]') && await page.isVisible('#toolForm [name=source]'));
       check('変更のダイアログに今の内容が入る', await page.inputValue('#toolForm [name=name]') === '在庫検証ダッシュボード' && await page.inputValue('#toolForm [name=purpose]') === '在庫の数を確かめる'
         && await picked(page) === 'b2' && await page.isVisible('#toolDelBtn'));
       await page.fill('#toolForm [name=url]', 'https://shiitake-iot.web.app/stock-check.html?v=2');
@@ -367,7 +386,8 @@ async function open(browser, opt) {
       await page.click('article.card[data-biz="b1"] .nm.nolink >> nth=0');
       await page.waitForTimeout(200);
       check('URL 未登録：名前を押すと何も開かず、詳細が切り替わる', await detailName() === '収穫管理' && page.context().pages().length === pagesBefore);
-      check('詳細の欄の「（開く先の URL 未登録）」は今までどおり出る', (await page.textContent('#detail')).includes('（開く先の URL 未登録）'));
+      const nb = await page.$eval('#detail .tbox[data-tool="t03"]', e => ({ nourl: (e.querySelector('.nourl') || {}).textContent, open: e.querySelectorAll('a.open').length, where: e.querySelectorAll('.where').length }));
+      check('詳細の欄：URL の無いツールは「開く」の代わりに「URL 未登録」（URL の行は無い）', nb.nourl === 'URL 未登録' && nb.open === 0 && nb.where === 0, nb);
 
       // 長い名前
       const ln = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3) .nm', e => ({ title: e.title, cut: e.scrollWidth > e.clientWidth }));
@@ -405,7 +425,10 @@ async function open(browser, opt) {
       await page.click('article.card[data-biz="b2"] h2');
       await page.waitForTimeout(1200);
       const t1 = await detailTop();
-      check('スクロール：詳細の欄が画面の下の外にあるときは、カードを押すと詳細の欄の上の端までスクロールする', below > 500 && t1 >= 0 && t1 <= 20 && await detailName() === '出荷・在庫', [below, t1]);
+      // 詳細の欄が低いと、ページの一番下までスクロールしても上の端が画面の上まで来ないことがある（ページの終わりで止まる）。そのときは一番下まで動けばよい
+      const atEnd = await page.evaluate(() => Math.abs(window.scrollY + window.innerHeight - document.documentElement.scrollHeight) <= 1);
+      check('スクロール：詳細の欄が画面の下の外にあるときは、カードを押すと詳細の欄の上の端まで（届かなければページの一番下まで）スクロールする',
+        below > 500 && t1 >= 0 && (t1 <= 20 || atEnd) && await scrollY() > 0 && await detailName() === '出荷・在庫', [below, t1, atEnd]);
       // 詳細の欄の上の端が画面の中にあるときは動かない
       await page.evaluate(() => window.scrollTo(0, window.scrollY + document.getElementById('detail').getBoundingClientRect().top - 400));
       await page.waitForTimeout(200);
@@ -437,6 +460,10 @@ async function open(browser, opt) {
       check('マウスが無い画面：押せる名前は青＋下線、URL 未登録の名前は灰色で「URL 未登録」の印は出さない', t.hoverNone && t.color === 'rgb(29, 78, 216)' && t.deco === 'underline' && t.nolink === 'rgb(75, 85, 99)' && t.mark === 0, t);
       if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-row-phone.png') });
       check('マウスが無い画面：行を広げる（1行 32px）', t.h === 32, t);
+      await page.click('article.card[data-biz="b2"] h2');
+      const mb = await page.$eval('#detail .tbox[data-tool="t05"]', e => ({ where: e.querySelectorAll('.where').length, btns: [...e.querySelectorAll('a.open, .btn.small, .mv button')].map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height, fit: b.scrollWidth <= b.clientWidth + 0.5 && b.scrollHeight <= b.clientHeight + 0.5 })) }));
+      check('マウスが無い画面：ツールの枠のボタンは 30px（↑ ↓ は今までどおり 26px）、URL の行は無い', mb.where === 0 && mb.btns.length === 5 && mb.btns.every(b => b.h === (b.t === '↑' || b.t === '↓' ? 26 : 30) && b.fit), mb);
+      if (process.env.SHOT_DIR) { await page.locator('#detail').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'tool-pane-phone.png') }); }
       await page.close();
       // マウスがある画面は、幅が狭くても行は 26px（幅ではなくマウスの有無で決める）。名前の見た目は同じ（青＋下線）
       const b = await open(browser, { canEdit: true, page: { viewport: { width: 390, height: 844 } } });
