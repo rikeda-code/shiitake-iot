@@ -2,6 +2,10 @@
 // GAS の偽物が返す中身は、gas/info-hub-webapp.gs の load が実際の「K_情報管理DB」（2026-12-04 の初期データ）から返す形に合わせてある。
 // 確かめること：
 //  - ログインしていなければログイン画面を出す
+//  - カードのツールの行の ↑ ↓：マウスを乗せた行・キーボードで選んだ行だけ見せる（ふだんは見えないが場所は空けておく。名前の幅・行の高さは変わらない）／
+//    押すと並びが変わり約1秒で保存（右の詳細の欄も同じ並び）／押してもカードを選ばない／スマホ・絞り込み・検索・見るだけの人では出さない
+//  - カードの行の空いたところを押す：詳細を「ツール」タブにして、そのツールの枠を青く囲み、詳細の欄の中で見せる
+//  - 詳細の欄がカードの右にあるとき：画面に貼り付け（中だけスクロール）、カードを押してもページは動かない。下にあるときは今までどおり詳細の欄までスクロール
 //  - 詳細の「ツール」タブ：枠に開く先の URL・ソースは出さない（「変更」の窓で見る）・枠が低い・ボタン（開く・変更・削除・↑ ↓）は 24px で文字が切れない／
 //    マウスの無い機械では 30px（↑ ↓ は 26px）
 //  - 見るだけの人：5業務のカード・種類の絞り込み・検索・「開く」（新しいタブ）・詳細の4つのタブが使え、登録・変更・削除・編集のボタンは出ない
@@ -351,13 +355,15 @@ async function open(browser, opt) {
       const before = await style();
       check('名前：URL があれば、ふだんから青い文字＋下線（太字ではない）', before === 'rgb(29, 78, 216) / underline / pointer / 400', before);
       // 反応する範囲：名前の文字の範囲だけ。行の右の空いたところは名前ではない
-      const span = await page.$eval(link, e => { const r = e.getBoundingClientRect(), row = e.closest('.trow').getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e);
-        const x = Math.round((r.right + row.right) / 2), y = Math.round(row.top + row.height / 2), hit = document.elementFromPoint(x, y);
-        return { nameW: r.width, textW: g.getBoundingClientRect().width, rowRight: row.right, nameRight: r.right, x, y, hitIsName: !!(hit && hit.closest('a.nm')) }; });
-      check('名前の幅は文字の長さだけ（行の右端まで伸びない）', Math.abs(span.nameW - span.textW) <= 1 && span.rowRight - span.nameRight > 5, span);
+      // 名前の右に空いたところがある行（名前が短い行）で測る。右端の ↑ ↓ の場所の手前までが空いたところ
+      const span = await page.$$eval('article.card a.nm', es => { const e = es.reduce((a, x) => (x.textContent.length < a.textContent.length ? x : a)), r = e.getBoundingClientRect(), tr = e.closest('.trow'), row = tr.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e);
+        const mv = tr.querySelector('.tmv'), end = mv ? mv.getBoundingClientRect().left : row.right;
+        const x = Math.round((r.right + end) / 2), y = Math.round(row.top + row.height / 2), hit = document.elementFromPoint(x, y);
+        return { name: e.textContent, nameW: r.width, textW: g.getBoundingClientRect().width, end, nameRight: r.right, x, y, hitIsName: !!(hit && hit.closest('a.nm')), hitIsBtn: !!(hit && hit.closest('button')) }; });
+      check('名前の幅は文字の長さだけ（行の右端まで伸びない）', Math.abs(span.nameW - span.textW) <= 1 && span.end - span.nameRight > 5, span);
       await page.mouse.move(span.x, span.y);
-      const offName = await style();
-      check('行の右の空いたところにマウスを乗せても、名前は反応しない（太字にならない）', !span.hitIsName && offName === before, [span, offName]);
+      const offName = await page.$$eval('article.card a.nm', es => { const e = es.reduce((a, x) => (x.textContent.length < a.textContent.length ? x : a)); return getComputedStyle(e).fontWeight; });
+      check('行の右の空いたところにマウスを乗せても、名前は反応しない（太字にならない）', !span.hitIsName && !span.hitIsBtn && offName === '400', [span, offName]);
       await page.hover(link);
       const hovered = await style();
       check('名前：マウスを当てると、青＋下線に加えて太字・指の形のカーソル', hovered === 'rgb(29, 78, 216) / underline / pointer / 700', hovered);
@@ -437,16 +443,33 @@ async function open(browser, opt) {
       await page.click(`article.card[data-biz="${lastCard}"] .foot`);
       await page.waitForTimeout(800);
       check('スクロール：詳細の欄の上の端が画面の中にあるときは、カードを押しても動かない', lastCard && await scrollY() === y0 && await detailTop() === 400, [lastCard, y0, await scrollY(), await detailTop()]);
-      // 広い画面で下にスクロールして、詳細の欄の上の端が上に隠れているとき
+      // 広い画面（詳細の欄がカードの右）：ページを下までスクロールしてからカードを押しても、ページは動かず、詳細の欄だけ変わる
       await page.setViewportSize({ width: 1360, height: 420 });
-      await page.evaluate(() => window.scrollTo(0, 300));
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await page.waitForTimeout(200);
-      const hidden = await detailTop();
-      const vis = await page.$$eval('article.card', els => (els.find(e => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= 420; }) || {}).dataset);
-      await page.click(`article.card[data-biz="${vis && vis.biz}"] .foot`);
+      const yb = await scrollY();
+      const side = await page.$eval('#detail', e => ({ side: e.classList.contains('side'), pos: getComputedStyle(e).position, maxH: e.getBoundingClientRect().height <= innerHeight - 23, oy: getComputedStyle(e).overflowY }));
+      check('広い画面：詳細の欄は画面に貼り付き（sticky）、高さは画面まで・中だけスクロール', side.side && side.pos === 'sticky' && side.maxH && side.oy === 'auto', side);
+      const vis = await page.$$eval('article.card', els => (els.find(e => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= 420 && e.dataset.biz !== 'b2'; }) || els.find(e => e.getBoundingClientRect().top >= 0 && e.dataset.biz !== 'b2') || {}).dataset);
+      await page.click(`article.card[data-biz="${vis && vis.biz}"] h2`);
       await page.waitForTimeout(1200);
-      const t2 = await detailTop();
-      check('スクロール：詳細の欄の上の端が上に隠れているときは、上の端までスクロールする', hidden < 0 && vis && t2 >= 0 && t2 <= 20, [hidden, vis && vis.biz, t2]);
+      const t2 = await detailTop(), db = await page.evaluate(() => document.getElementById('detail').getBoundingClientRect().bottom);
+      check('広い画面：下までスクロールしてカードを押しても、ページは動かない。詳細の欄は画面の中に見えていて、押した業務に変わる',
+        yb > 0 && await scrollY() === yb && t2 >= 0 && t2 <= 20 && db <= 420 && vis && await detailName() === await page.textContent(`article.card[data-biz="${vis.biz}"] h2`), [yb, await scrollY(), t2, db, vis && vis.biz]);
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-click-scrolled.png') });
+      // カードの行の空いたところを押す：詳細が「ツール」タブになり、そのツールの枠が青く囲まれて、詳細の欄の中で見える（ページは動かない）
+      await page.click('[data-tab="history"]');
+      const lastRow = await page.$$eval('article.card[data-biz="b1"] .trow', rs => { const r = rs[rs.length - 1], nm = r.querySelector('.nm').getBoundingClientRect(), mv = r.querySelector('.tmv'), b = r.getBoundingClientRect();
+        return { id: r.dataset.rowTool, x: Math.round((nm.right + (mv ? mv.getBoundingClientRect().left : b.right)) / 2) - b.left, y: Math.round(b.height / 2) }; });
+      const y1 = await scrollY();
+      await page.locator(`article.card[data-biz="b1"] .trow[data-row-tool="${lastRow.id}"]`).click({ position: { x: lastRow.x, y: lastRow.y } });
+      await page.waitForTimeout(300);
+      const pk = await page.evaluate(id => { const d = document.getElementById('detail'), b = [...d.querySelectorAll('.tbox')].find(e => e.dataset.tool === id), r = b && b.getBoundingClientRect(), dr = d.getBoundingClientRect();
+        return { tab: (d.querySelector('[aria-selected="true"]') || {}).textContent, moved: !!b && b.classList.contains('moved'), shadow: b ? getComputedStyle(b).boxShadow : '', inside: !!b && r.top >= dr.top - 0.5 && r.bottom <= dr.bottom + 0.5 && r.bottom <= innerHeight, scrolled: d.scrollTop, n: d.querySelectorAll('.tbox.moved').length }; }, lastRow.id);
+      check('カードの行の空いたところを押すと、詳細が「ツール」タブになり、そのツールの枠が青く囲まれる', await detailName() === '収穫管理' && pk.tab === 'ツール' && pk.moved && pk.n === 1 && pk.shadow.includes('rgb(191, 219, 254)'), pk);
+      check('カードの行の空いたところを押すと、そのツールの枠が詳細の欄の中で見える（欄の中だけスクロールし、ページは動かない）', pk.inside && pk.scrolled > 0 && await scrollY() === y1, [pk, y1, await scrollY()]);
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-row-click.png') });
+      check('カードの行の空いたところを押しても、GAS に読み込み以外を送っていない', posts.every(p => p.action === 'load'), posts.map(p => p.action));
       await page.close();
     }
     {
@@ -460,6 +483,9 @@ async function open(browser, opt) {
       check('マウスが無い画面：押せる名前は青＋下線、URL 未登録の名前は灰色で「URL 未登録」の印は出さない', t.hoverNone && t.color === 'rgb(29, 78, 216)' && t.deco === 'underline' && t.nolink === 'rgb(75, 85, 99)' && t.mark === 0, t);
       if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-row-phone.png') });
       check('マウスが無い画面：行を広げる（1行 32px）', t.h === 32, t);
+      const pm = await page.$$eval('article.card .tmv', es => ({ n: es.length, shown: es.filter(e => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0).length }));
+      check('マウスが無い画面：カードの行の ↑ ↓ は出さない（右の詳細の欄で並べ替える）', pm.n > 0 && pm.shown === 0, pm);
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-reorder-phone.png') });
       await page.click('article.card[data-biz="b2"] h2');
       const mb = await page.$eval('#detail .tbox[data-tool="t05"]', e => ({ where: e.querySelectorAll('.where').length, btns: [...e.querySelectorAll('a.open, .btn.small, .mv button')].map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height, fit: b.scrollWidth <= b.clientWidth + 0.5 && b.scrollHeight <= b.clientHeight + 0.5 })) }));
       check('マウスが無い画面：ツールの枠のボタンは 30px（↑ ↓ は今までどおり 26px）、URL の行は無い', mb.where === 0 && mb.btns.length === 5 && mb.btns.every(b => b.h === (b.t === '↑' || b.t === '↓' ? 26 : 30) && b.fit), mb);
@@ -530,7 +556,7 @@ async function open(browser, opt) {
       release = waiting;
       await page.click(btn('b1', -1)); // b3,b2,b4,b1,b5
       while (release === waiting) await page.waitForTimeout(20); // GAS への送信が届くまで待つ（約1秒）
-      check('並べ替え：保存中も並べ替えのボタンは押せる', await page.$$eval('article.card [data-mv]', bs => bs.filter(b => b.disabled).length) === 2
+      check('並べ替え：保存中も並べ替えのボタンは押せる', await page.$$eval('article.card [data-mv="biz"]', bs => bs.filter(b => b.disabled).length) === 2
         && await page.$$eval('#detail [data-mv]', bs => bs.filter(b => b.disabled).length) === 2 && await toastText() === '保存中…');
       await page.click(btn('b5', -1)); // b3,b2,b4,b5,b1
       check('並べ替え：保存中に押しても、画面はすぐ入れ替わる', await cardIds() === 'b3,b2,b4,b5,b1', await cardIds());
@@ -558,6 +584,44 @@ async function open(browser, opt) {
       await page.click(btn('b2', -1));
       await waitSaved();
 
+      // カードのツールの行の ↑ ↓（ここでの「出荷・在庫」の並びは t06,t05,t07。最後は同じ並びに戻す）
+      const cardToolBtns = await page.$$eval('article.card .trow', rs => rs.length * 2);
+      const rowMv = await page.$$eval('article.card[data-biz="b2"] .trow', rs => rs.map(r => [...r.querySelectorAll('[data-mv="tool"]')].map(b => b.textContent + (b.disabled ? '×' : '')).join('')));
+      check('カードの行：右端に ↑ ↓ があり、先頭の ↑ と最後の ↓ は押せない', JSON.stringify(rowMv) === JSON.stringify(['↑×↓', '↑↓', '↑↓×']), rowMv);
+      await page.mouse.move(5, 5);
+      const rowLook = () => page.$$eval('article.card[data-biz="b2"] .trow', rs => rs.map(r => ({ op: getComputedStyle(r.querySelector('.tmv')).opacity, nm: r.querySelector('.nm').getBoundingClientRect().width, h: r.getBoundingClientRect().height,
+        bh: r.querySelector('.mv button').getBoundingClientRect().height, mvR: Math.round(r.querySelector('.tmv').getBoundingClientRect().right), rowR: Math.round(r.getBoundingClientRect().right) })));
+      const lk0 = await rowLook();
+      check('カードの行：ふだんは ↑ ↓ が見えない（場所は空けてある・右端）', lk0.every(x => x.op === '0' && x.mvR === x.rowR), lk0);
+      const r2 = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(2)', r => { const b = r.getBoundingClientRect(); return { x: b.left + 3, y: b.top + b.height / 2 }; });
+      await page.mouse.move(r2.x, r2.y); // 行の左端（ラベルの左の余白）に乗せる
+      const lk1 = await rowLook();
+      check('カードの行：マウスを乗せた行（左端でも）だけ ↑ ↓ が見える', lk1.map(x => x.op).join(',') === '0,1,0', lk1.map(x => x.op));
+      check('カードの行：乗せても名前の幅・行の高さは変わらない。↑ ↓ は 22px で 26px の行に収まる', lk1.every((x, i) => x.nm === lk0[i].nm && x.h === 26 && lk0[i].h === 26 && x.bh === 22), [lk0, lk1]);
+      if (process.env.SHOT_DIR) await page.locator('article.card[data-biz="b2"]').screenshot({ path: path.join(process.env.SHOT_DIR, 'card-reorder-hover.png') });
+      await page.click('article.card[data-biz="b1"] h2'); // 詳細は「収穫管理」
+      const loadsC = posts.filter(p => p.action === 'load').length, rc = reorders().length;
+      await page.hover('article.card[data-biz="b2"] .trow[data-row-tool="t05"]');
+      const pagesC = page.context().pages().length;
+      await page.click('article.card[data-biz="b2"] [data-mv="tool"][data-id="t05"][data-dir="1"]');
+      const cn = await page.$$eval('article.card[data-biz="b2"] .trow', rs => rs.map(r => r.dataset.rowTool).join(','));
+      check('カードの行：↓ を押すとすぐ下のツールと入れ替わる', cn === 't06,t07,t05', cn);
+      check('カードの行：↑ ↓ を押しても、カードは選ばれず（詳細はそのまま）、リンクも開かない', await page.textContent('#detail h2') === '収穫管理' && page.context().pages().length === pagesC && !(await page.$eval('article.card[data-biz="b2"]', e => e.classList.contains('sel'))));
+      await waitSaved();
+      const rcc = reorders().slice(rc);
+      check('カードの行：約1秒後に「並び順を保存しました」。その業務のツールの並びを1回送る', rcc.length === 1 && rcc[0].kind === 'tool' && rcc[0].businessId === 'b2' && rcc[0].ids.join(',') === 't06,t07,t05' && posts.filter(p => p.action === 'load').length === loadsC, rcc);
+      await page.click('article.card[data-biz="b2"] h2');
+      check('カードの行で動かすと、右の詳細の欄も同じ並びになる', await page.$$eval('#detail .tbox', els => els.map(e => e.dataset.tool).join(',')) === 't06,t07,t05');
+      // キーボード：中のボタンを選んでいる行は ↑ ↓ が見え、押したあとも同じボタンを選んだまま
+      await page.mouse.move(5, 5);
+      await page.focus('article.card[data-biz="b2"] [data-mv="tool"][data-id="t05"][data-dir="-1"]');
+      const kb = await page.$$eval('article.card[data-biz="b2"] .trow', rs => rs.map(r => getComputedStyle(r.querySelector('.tmv')).opacity).join(','));
+      check('カードの行：キーボードで中のボタンを選んでいる行は ↑ ↓ が見える', kb === '0,0,1', kb);
+      await page.keyboard.press('Enter');
+      const kb2 = await page.evaluate(() => { const a = document.activeElement; return { id: a.dataset.id, dir: a.dataset.dir, order: [...document.querySelectorAll('article.card[data-biz="b2"] .trow')].map(r => r.dataset.rowTool).join(',') }; });
+      check('カードの行：キーボードで ↑ を押すと上と入れ替わり、同じツールのボタンを選んだまま', kb2.order === 't06,t05,t07' && kb2.id === 't05', kb2);
+      await waitSaved();
+
       // 右の詳細のツール
       const toolBtns = await page.$$eval('#detail .tbox', els => els.map(e => [...e.querySelectorAll('[data-mv="tool"]')].map(b => b.textContent + (b.disabled ? '×' : '')).join('')));
       check('並べ替え：詳細のツールごとに ↑ ↓ が出て、先頭の ↑ と最後の ↓ は押せない', JSON.stringify(toolBtns) === JSON.stringify(['↑×↓', '↑↓', '↑↓×']), toolBtns);
@@ -581,11 +645,11 @@ async function open(browser, opt) {
       await page.click('.chip[data-filter="GAS"]');
       check('並べ替え：種類で絞り込んでいるときは、カード・ツールともボタンを出さない', (await page.$$('[data-mv]')).length === 0);
       await page.click('.chip[data-filter="すべて"]');
-      check('並べ替え：「すべて」に戻すとボタンが出る', (await page.$$('article.card [data-mv]')).length === 10 && (await page.$$('#detail [data-mv]')).length === 6);
+      check('並べ替え：「すべて」に戻すとボタンが出る（カードの ← →・カードの行の ↑ ↓・詳細の ↑ ↓）', (await page.$$('article.card [data-mv="biz"]')).length === 10 && (await page.$$('article.card [data-mv="tool"]')).length === cardToolBtns && (await page.$$('#detail [data-mv]')).length === 6);
       await page.fill('#q', '在庫');
       check('並べ替え：検索欄に文字があるときは、カード・ツールともボタンを出さない', (await page.$$('[data-mv]')).length === 0);
       await page.fill('#q', '');
-      check('並べ替え：検索欄を空にするとボタンが出る', (await page.$$('article.card [data-mv]')).length === 10 && (await page.$$('#detail [data-mv]')).length === 6);
+      check('並べ替え：検索欄を空にするとボタンが出る', (await page.$$('article.card [data-mv="biz"]')).length === 10 && (await page.$$('article.card [data-mv="tool"]')).length === cardToolBtns && (await page.$$('#detail [data-mv]')).length === 6);
 
       // 1列のとき（スマホ）はカードのボタンを ↑ ↓ にする
       await page.setViewportSize({ width: 390, height: 844 });
