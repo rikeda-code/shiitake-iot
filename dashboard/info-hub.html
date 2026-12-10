@@ -111,6 +111,7 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 /* マウスが無い画面（スマホ・タブレット）：指で押しやすいよう行を広げる。名前の見た目はパソコンと同じ（青＋下線・URL が無ければ灰色） */
 @media (hover: none) {
   .trow { min-height: 32px; }
+  .trow .tmv { display: none; } /* マウスの無い機械：カードの ↑ ↓ は出さない（右の詳細の欄で並べ替える） */
   .trow a.nm { color: var(--accent); text-decoration: underline; }
 }
 .card .foot { border-top: 1px solid #f0f1f3; padding-top: 8px; font-size: 12px; color: var(--muted); }
@@ -128,7 +129,14 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .mv button { width: 28px; height: 26px; padding: 0; border: 1px solid var(--line2); border-radius: 6px; background: #fff; color: #374151; font-size: 13px; line-height: 1; }
 .mv button:disabled { color: #d1d5db; border-color: #eef0f3; background: #fafafa; }
 .card.moved, .tbox.moved { box-shadow: 0 0 0 3px #bfdbfe; }
+/* カードのツールの行の ↑ ↓：右端に置き、マウスを乗せた行・キーボードで中のボタンを選んでいる行だけ見せる。
+   ふだんは透明にして場所は空けておく（乗せても名前の幅・行の高さが変わらない）。行の高さ 26px に収まる 22px */
+.trow .tmv { margin-left: auto; flex: none; opacity: 0; }
+.trow:hover .tmv, .trow:focus-within .tmv { opacity: 1; }
+.trow .mv button { width: 24px; height: 22px; font-size: 12px; }
 #detail { flex: 1 1 400px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+/* 詳細の欄がカードの右に並んでいるとき（.side。画面の幅ではなく実際の並びで決める）：画面に貼り付け、高さは画面まで。長いときは欄の中だけスクロール */
+#detail.side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 #detail .head { padding: 14px 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #detail .head h2 { margin: 0; font-size: 18px; flex: 1 1 auto; white-space: nowrap; } /* 狭いときはボタンを次の行へ */
 .tabs { display: flex; gap: 2px; padding: 10px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -427,10 +435,11 @@ function render() {
 }
 
 // カードの1行。URL があれば名前を押すと新しいタブで開く（詳細は切り替えない）。
-// URL がなければ名前は灰色の文字だけ（「URL 未登録」の印は出さない）で、押すとカードを押したのと同じく詳細が切り替わる
-const cardRow = t => safeUrl(t.url)
-  ? `<div class="trow">${badge(t.type)}<a class="nm" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" title="${esc(t.name)}">${esc(t.name)}</a></div>`
-  : `<div class="trow">${badge(t.type)}<span class="nm nolink" title="${esc(t.name)}">${esc(t.name)}</span></div>`;
+// URL がなければ名前は灰色の文字だけ（「URL 未登録」の印は出さない）で、押すとカードを押したのと同じく詳細が切り替わる。
+// mv のとき（canReorder）は右端に ↑ ↓（i 番目／全 n 件、bid の業務の中の並び）。行の空いたところを押すと、詳細の欄でそのツールの枠を見せる
+const cardRow = (t, i, n, bid, mv) => `<div class="trow" data-row-tool="${esc(t.id)}">${badge(t.type)}${safeUrl(t.url)
+  ? `<a class="nm" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" title="${esc(t.name)}">${esc(t.name)}</a>`
+  : `<span class="nm nolink" title="${esc(t.name)}">${esc(t.name)}</span>`}${mv ? `<span class="tmv">${mvBtns('tool', t.id, i, n, bid)}</span>` : ''}</div>`;
 
 function renderCards() {
   const memoHit = bid => S.q && D.memos.some(m => m.businessId === bid && m.text.toLowerCase().includes(S.q));
@@ -441,7 +450,7 @@ function renderCards() {
     if ((S.q || S.filter !== 'すべて') && !shown.length && !memoHit(b.id)) return '';
     return `<article class="card${b.id === S.sel ? ' sel' : ''}${b.id === S.moved ? ' moved' : ''}" data-biz="${esc(b.id)}">
       <div class="row"><h2>${esc(b.name)}</h2><span style="font-size:12px;color:var(--muted)">${all.length}件</span>${mv ? mvBtns('biz', b.id, i, n) : ''}</div>
-      <div class="tlist">${shown.length ? shown.map(cardRow).join('')
+      <div class="tlist">${shown.length ? shown.map((t, k) => cardRow(t, k, shown.length, b.id, mv)).join('')
         : `<div class="empty">${all.length ? '条件に合うツールはありません' : 'ツールはまだありません'}</div>`}</div>
       <div class="row foot"><span style="flex:1">最終更新 ${esc(lastUpdated(b.id))}</span></div>
     </article>`;
@@ -952,11 +961,30 @@ window.addEventListener('beforeunload', ev => {
 
 // 詳細の欄の上の端が画面に見えていなければ（上に隠れている・下の画面の外）、上の端までなめらかにスクロールする。
 // 見えていれば動かない。「見えている」は、上の端が画面の上から、画面の下 DETAIL_PEEK px の所までに入っていること
+// 詳細の欄がカードの右に並んでいるとき（.side）は、欄が画面に貼り付いているので、ページはスクロールしない
 const DETAIL_PEEK = 80;
 function showDetail() {
+  if (detailSide()) return;
   const top = $('detail').getBoundingClientRect().top;
   if (top >= 0 && top <= window.innerHeight - DETAIL_PEEK) return;
   window.scrollTo({ top: Math.max(0, window.scrollY + top - 12), behavior: 'smooth' });
+}
+
+// 詳細の欄がカードの右に並んでいるか（画面の幅ではなく、実際の場所で決める）。並んでいれば .side を付ける
+function detailSide() {
+  const d = $('detail'), c = $('cards');
+  const side = !$('main').hidden && d.getBoundingClientRect().left >= c.getBoundingClientRect().right - 1;
+  d.classList.toggle('side', side);
+  return side;
+}
+new ResizeObserver(() => detailSide()).observe($('main'));
+// 詳細の欄の中で、ツールの枠が見えるように欄の中だけスクロールする（ページは動かさない）
+function revealTool(id) {
+  const d = $('detail'), b = [...d.querySelectorAll('.tbox')].find(e => e.dataset.tool === id);
+  if (!b) return;
+  const r = b.getBoundingClientRect(), dr = d.getBoundingClientRect();
+  if (r.top < dr.top) d.scrollTop += r.top - dr.top - 8;
+  else if (r.bottom > dr.bottom) d.scrollTop += Math.min(r.bottom - dr.bottom + 8, r.top - dr.top - 8);
 }
 
 /* ---------- クリック ---------- */
@@ -964,11 +992,31 @@ document.addEventListener('click', async ev => {
   const el = ev.target.closest('button,article.card');
   if (!el || !D) return;
   const d = el.dataset;
-  if (d.mv) { move(d.mv, d.id, Number(d.dir), d.bid); return; }
+  if (d.mv) {
+    const inCard = !!el.closest('#cards');
+    move(d.mv, d.id, Number(d.dir), d.bid);
+    // カードの ↑ ↓ をキーボードで押したときは、並べ替えたあとも同じボタンを選んだままにする（押せなくなったら隣のボタン）
+    if (inCard && d.mv === 'tool' && ev.detail === 0 && document.activeElement === document.body) { // ev.detail が 0 ＝ キーボード（Enter・スペース）で押した
+      const bs = [...document.querySelectorAll('#cards [data-mv="tool"]')].filter(b => b.dataset.id === d.id && b.dataset.bid === d.bid);
+      const b = bs.find(x => x.dataset.dir === d.dir && !x.disabled) || bs.find(x => !x.disabled);
+      if (b) b.focus();
+    }
+    return;
+  }
   if (d.filter) { S.filter = d.filter; render(); return; }
   if ('listOpen' in d) { openList(); return; }
   // カードを押す（名前のリンクは除く）→ 詳細を切り替え、詳細の欄が見えていなければそこまでスクロールする
-  if (el.tagName === 'ARTICLE' && !ev.target.closest('a')) { S.sel = d.biz; S.editHist = S.editMemo = ''; render(); showDetail(); return; }
+  // カードのツールの行の空いたところ（リンクの文字と ↑ ↓ 以外）を押したときは、さらに詳細を「ツール」タブにして、そのツールの枠を青く囲んで見せる
+  if (el.tagName === 'ARTICLE' && !ev.target.closest('a')) {
+    const row = ev.target.closest('.trow[data-row-tool]'), changed = S.sel !== d.biz;
+    S.sel = d.biz; S.editHist = S.editMemo = '';
+    if (row) { S.tab = 'tools'; S.moved = row.dataset.rowTool; }
+    render();
+    if (changed || row) $('detail').scrollTop = 0;
+    showDetail();
+    if (row) revealTool(row.dataset.rowTool);
+    return;
+  }
   if (d.tab) { S.tab = d.tab; renderDetail(); return; }
   if ('toolNew' in d) { openToolDlg(''); return; }
   if (d.toolEdit) { openToolDlg(d.toolEdit); return; }
