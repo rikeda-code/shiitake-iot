@@ -99,19 +99,19 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .card.sel { border: 2px solid var(--accent); padding: 13px 15px; }
 .card h2 { margin: 0; font-size: 16px; flex: 1; }
 .row { display: flex; align-items: center; gap: 8px; }
-/* カードのツールの行：名前を押すと開く（URL があるときだけ）。1行 26px・行の間 2px */
+/* カードのツールの行：名前を押すと開く（URL があるときだけ）。1行 26px・行の間 2px。
+   マウスが反応するのは名前の文字の範囲だけ（名前は文字の長さ。長い名前は「…」）。URL があれば青＋下線、乗せると太字。URL が無ければ灰色の文字だけ */
 .tlist { display: flex; flex-direction: column; gap: 2px; }
 .trow { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 26px; }
-.trow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trow a.nm { color: inherit; text-decoration: none; cursor: pointer; }
-.trow a.nm:hover { color: var(--accent); text-decoration: underline; }
+.trow .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow a.nm { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.trow a.nm:hover { font-weight: 700; }
 .trow a.nm:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .trow .nm.nolink { color: var(--muted); }
-.nourl-mark { font-size: 10px; color: var(--muted); border: 1px dashed var(--line2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
-/* マウスが無い画面（スマホ・タブレット）：押せる名前をいつも青くし、指で押しやすいよう行を広げる */
+/* マウスが無い画面（スマホ・タブレット）：指で押しやすいよう行を広げる。名前の見た目はパソコンと同じ（青＋下線・URL が無ければ灰色） */
 @media (hover: none) {
   .trow { min-height: 32px; }
-  .trow a.nm { color: var(--accent); }
+  .trow a.nm { color: var(--accent); text-decoration: underline; }
 }
 .card .foot { border-top: 1px solid #f0f1f3; padding-top: 8px; font-size: 12px; color: var(--muted); }
 .empty { font-size: 12px; color: var(--muted); }
@@ -419,10 +419,10 @@ function render() {
 }
 
 // カードの1行。URL があれば名前を押すと新しいタブで開く（詳細は切り替えない）。
-// URL がなければ名前は灰色の文字で、押すとカードを押したのと同じく詳細が切り替わる
+// URL がなければ名前は灰色の文字だけ（「URL 未登録」の印は出さない）で、押すとカードを押したのと同じく詳細が切り替わる
 const cardRow = t => safeUrl(t.url)
   ? `<div class="trow">${badge(t.type)}<a class="nm" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" title="${esc(t.name)}">${esc(t.name)}</a></div>`
-  : `<div class="trow">${badge(t.type)}<span class="nm nolink" title="${esc(t.name)}">${esc(t.name)}</span><span class="nourl-mark">URL 未登録</span></div>`;
+  : `<div class="trow">${badge(t.type)}<span class="nm nolink" title="${esc(t.name)}">${esc(t.name)}</span></div>`;
 
 function renderCards() {
   const memoHit = bid => S.q && D.memos.some(m => m.businessId === bid && m.text.toLowerCase().includes(S.q));

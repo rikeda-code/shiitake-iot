@@ -6,8 +6,9 @@
 //  - 編集できる人：ツールの変更・履歴の手修正・隠した行・メモの保存が、正しい内容で GAS に送られる
 //  - 種類「フォルダ」：色つきのラベル・絞り込みボタン、開く先にドライブのフォルダの URL を入れると種類が「フォルダ」になる（ほかの URL では変わらない）
 //  - カードの行：名前を押すと新しいタブで開き、詳細は切り替えない（名前以外を押すと切り替える）／「開く」「詳細」ボタンは無い／
-//    URL 未登録の名前は灰色で押せず、点線の「URL 未登録」／title・Tab と Enter・マウスを当てたときの見た目／
-//    マウスが無い画面では名前がいつも青く行が広い／詳細の欄が見えていなければ、カードを押すと上の端までスクロールする
+//    URL のある名前はいつも青＋下線、マウスを当てると太字／マウスが反応するのは名前の文字の範囲だけ（行の右の空いたところは反応しない）／
+//    URL 未登録の名前は灰色で押せず、「URL 未登録」の印は出さない（詳細の欄の「（開く先の URL 未登録）」は残る）／title・Tab と Enter／
+//    長い名前でも行が崩れない／マウスが無い画面でも名前の見た目は同じで、行が広い／詳細の欄が見えていなければ、カードを押すと上の端までスクロールする
 //  - 並べ替え：カードの ← →（1列のときは ↑ ↓）・詳細のツールの ↑ ↓ で隣とすぐ入れ替える／先頭・最後は押せない／保存中も押せる／
 //    最後に押してから約1秒で、そのときの並びを1回だけ送る（業務とツールは別々。同時には送らない。保存中に押したら終わってからもう1回）／
 //    「保存中…」→「並び順を保存しました」／保存が終わる前に閉じると警告／失敗したらシートの並びに戻して読み直す／見るだけの人・絞り込み中・検索中・GAS が canReorder を返さないときはボタンを出さない
@@ -145,7 +146,7 @@ async function open(browser, opt) {
       check('見るだけの人には登録・変更・削除のボタンを出さない', editBtns === 0, editBtns);
       const link = await page.$eval('article.card[data-biz="b2"] a.nm', a => [a.href, a.target, a.rel]);
       check('「開く」は新しいタブで開く', link[0] === 'https://shiitake-iot.web.app/stock-check.html' && link[1] === '_blank' && link[2] === 'noopener', link);
-      check('URL のない GAS は「URL 未登録」と出る', (await page.textContent('article.card[data-biz="b1"]')).includes('URL 未登録'));
+      check('カード：URL のない GAS に「URL 未登録」の印は出さない', !(await page.textContent('article.card[data-biz="b1"]')).includes('URL 未登録') && (await page.$$('.nourl-mark')).length === 0);
 
       await page.click('.chip[data-filter="GAS"]');
       const gasCards = await page.$$eval('article.card', els => els.map(e => e.querySelector('h2').textContent + ':' + e.querySelectorAll('.trow').length));
@@ -327,12 +328,21 @@ async function open(browser, opt) {
       check('カード：1行 26px・行の間 2px', m.h === 26 && m.gap === 2, m);
 
       // マウスを当てたとき
-      const style = () => page.$eval(link, e => { const s = getComputedStyle(e); return [s.color, s.textDecorationLine, s.cursor].join(' / '); });
+      const style = () => page.$eval(link, e => { const s = getComputedStyle(e); return [s.color, s.textDecorationLine, s.cursor, s.fontWeight].join(' / '); });
       const before = await style();
-      check('名前：ふだんは青くなく下線もない', before.startsWith('rgb(31, 41, 55) / none'), before);
+      check('名前：URL があれば、ふだんから青い文字＋下線（太字ではない）', before === 'rgb(29, 78, 216) / underline / pointer / 400', before);
+      // 反応する範囲：名前の文字の範囲だけ。行の右の空いたところは名前ではない
+      const span = await page.$eval(link, e => { const r = e.getBoundingClientRect(), row = e.closest('.trow').getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e);
+        const x = Math.round((r.right + row.right) / 2), y = Math.round(row.top + row.height / 2), hit = document.elementFromPoint(x, y);
+        return { nameW: r.width, textW: g.getBoundingClientRect().width, rowRight: row.right, nameRight: r.right, x, y, hitIsName: !!(hit && hit.closest('a.nm')) }; });
+      check('名前の幅は文字の長さだけ（行の右端まで伸びない）', Math.abs(span.nameW - span.textW) <= 1 && span.rowRight - span.nameRight > 5, span);
+      await page.mouse.move(span.x, span.y);
+      const offName = await style();
+      check('行の右の空いたところにマウスを乗せても、名前は反応しない（太字にならない）', !span.hitIsName && offName === before, [span, offName]);
       await page.hover(link);
       const hovered = await style();
-      check('名前：マウスを当てると青い文字・下線・指の形のカーソル', hovered === 'rgb(29, 78, 216) / underline / pointer', hovered);
+      check('名前：マウスを当てると、青＋下線に加えて太字・指の形のカーソル', hovered === 'rgb(29, 78, 216) / underline / pointer / 700', hovered);
+      if (process.env.SHOT_DIR) await page.locator('article.card[data-biz="b2"]').screenshot({ path: path.join(process.env.SHOT_DIR, 'card-row-hover.png') });
       const badgeCursor = await page.$eval('article.card[data-biz="b2"] .badge', e => getComputedStyle(e).cursor);
       check('名前：ラベルにマウスを当てても指の形にはならない（押せるのは名前だけ）', badgeCursor !== 'pointer', badgeCursor);
 
@@ -348,19 +358,26 @@ async function open(browser, opt) {
 
       // URL 未登録
       const nu = await page.$eval('article.card[data-biz="b1"] .trow:nth-child(3)', r => {
-        const nm = r.querySelector('.nm'), mk = r.querySelector('.nourl-mark'), s = getComputedStyle(nm), ms = getComputedStyle(mk);
-        return { tag: nm.tagName, text: nm.textContent, color: s.color, cursor: s.cursor, mark: mk.textContent, border: ms.borderTopStyle, links: r.querySelectorAll('a').length };
+        const nm = r.querySelector('.nm'), mk = r.querySelector('.nourl-mark'), s = getComputedStyle(nm);
+        return { tag: nm.tagName, text: nm.textContent, color: s.color, cursor: s.cursor, deco: s.textDecorationLine, mark: !!mk, row: r.textContent, links: r.querySelectorAll('a').length };
       });
-      check('URL 未登録：名前はリンクでなく灰色、右に点線の「URL 未登録」', nu.tag === 'SPAN' && nu.text === '菌床数データ配信' && nu.color === 'rgb(75, 85, 99)' && nu.cursor !== 'pointer'
-        && nu.mark === 'URL 未登録' && nu.border === 'dashed' && nu.links === 0, nu);
+      check('URL 未登録：名前はリンクでなく灰色の文字だけ（下線なし）、「URL 未登録」の印は出さない', nu.tag === 'SPAN' && nu.text === '菌床数データ配信' && nu.color === 'rgb(75, 85, 99)' && nu.cursor !== 'pointer'
+        && nu.deco === 'none' && !nu.mark && !nu.row.includes('URL 未登録') && nu.links === 0, nu);
       const pagesBefore = page.context().pages().length;
       await page.click('article.card[data-biz="b1"] .nm.nolink >> nth=0');
       await page.waitForTimeout(200);
       check('URL 未登録：名前を押すと何も開かず、詳細が切り替わる', await detailName() === '収穫管理' && page.context().pages().length === pagesBefore);
+      check('詳細の欄の「（開く先の URL 未登録）」は今までどおり出る', (await page.textContent('#detail')).includes('（開く先の URL 未登録）'));
 
       // 長い名前
       const ln = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3) .nm', e => ({ title: e.title, cut: e.scrollWidth > e.clientWidth }));
       check('長い名前は「…」で切れ、title に全部の名前が残る', ln.cut && ln.title === '出荷・在庫・収穫予測（いなべ）週次の見通しと過不足の確認', ln);
+      const lr = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3)', r => { const b = r.getBoundingClientRect(), c = r.closest('article.card').getBoundingClientRect(), n = r.querySelector('.nm').getBoundingClientRect();
+        return { h: b.height, inCard: b.right <= c.right && n.right <= b.right + 0.5, oneLine: n.height < 22 }; });
+      check('長い名前でも行が崩れない（1行 26px・カードからはみ出さない）', lr.h === 26 && lr.inCard && lr.oneLine, lr);
+      await page.hover('article.card[data-biz="b2"] .trow:nth-child(3) a.nm');
+      const lr2 = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3)', r => ({ h: r.getBoundingClientRect().height, w: getComputedStyle(r.querySelector('.nm')).fontWeight }));
+      check('長い名前にマウスを当てて太字になっても、行は崩れない（26px）', lr2.h === 26 && lr2.w === '700', lr2);
 
       // キーボード：Tab で名前に移り、青い枠。Enter で開く
       await page.focus('#q');
@@ -415,16 +432,17 @@ async function open(browser, opt) {
       await page.waitForSelector('article.card');
       const t = await page.evaluate(() => {
         const a = document.querySelector('article.card a.nm'), r = document.querySelector('article.card .trow');
-        return { hoverNone: matchMedia('(hover: none)').matches, color: getComputedStyle(a).color, h: r.getBoundingClientRect().height, nolink: getComputedStyle(document.querySelector('article.card .nm.nolink')).color };
+        return { hoverNone: matchMedia('(hover: none)').matches, color: getComputedStyle(a).color, deco: getComputedStyle(a).textDecorationLine, h: r.getBoundingClientRect().height, nolink: getComputedStyle(document.querySelector('article.card .nm.nolink')).color, mark: document.querySelectorAll('.nourl-mark').length };
       });
-      check('マウスが無い画面：押せる名前はいつも青い（URL 未登録の名前は灰色のまま）', t.hoverNone && t.color === 'rgb(29, 78, 216)' && t.nolink === 'rgb(75, 85, 99)', t);
+      check('マウスが無い画面：押せる名前は青＋下線、URL 未登録の名前は灰色で「URL 未登録」の印は出さない', t.hoverNone && t.color === 'rgb(29, 78, 216)' && t.deco === 'underline' && t.nolink === 'rgb(75, 85, 99)' && t.mark === 0, t);
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-row-phone.png') });
       check('マウスが無い画面：行を広げる（1行 32px）', t.h === 32, t);
       await page.close();
-      // マウスがある画面は、幅が狭くても青くしない（幅ではなくマウスの有無で決める）
+      // マウスがある画面は、幅が狭くても行は 26px（幅ではなくマウスの有無で決める）。名前の見た目は同じ（青＋下線）
       const b = await open(browser, { canEdit: true, page: { viewport: { width: 390, height: 844 } } });
       await b.page.waitForSelector('article.card');
       const n = await b.page.evaluate(() => ({ color: getComputedStyle(document.querySelector('article.card a.nm')).color, h: document.querySelector('article.card .trow').getBoundingClientRect().height }));
-      check('マウスがある画面は、幅が狭くても名前は青くなく、行は 26px', n.color === 'rgb(31, 41, 55)' && n.h === 26, n);
+      check('マウスがある画面は、幅が狭くても行は 26px（名前は同じく青）', n.color === 'rgb(29, 78, 216)' && n.h === 26, n);
       await b.page.close();
     }
 
