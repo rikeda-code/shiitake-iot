@@ -360,6 +360,10 @@
   .stock tbody tr:last-child td, .stock tbody tr:last-child th{ background:#dfeadd; }
   .stock tbody td.neg{ color:var(--red); }
   .stock tbody td.pos{ color:var(--green); }
+  /* 在庫予測：収穫予測が無い日を収穫0として計算したマス（文字を少し薄く） */
+  /* （opacity だとマスの背景まで薄くなるため、文字の色だけを60%にする） */
+  .stock tbody td.no-harvest.pos{ color:color-mix(in srgb, var(--green) 60%, transparent); }
+  .stock tbody td.no-harvest.neg{ color:color-mix(in srgb, var(--red) 60%, transparent); }
 
   .ratio-col{ color:var(--ink-soft); font-size:13px; }
 
@@ -2655,12 +2659,18 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
           var shipmentV = (shipmentText === '' || shipmentText === STOCK_DASH) ? 0 : parseFloat(shipmentText.replace(/,/g, ''));
           if (isNaN(shipmentV)) shipmentV = 0;
           var base = prevValue[size];
-          var v = (base !== null && !isNaN(harvestV)) ? Math.round((base + harvestV - shipmentV) * 10) / 10 : null;
+          // 収穫予測が無い日（「－」または空欄）は収穫0として計算を続ける（在庫予測の詳細と同じ）。
+          // ただし南丹の秀・優（gradeForecast:false）は、収穫予測をわざと「－」にしているため在庫予測も「－」のまま
+          var gradeOffRow = gradeOff && (size === '秀' || size === '優');
+          var noHarvest = isNaN(harvestV);
+          var v = (base !== null && !gradeOffRow) ? Math.round((base + (noHarvest ? 0 : harvestV) - shipmentV) * 10) / 10 : null;
           var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + offset + '"]');
           if (cell) {
             cell.textContent = v === null ? STOCK_DASH : v.toFixed(1);
-            cell.classList.remove('pos', 'neg');
+            cell.classList.remove('pos', 'neg', 'no-harvest');
             if (v !== null) cell.classList.add(v >= 0 ? 'pos' : 'neg');
+            // 収穫を入れていない計算の日は、文字を少し薄くする
+            if (v !== null && noHarvest) cell.classList.add('no-harvest');
           }
           prevValue[size] = v;
         });
@@ -2674,7 +2684,7 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
         if (ratioCell) ratioCell.textContent = STOCK_DASH;
         for (var o = 0; o < PLAN_DAY_COUNT; o++) {
           var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + o + '"]');
-          if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg'); }
+          if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg', 'no-harvest'); }
         }
       });
     } finally {
@@ -2686,8 +2696,14 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
           var cells = totalRow.querySelectorAll('td');
           for (var i = 2; i < cells.length; i++) {
             var v = parseFloat(String(cells[i].textContent).replace(/,/g, ''));
-            cells[i].classList.remove('pos', 'neg');
+            cells[i].classList.remove('pos', 'neg', 'no-harvest');
             if (!isNaN(v)) cells[i].classList.add(v >= 0 ? 'pos' : 'neg');
+          }
+          // 合計の行も、足した行のどれかが収穫0で計算した日なら薄くする
+          for (var o2 = 0; o2 < PLAN_DAY_COUNT; o2++) {
+            var faint = document.querySelector('#table3 tbody tr:not(.grade-row) [data-stock-forecast-offset="' + o2 + '"].no-harvest');
+            var tCell = cells[2 + o2]; // td の番号 2〜＝基準日〜
+            if (tCell && faint && !isNaN(parseFloat(String(tCell.textContent).replace(/,/g, '')))) tCell.classList.add('no-harvest');
           }
         }
       }
@@ -3017,9 +3033,8 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
   }
 
   // 在庫予測の詳細、1サイズ分の当日〜18日後の積み上げ計算（前日の結果＋その日の収穫
-  // −その日の出荷予定）。harvestTexts[o]は収穫予測の詳細の表示文字列で、本体と違い
-  // 「－」の日は0として扱い、最後まで計算を続ける（本体はnullを引きずって以降も
-  // 「－」になるが、詳細ではそうしない）。shipmentValues[o]は出荷予定の数値
+  // −その日の出荷予定）。harvestTexts[o]は収穫予測の詳細の表示文字列で、
+  // 「－」の日は0として扱い、最後まで計算を続ける（本体の在庫予測も同じ決まり）。shipmentValues[o]は出荷予定の数値
   // （未入力は呼び出し側で0に正規化済み）
   function computeStockDetailSeries(startActual, harvestTexts, shipmentValues){
     var out = [];

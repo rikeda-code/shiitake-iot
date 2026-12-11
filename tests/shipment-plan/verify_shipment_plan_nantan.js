@@ -329,6 +329,35 @@ const ship = (s, o) => '[data-shipment="' + s + '"][data-shipment-offset="' + o 
 const harv = (s, o) => '[data-harvest="' + s + '"][data-harvest-offset="' + o + '"]';
 const stk = (s, o) => '[data-stock-forecast="' + s + '"][data-stock-forecast-offset="' + o + '"]';
 
+// 在庫予測（table3）の19日を、アプリと同じ決まり（収穫予測・出荷予定が「－」の日は0）で計算し直して比べる。
+// gradeOff のときは秀・優は19日とも「－」。収穫予測が「－」の日のマスは薄い文字（no-harvest）。詳細（table3detail）とも比べる
+function checkStockContinues(page, gradeOff) {
+  return page.evaluate((gradeOff) => {
+    const t = s => { const el = document.querySelector(s); return el ? el.textContent.trim() : null; };
+    const num = x => { if (x === null || x === '' || x === '－') return null; const n = Number(String(x).replace(/,/g, '')); return isNaN(n) ? null : n; };
+    const res = { ok: true, faintDays: 0, bad: [] };
+    ['M', 'L', '秀', '優', '2L', '袋'].forEach(z => {
+      const grade = z === '秀' || z === '優';
+      let prev = num(t('[data-stock-forecast-actual="' + z + '"]'));
+      for (let o = 0; o < 19; o++) {
+        const cellSel = '[data-stock-forecast="' + z + '"][data-stock-forecast-offset="' + o + '"]';
+        const cell = document.querySelector(cellSel);
+        const h = num(t('[data-harvest="' + z + '"][data-harvest-offset="' + o + '"]'));
+        const sh = num(t('[data-shipment="' + z + '"][data-shipment-offset="' + o + '"]')) || 0;
+        const exp = (prev === null || (gradeOff && grade)) ? null : Math.round((prev + (h === null ? 0 : h) - sh) * 10) / 10;
+        const got = t(cellSel);
+        const expFaint = exp !== null && h === null;
+        const detail = t('[data-stock-detail="' + z + '"][data-stock-detail-offset="' + o + '"]');
+        const okVal = exp === null ? got === '－' : num(got) === exp;
+        if (!okVal || cell.classList.contains('no-harvest') !== expFaint || detail !== got) { res.ok = false; res.bad.push({ z, o, got, exp, detail, faint: cell.classList.contains('no-harvest') }); }
+        if (expFaint) res.faintDays++;
+        prev = exp;
+      }
+    });
+    return res;
+  }, gradeOff);
+}
+
 // CSV行（配列の配列）→ ページが使うgviz形式（table.rows[].c[].v）
 function toJson(rows) { return { table: { rows: rows.map(cells => ({ c: cells.map(v => ({ v })) })) } }; }
 
@@ -472,6 +501,14 @@ function toJson(rows) { return { table: { rows: rows.map(cells => ({ c: cells.ma
     check('在庫予測 11/2のM＝実績＋収穫予測－出荷予定', (await text(page, stk('M', 0))) === expectM0.toFixed(1), [await text(page, stk('M', 0)), expectM0]);
     check('在庫予測の秀・優は実績も日別も「－」', (await text(page, '[data-stock-forecast-actual="秀"]')) === '－' && (await text(page, stk('秀', 0))) === '－' && (await text(page, stk('優', 4))) === '－');
     check('table3に「準備中」の注記は出ない', (await text(page, '#table3SiteNote')) === '');
+    // 収穫予測が「－」の日も M・L・2L・袋 は収穫0として計算を続ける。秀・優（gradeForecast:false）は19日とも「－」のまま
+    await page.evaluate(() => { document.getElementById('stockDetailSection').open = true; });
+    await waitStable(page, '[data-stock-detail="M"][data-stock-detail-offset="18"]');
+    const cont = await checkStockContinues(page, true);
+    check('南丹：収穫予測が「－」の日も M・L・2L・袋 の在庫予測は収穫0として計算を続け、そのマスは薄い文字。詳細と同じ値',
+      cont.ok && cont.faintDays > 0 && (await text(page, stk('M', 18))) !== '－', cont);
+    check('南丹：秀・優の在庫予測は19日とも「－」で、薄い文字にもしない',
+      await page.evaluate(() => ['秀', '優'].every(z => Array.from(document.querySelectorAll('[data-stock-forecast="' + z + '"]')).every(c => c.textContent.trim() === '－' && !c.classList.contains('no-harvest')))));
     await page.close();
   }
 

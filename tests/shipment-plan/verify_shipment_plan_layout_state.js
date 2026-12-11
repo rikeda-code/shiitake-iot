@@ -833,12 +833,12 @@ async function viewState(page) {
       sizes.forEach(z => {
         out.actual[z] = t(`[data-stock-forecast-actual="${z}"]`);
         out.forecast[z] = Array.from({ length: 9 }, (_, o) => t(`[data-stock-forecast="${z}"][data-stock-forecast-offset="${o}"]`));
-        // 期待値：0 から始めて、収穫予測（数字でなければそこから「－」）−出荷予定（「－」は0）を積み上げる（ページと同じ計算式）
+        // 期待値：0 から始めて、収穫予測（数字でなければ0）−出荷予定（「－」は0）を積み上げる（ページと同じ計算式）
         let prev = 0; const exp = [];
         for (let o = 0; o < 9; o++) {
           const h = num(t(`[data-harvest="${z}"][data-harvest-offset="${o}"]`));
           const sh = num(t(`[data-shipment="${z}"][data-shipment-offset="${o}"]`)) || 0;
-          const val = (prev !== null && h !== null) ? Math.round((prev + h - sh) * 10) / 10 : null;
+          const val = (prev !== null) ? Math.round((prev + (h === null ? 0 : h) - sh) * 10) / 10 : null;
           exp.push(val === null ? '－' : val.toFixed(1)); prev = val;
         }
         out.expect[z] = exp;

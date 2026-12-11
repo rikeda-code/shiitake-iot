@@ -301,6 +301,35 @@ async function waitStable(page, sel, ms) {
 const mainHarvestCell = (size, o) => `[data-harvest="${size}"][data-harvest-offset="${o}"]`;
 const mainStockCell = (size, o) => `[data-stock-forecast="${size}"][data-stock-forecast-offset="${o}"]`;
 
+// 在庫予測（table3）の19日を、アプリと同じ決まり（収穫予測・出荷予定が「－」の日は0）で計算し直して比べる。
+// gradeOff のときは秀・優は19日とも「－」。収穫予測が「－」の日のマスは薄い文字（no-harvest）。詳細（table3detail）とも比べる
+function checkStockContinues(page, gradeOff) {
+  return page.evaluate((gradeOff) => {
+    const t = s => { const el = document.querySelector(s); return el ? el.textContent.trim() : null; };
+    const num = x => { if (x === null || x === '' || x === '－') return null; const n = Number(String(x).replace(/,/g, '')); return isNaN(n) ? null : n; };
+    const res = { ok: true, faintDays: 0, bad: [] };
+    ['M', 'L', '秀', '優', '2L', '袋'].forEach(z => {
+      const grade = z === '秀' || z === '優';
+      let prev = num(t('[data-stock-forecast-actual="' + z + '"]'));
+      for (let o = 0; o < 19; o++) {
+        const cellSel = '[data-stock-forecast="' + z + '"][data-stock-forecast-offset="' + o + '"]';
+        const cell = document.querySelector(cellSel);
+        const h = num(t('[data-harvest="' + z + '"][data-harvest-offset="' + o + '"]'));
+        const sh = num(t('[data-shipment="' + z + '"][data-shipment-offset="' + o + '"]')) || 0;
+        const exp = (prev === null || (gradeOff && grade)) ? null : Math.round((prev + (h === null ? 0 : h) - sh) * 10) / 10;
+        const got = t(cellSel);
+        const expFaint = exp !== null && h === null;
+        const detail = t('[data-stock-detail="' + z + '"][data-stock-detail-offset="' + o + '"]');
+        const okVal = exp === null ? got === '－' : num(got) === exp;
+        if (!okVal || cell.classList.contains('no-harvest') !== expFaint || detail !== got) { res.ok = false; res.bad.push({ z, o, got, exp, detail, faint: cell.classList.contains('no-harvest') }); }
+        if (expFaint) res.faintDays++;
+        prev = exp;
+      }
+    });
+    return res;
+  }, gradeOff);
+}
+
 // 群馬の期待値（指示文の目安の表どおりに、このファイルのモック値から計算する。
 // 手計算の誤りを防ぐため、アプリ側と同じ丸め方（0.1刻み）を使ってここで再計算する）
 const gunmaRatio = {};
@@ -392,6 +421,12 @@ const GUNMA_STOCK_FORECAST = {};
         check(`群馬：在庫予測offset${offset}の${size}=${expect[size]}`, v === expect[size], v);
       }
     }
+    // 収穫予測は5日分（offset0〜4）しか無い。offset5 から先は収穫0として計算を続け、薄い文字にする
+    await page.evaluate(() => { document.getElementById('stockDetailSection').open = true; });
+    await waitStable(page, '[data-stock-detail="M"][data-stock-detail-offset="18"]');
+    const cont = await checkStockContinues(page, false);
+    check('群馬：収穫予測が「－」の日（offset5〜）も在庫予測は収穫0として計算を続け、そのマスは薄い文字。詳細と同じ値',
+      cont.ok && cont.faintDays > 0 && (await text(page, mainStockCell('M', 18))) !== '－', cont);
     check('群馬：table3に「群馬は準備中です」の注記は出ない', (await text(page, '#table3SiteNote')) === '', await text(page, '#table3SiteNote'));
     await page.close();
   }
