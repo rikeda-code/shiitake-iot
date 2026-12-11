@@ -115,6 +115,7 @@ const LEGACY_VALUE_MAP = {
 };
 // 拠点ごとの呼び名の対応（旧シフト表の書き方 → 整理済み_Mの氏名）。名字だけで1人に決まる人は書かなくてよい
 const LEGACY_SITE_ALIASES = {
+  'いなべ': { 'ネリタ オルテンシア': 'GONZALES DIAZ NELIDA HORTENSIA' },
   '群馬': { 'ソー': 'SAW MIN HTET', 'SAW': 'SAW MIN HTET', 'デスタ': 'DESTA', 'レフィン': 'REVIN', 'ティエン': 'PHAM VAN TIEN' },
 };
 
