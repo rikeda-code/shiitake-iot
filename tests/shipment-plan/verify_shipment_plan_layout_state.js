@@ -866,7 +866,8 @@ async function viewState(page) {
     check('詳細（収穫見込で計算）の在庫予測も計算される（M・L・2L・袋、9日分とも数字で、在庫実績 0.0 から 収穫見込−出荷予定 を積み上げた値）',
       ['M', 'L', '2L', '袋'].every(z => v.detail[z].every((x, o) => x !== '－' && parseFloat(String(x).replace(/,/g, '')) === v.detailExpect[z][o])), { detail: v.detail, expect: v.detailExpect });
     check('見出しの「当日」は「基準日」になっている', v.head === '基準日', v.head);
-    check('パネル右上の説明は「単位：kg　/　基準日〜8日後の出荷予定」', v.note === '単位：kg　/　基準日〜8日後の出荷予定', v.note);
+    // 表示期間を19日（基準日〜18日後）に延ばしたため、説明の文も18日後に変わる
+    check('パネル右上の説明は「単位：kg　/　基準日〜18日後の出荷予定」', v.note === '単位：kg　/　基準日〜18日後の出荷予定', v.note);
     await page.close();
   }
 

@@ -295,7 +295,8 @@ const input = o => `[data-harvest-input-offset="${o}"]`;
   console.log('=== ④手入力ありの日は見込×比率で青字、手入力なしは本体の値 ===');
   {
     const { page, posts, loadQueries } = await setupPage(browser, { loadValues: { '2026-11-15': 300, '2026-11-18': 0 } });
-    check('GASに拠点・期間を指定して読みに行く', loadQueries.length >= 1 && loadQueries[0].site === 'いなべ' && loadQueries[0].from === '2026-11-15' && loadQueries[0].to === '2026-11-23');
+    // 期間は基準日〜18日後（表示期間を19日に延ばしたため。以前は8日後の 2026-11-23）
+    check('GASに拠点・期間を指定して読みに行く', loadQueries.length >= 1 && loadQueries[0].site === 'いなべ' && loadQueries[0].from === '2026-11-15' && loadQueries[0].to === '2026-12-03');
     check('offset0(見込300)：M=75、青字', (await text(page, detailCell('M', 0))) === '75.0' && await hasClass(page, detailCell('M', 0), 'harvest-manual'));
     check('offset0：秀=90、優=60', (await text(page, detailCell('秀', 0))) === '90.0' && (await text(page, detailCell('優', 0))) === '60.0');
     check('offset1(手入力なし)：本体と同じ100.0、青字ではない', (await text(page, detailCell('M', 1))) === '100.0' && !(await hasClass(page, detailCell('M', 1), 'harvest-manual')));

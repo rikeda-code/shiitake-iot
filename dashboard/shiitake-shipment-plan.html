@@ -213,7 +213,46 @@
   .panel-head h2 .site-note{ font-weight:400; color:var(--red); }
   .panel-head h2 .site-note + .site-note{ margin-left:8px; } /* 在庫の注意と出荷予定の注意が両方出たとき */
 
-  .table-scroll{ overflow-x:auto; }
+  /* 横スクロール：5つの表は JS で同じ位置にそろえる。表ごとのスクロールバーは出さず、
+     在庫・出荷予定の表のすぐ上のバー（.hscroll-bar）1本だけで動かす */
+  /* scroll-padding-left：セル・入力欄を画面に入れるとき（Tab で入力欄へ移るときなど）、左に固定した
+     3列（74＋78＋64px）の下に隠れないようにする */
+  .table-scroll{ overflow-x:auto; scrollbar-width:none; -ms-overflow-style:none; scroll-padding-left:216px; }
+  .table-scroll::-webkit-scrollbar{ display:none; }
+
+  /* 在庫・出荷予定のパネルは、見出しの部分と表の部分の2つに分け、その間に横スクロールのバーを
+     置く（バーが下の在庫予測のパネルまで画面の上に貼り付いていられるよう、パネルの外に出す） */
+  .panel.panel-split-top{ border-bottom:none; border-radius:14px 14px 0 0; margin-bottom:0; box-shadow:none; }
+  .panel.panel-split-bottom{ border-top:none; border-radius:0 0 14px 14px; }
+  .hscroll-bar{
+    position:sticky;
+    top:var(--sticky-header-h, 0px);
+    z-index:35;
+    background:var(--panel);
+    border-left:1px solid var(--line);
+    border-right:1px solid var(--line);
+    border-bottom:1px solid var(--line-soft);
+    padding:4px 10px 4px 0;
+  }
+  .hscroll-bar.no-overflow .hscroll-track{ visibility:hidden; }
+  .hscroll-track{
+    position:relative;
+    height:12px;
+    border-radius:6px;
+    background:#efe6d2;
+    cursor:pointer;
+    touch-action:none;
+  }
+  .hscroll-thumb{
+    position:absolute; left:0; top:0; bottom:0;
+    min-width:28px;
+    border-radius:6px;
+    background:#b9a27a;
+    cursor:grab;
+    touch-action:none;
+  }
+  .hscroll-thumb:hover, .hscroll-thumb.dragging{ background:var(--brown); }
+  .hscroll-thumb.dragging{ cursor:grabbing; }
 
   table{
     border-collapse:separate;
@@ -276,6 +315,12 @@
   .stock tr.grade-row td{ background:#eef4ec; }
   .sticky-1{ position:sticky; left:0; z-index:2; }
   .sticky-2{ position:sticky; left:96px; z-index:2; }
+  /* 左の3列（サイズ・在庫や実績・比率）は横スクロールしても動かさない。背景は各行の色の
+     指定（見出し・合計の行・在庫予測など）が勝つよう、:where() で一番弱い指定にしている */
+  .fix-col-2, .fix-col-3{ position:sticky; z-index:2; }
+  .fix-col-2{ left:74px; }
+  .fix-col-3{ left:152px; border-right:1px solid var(--line) !important; }
+  :where(.fix-col-2, .fix-col-3){ background:var(--panel); }
 
   col.size-col{ width:74px; }
 
@@ -421,11 +466,11 @@
   </header>
 
   <!-- ============ 出荷予定 ============ -->
-  <section class="panel">
+  <section class="panel panel-split-top">
     <div class="panel-head">
       <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span></h2>
       <div class="panel-head-right">
-        <span class="note">単位：kg　/　基準日〜8日後の出荷予定</span>
+        <span class="note" id="planRangeNote">単位：kg　/　基準日〜18日後の出荷予定</span>
         <div class="day-nav day-nav-compact">
           <button id="prevMonth" aria-label="前月">«</button>
           <button id="prevDay" aria-label="前日">‹</button>
@@ -437,13 +482,19 @@
         </div>
       </div>
     </div>
+  </section>
+  <!-- 5つの表で共通の横スクロールのバー（画面の上の見出しのすぐ下に貼り付く） -->
+  <div class="hscroll-bar" id="hscrollBar">
+    <div class="hscroll-track" id="hscrollTrack"><div class="hscroll-thumb" id="hscrollThumb"></div></div>
+  </div>
+  <section class="panel panel-split-bottom">
     <div class="table-scroll">
       <table class="sched" id="table1">
         <colgroup>
           <col class="size-col">
           <col style="width:78px;">
           <col style="width:64px;">
-          <col span="9" style="width:74px;">
+          <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
           <tr>
@@ -451,67 +502,51 @@
             <th>製品在庫</th>
             <th>生在庫</th>
             <th class="today-col">基準日</th>
-            <th>翌日</th>
-            <th>2日後</th>
-            <th>3日後</th>
-            <th>4日後</th>
-            <th>5日後</th>
-            <th>6日後</th>
-            <th>7日後</th>
-            <th>8日後</th>
           </tr>
           <tr class="weekday">
             <th class="sticky-1">日付／曜日</th>
             <th class="dcol" data-offset="-1"></th>
             <th class="dcol" data-offset="-1"></th>
             <th class="dcol today-col" data-offset="0"></th>
-            <th class="dcol" data-offset="1"></th>
-            <th class="dcol" data-offset="2"></th>
-            <th class="dcol" data-offset="3"></th>
-            <th class="dcol" data-offset="4"></th>
-            <th class="dcol" data-offset="5"></th>
-            <th class="dcol" data-offset="6"></th>
-            <th class="dcol" data-offset="7"></th>
-            <th class="dcol" data-offset="8"></th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <th class="sticky-1">M</th>
-            <td data-stock-product="M">－</td><td data-stock-raw="M">－</td><td class="today-col" data-shipment="M" data-shipment-offset="0">－</td><td data-shipment="M" data-shipment-offset="1">－</td><td data-shipment="M" data-shipment-offset="2">－</td><td data-shipment="M" data-shipment-offset="3">－</td><td data-shipment="M" data-shipment-offset="4">－</td><td class="zero" data-shipment="M" data-shipment-offset="5">－</td><td data-shipment="M" data-shipment-offset="6">－</td><td data-shipment="M" data-shipment-offset="7">－</td><td data-shipment="M" data-shipment-offset="8">－</td>
+            <td data-stock-product="M">－</td><td data-stock-raw="M">－</td><td class="today-col" data-shipment="M" data-shipment-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">L</th>
-            <td data-stock-product="L">－</td><td data-stock-raw="L">－</td><td class="today-col" data-shipment="L" data-shipment-offset="0">－</td><td data-shipment="L" data-shipment-offset="1">－</td><td data-shipment="L" data-shipment-offset="2">－</td><td data-shipment="L" data-shipment-offset="3">－</td><td data-shipment="L" data-shipment-offset="4">－</td><td class="zero" data-shipment="L" data-shipment-offset="5">－</td><td data-shipment="L" data-shipment-offset="6">－</td><td data-shipment="L" data-shipment-offset="7">－</td><td data-shipment="L" data-shipment-offset="8">－</td>
+            <td data-stock-product="L">－</td><td data-stock-raw="L">－</td><td class="today-col" data-shipment="L" data-shipment-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1">秀</th>
-            <td data-stock-product="秀">－</td><td data-stock-raw="秀">－</td><td class="today-col" data-shipment="秀" data-shipment-offset="0">－</td><td data-shipment="秀" data-shipment-offset="1">－</td><td data-shipment="秀" data-shipment-offset="2">－</td><td data-shipment="秀" data-shipment-offset="3">－</td><td data-shipment="秀" data-shipment-offset="4">－</td><td class="zero" data-shipment="秀" data-shipment-offset="5">－</td><td data-shipment="秀" data-shipment-offset="6">－</td><td data-shipment="秀" data-shipment-offset="7">－</td><td data-shipment="秀" data-shipment-offset="8">－</td>
+            <td data-stock-product="秀">－</td><td data-stock-raw="秀">－</td><td class="today-col" data-shipment="秀" data-shipment-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1">優</th>
-            <td data-stock-product="優">－</td><td data-stock-raw="優">－</td><td class="today-col" data-shipment="優" data-shipment-offset="0">－</td><td data-shipment="優" data-shipment-offset="1">－</td><td data-shipment="優" data-shipment-offset="2">－</td><td data-shipment="優" data-shipment-offset="3">－</td><td data-shipment="優" data-shipment-offset="4">－</td><td class="zero" data-shipment="優" data-shipment-offset="5">－</td><td data-shipment="優" data-shipment-offset="6">－</td><td data-shipment="優" data-shipment-offset="7">－</td><td data-shipment="優" data-shipment-offset="8">－</td>
+            <td data-stock-product="優">－</td><td data-stock-raw="優">－</td><td class="today-col" data-shipment="優" data-shipment-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">2L</th>
-            <td data-stock-product="2L">－</td><td data-stock-raw="2L">－</td><td class="today-col" data-shipment="2L" data-shipment-offset="0">－</td><td data-shipment="2L" data-shipment-offset="1">－</td><td data-shipment="2L" data-shipment-offset="2">－</td><td data-shipment="2L" data-shipment-offset="3">－</td><td data-shipment="2L" data-shipment-offset="4">－</td><td class="zero" data-shipment="2L" data-shipment-offset="5">－</td><td data-shipment="2L" data-shipment-offset="6">－</td><td data-shipment="2L" data-shipment-offset="7">－</td><td data-shipment="2L" data-shipment-offset="8">－</td>
+            <td data-stock-product="2L">－</td><td data-stock-raw="2L">－</td><td class="today-col" data-shipment="2L" data-shipment-offset="0">－</td>
           </tr>
           <!-- 2Lの内訳（2L・3L）。表示だけで、合計の行・在庫予測には使わない（.grade-rowは合計から除外） -->
           <tr class="grade-row" data-row-label="内訳2L">
             <th class="sticky-1">2L</th>
-            <td data-stock-product="sub2L">－</td><td data-stock-raw="sub2L">－</td><td class="today-col" data-shipment="sub2L" data-shipment-offset="0">－</td><td data-shipment="sub2L" data-shipment-offset="1">－</td><td data-shipment="sub2L" data-shipment-offset="2">－</td><td data-shipment="sub2L" data-shipment-offset="3">－</td><td data-shipment="sub2L" data-shipment-offset="4">－</td><td data-shipment="sub2L" data-shipment-offset="5">－</td><td data-shipment="sub2L" data-shipment-offset="6">－</td><td data-shipment="sub2L" data-shipment-offset="7">－</td><td data-shipment="sub2L" data-shipment-offset="8">－</td>
+            <td data-stock-product="sub2L">－</td><td data-stock-raw="sub2L">－</td><td class="today-col" data-shipment="sub2L" data-shipment-offset="0">－</td>
           </tr>
           <tr class="grade-row" data-row-label="内訳3L">
             <th class="sticky-1">3L</th>
-            <td data-stock-product="sub3L">－</td><td data-stock-raw="sub3L">－</td><td class="today-col" data-shipment="sub3L" data-shipment-offset="0">－</td><td data-shipment="sub3L" data-shipment-offset="1">－</td><td data-shipment="sub3L" data-shipment-offset="2">－</td><td data-shipment="sub3L" data-shipment-offset="3">－</td><td data-shipment="sub3L" data-shipment-offset="4">－</td><td data-shipment="sub3L" data-shipment-offset="5">－</td><td data-shipment="sub3L" data-shipment-offset="6">－</td><td data-shipment="sub3L" data-shipment-offset="7">－</td><td data-shipment="sub3L" data-shipment-offset="8">－</td>
+            <td data-stock-product="sub3L">－</td><td data-stock-raw="sub3L">－</td><td class="today-col" data-shipment="sub3L" data-shipment-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">袋</th>
-            <td data-stock-product="袋">－</td><td data-stock-raw="袋">－</td><td class="today-col" data-shipment="袋" data-shipment-offset="0">－</td><td data-shipment="袋" data-shipment-offset="1">－</td><td data-shipment="袋" data-shipment-offset="2">－</td><td data-shipment="袋" data-shipment-offset="3">－</td><td data-shipment="袋" data-shipment-offset="4">－</td><td class="zero" data-shipment="袋" data-shipment-offset="5">－</td><td data-shipment="袋" data-shipment-offset="6">－</td><td data-shipment="袋" data-shipment-offset="7">－</td><td data-shipment="袋" data-shipment-offset="8">－</td>
+            <td data-stock-product="袋">－</td><td data-stock-raw="袋">－</td><td class="today-col" data-shipment="袋" data-shipment-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">合計</th>
-            <td>－</td><td>－</td><td class="today-col">194.1</td><td>822.0</td><td>505.8</td><td>1,108.6</td><td>470.5</td><td>0.0</td><td>1,074.3</td><td>199.5</td><td>－</td>
+            <td>－</td><td>－</td><td class="today-col">194.1</td>
           </tr>
         </tbody>
       </table>
@@ -541,7 +576,7 @@
           <col class="size-col">
           <col style="width:78px;">
           <col style="width:64px;">
-          <col span="9" style="width:74px;">
+          <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
           <tr>
@@ -549,51 +584,43 @@
             <th class="actual-col">収穫実績</th>
             <th class="ratio-col">収穫比率</th>
             <th class="dcol today-col" data-offset="0"></th>
-            <th class="dcol" data-offset="1"></th>
-            <th class="dcol" data-offset="2"></th>
-            <th class="dcol" data-offset="3"></th>
-            <th class="dcol" data-offset="4"></th>
-            <th class="dcol" data-offset="5"></th>
-            <th class="dcol" data-offset="6"></th>
-            <th class="dcol" data-offset="7"></th>
-            <th class="dcol" data-offset="8"></th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <th class="sticky-1">M</th>
             <td class="actual-col" data-harvest-actual="M">－</td><td class="ratio-col" data-harvest-ratio="M">－</td>
-            <td class="today-col" data-harvest="M" data-harvest-offset="0">－</td><td data-harvest="M" data-harvest-offset="1">－</td><td data-harvest="M" data-harvest-offset="2">－</td><td data-harvest="M" data-harvest-offset="3">－</td><td data-harvest="M" data-harvest-offset="4">－</td><td data-harvest="M" data-harvest-offset="5">－</td><td data-harvest="M" data-harvest-offset="6">－</td><td data-harvest="M" data-harvest-offset="7">－</td><td data-harvest="M" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="M" data-harvest-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">L</th>
             <td class="actual-col" data-harvest-actual="L">－</td><td class="ratio-col" data-harvest-ratio="L">－</td>
-            <td class="today-col" data-harvest="L" data-harvest-offset="0">－</td><td data-harvest="L" data-harvest-offset="1">－</td><td data-harvest="L" data-harvest-offset="2">－</td><td data-harvest="L" data-harvest-offset="3">－</td><td data-harvest="L" data-harvest-offset="4">－</td><td data-harvest="L" data-harvest-offset="5">－</td><td data-harvest="L" data-harvest-offset="6">－</td><td data-harvest="L" data-harvest-offset="7">－</td><td data-harvest="L" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="L" data-harvest-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1" data-harvest-grade-label="秀">秀</th>
             <td class="actual-col" data-harvest-actual="秀">－</td><td class="ratio-col">－</td>
-            <td class="today-col" data-harvest="秀" data-harvest-offset="0">－</td><td data-harvest="秀" data-harvest-offset="1">－</td><td data-harvest="秀" data-harvest-offset="2">－</td><td data-harvest="秀" data-harvest-offset="3">－</td><td data-harvest="秀" data-harvest-offset="4">－</td><td data-harvest="秀" data-harvest-offset="5">－</td><td data-harvest="秀" data-harvest-offset="6">－</td><td data-harvest="秀" data-harvest-offset="7">－</td><td data-harvest="秀" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="秀" data-harvest-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1" data-harvest-grade-label="優">優</th>
             <td class="actual-col" data-harvest-actual="優">－</td><td class="ratio-col">－</td>
-            <td class="today-col" data-harvest="優" data-harvest-offset="0">－</td><td data-harvest="優" data-harvest-offset="1">－</td><td data-harvest="優" data-harvest-offset="2">－</td><td data-harvest="優" data-harvest-offset="3">－</td><td data-harvest="優" data-harvest-offset="4">－</td><td data-harvest="優" data-harvest-offset="5">－</td><td data-harvest="優" data-harvest-offset="6">－</td><td data-harvest="優" data-harvest-offset="7">－</td><td data-harvest="優" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="優" data-harvest-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">2L</th>
             <td class="actual-col" data-harvest-actual="2L">－</td><td class="ratio-col" data-harvest-ratio="2L">－</td>
-            <td class="today-col" data-harvest="2L" data-harvest-offset="0">－</td><td data-harvest="2L" data-harvest-offset="1">－</td><td data-harvest="2L" data-harvest-offset="2">－</td><td data-harvest="2L" data-harvest-offset="3">－</td><td data-harvest="2L" data-harvest-offset="4">－</td><td data-harvest="2L" data-harvest-offset="5">－</td><td data-harvest="2L" data-harvest-offset="6">－</td><td data-harvest="2L" data-harvest-offset="7">－</td><td data-harvest="2L" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="2L" data-harvest-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">袋</th>
             <td class="actual-col" data-harvest-actual="袋">－</td><td class="ratio-col" data-harvest-ratio="袋">－</td>
-            <td class="today-col" data-harvest="袋" data-harvest-offset="0">－</td><td data-harvest="袋" data-harvest-offset="1">－</td><td data-harvest="袋" data-harvest-offset="2">－</td><td data-harvest="袋" data-harvest-offset="3">－</td><td data-harvest="袋" data-harvest-offset="4">－</td><td data-harvest="袋" data-harvest-offset="5">－</td><td data-harvest="袋" data-harvest-offset="6">－</td><td data-harvest="袋" data-harvest-offset="7">－</td><td data-harvest="袋" data-harvest-offset="8">－</td>
+            <td class="today-col" data-harvest="袋" data-harvest-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">合計</th>
             <td class="actual-col">545.17</td><td class="ratio-col">1.00</td>
-            <td data-harvest-total-offset="0">455</td><td data-harvest-total-offset="1">584</td><td data-harvest-total-offset="2">668</td><td data-harvest-total-offset="3">561</td><td data-harvest-total-offset="4">561</td><td data-harvest-total-offset="5">424</td><td data-harvest-total-offset="6">342</td><td data-harvest-total-offset="7">306</td><td data-harvest-total-offset="8">283</td>
+            <td data-harvest-total-offset="0">455</td>
           </tr>
         </tbody>
       </table>
@@ -606,7 +633,7 @@
             <col class="size-col">
             <col style="width:78px;">
             <col style="width:64px;">
-            <col span="9" style="width:74px;">
+            <col class="day-col" style="width:74px;">
           </colgroup>
           <thead>
             <tr>
@@ -614,51 +641,43 @@
               <th class="actual-col">収穫実績</th>
               <th class="ratio-col">収穫比率</th>
               <th class="dcol today-col" data-offset="0"></th>
-              <th class="dcol" data-offset="1"></th>
-              <th class="dcol" data-offset="2"></th>
-              <th class="dcol" data-offset="3"></th>
-              <th class="dcol" data-offset="4"></th>
-              <th class="dcol" data-offset="5"></th>
-              <th class="dcol" data-offset="6"></th>
-              <th class="dcol" data-offset="7"></th>
-              <th class="dcol" data-offset="8"></th>
             </tr>
           </thead>
           <tbody id="table2detailBody">
             <tr>
               <th class="sticky-1">M</th>
               <td class="actual-col" data-harvest-detail-actual="M">－</td><td class="ratio-col" data-harvest-detail-ratio="M">－</td>
-              <td class="today-col" data-harvest-detail="M" data-harvest-detail-offset="0">－</td><td data-harvest-detail="M" data-harvest-detail-offset="1">－</td><td data-harvest-detail="M" data-harvest-detail-offset="2">－</td><td data-harvest-detail="M" data-harvest-detail-offset="3">－</td><td data-harvest-detail="M" data-harvest-detail-offset="4">－</td><td data-harvest-detail="M" data-harvest-detail-offset="5">－</td><td data-harvest-detail="M" data-harvest-detail-offset="6">－</td><td data-harvest-detail="M" data-harvest-detail-offset="7">－</td><td data-harvest-detail="M" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="M" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">L</th>
               <td class="actual-col" data-harvest-detail-actual="L">－</td><td class="ratio-col" data-harvest-detail-ratio="L">－</td>
-              <td class="today-col" data-harvest-detail="L" data-harvest-detail-offset="0">－</td><td data-harvest-detail="L" data-harvest-detail-offset="1">－</td><td data-harvest-detail="L" data-harvest-detail-offset="2">－</td><td data-harvest-detail="L" data-harvest-detail-offset="3">－</td><td data-harvest-detail="L" data-harvest-detail-offset="4">－</td><td data-harvest-detail="L" data-harvest-detail-offset="5">－</td><td data-harvest-detail="L" data-harvest-detail-offset="6">－</td><td data-harvest-detail="L" data-harvest-detail-offset="7">－</td><td data-harvest-detail="L" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="L" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr class="grade-row">
               <th class="sticky-1">秀</th>
               <td class="actual-col" data-harvest-detail-actual="秀">－</td><td class="ratio-col">－</td>
-              <td class="today-col" data-harvest-detail="秀" data-harvest-detail-offset="0">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="1">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="2">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="3">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="4">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="5">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="6">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="7">－</td><td data-harvest-detail="秀" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="秀" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr class="grade-row">
               <th class="sticky-1">優</th>
               <td class="actual-col" data-harvest-detail-actual="優">－</td><td class="ratio-col">－</td>
-              <td class="today-col" data-harvest-detail="優" data-harvest-detail-offset="0">－</td><td data-harvest-detail="優" data-harvest-detail-offset="1">－</td><td data-harvest-detail="優" data-harvest-detail-offset="2">－</td><td data-harvest-detail="優" data-harvest-detail-offset="3">－</td><td data-harvest-detail="優" data-harvest-detail-offset="4">－</td><td data-harvest-detail="優" data-harvest-detail-offset="5">－</td><td data-harvest-detail="優" data-harvest-detail-offset="6">－</td><td data-harvest-detail="優" data-harvest-detail-offset="7">－</td><td data-harvest-detail="優" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="優" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">2L</th>
               <td class="actual-col" data-harvest-detail-actual="2L">－</td><td class="ratio-col" data-harvest-detail-ratio="2L">－</td>
-              <td class="today-col" data-harvest-detail="2L" data-harvest-detail-offset="0">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="1">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="2">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="3">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="4">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="5">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="6">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="7">－</td><td data-harvest-detail="2L" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="2L" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">袋</th>
               <td class="actual-col" data-harvest-detail-actual="袋">－</td><td class="ratio-col" data-harvest-detail-ratio="袋">－</td>
-              <td class="today-col" data-harvest-detail="袋" data-harvest-detail-offset="0">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="1">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="2">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="3">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="4">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="5">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="6">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="7">－</td><td data-harvest-detail="袋" data-harvest-detail-offset="8">－</td>
+              <td class="today-col" data-harvest-detail="袋" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">合計</th>
               <td class="actual-col" data-harvest-detail-actual="合計">－</td><td class="ratio-col" data-harvest-detail-ratio="合計">－</td>
-              <td class="today-col"><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="0" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="1" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="2" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="3" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="4" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="5" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="6" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="7" value=""></td><td><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="8" value=""></td>
+              <td class="today-col"><input class="harvest-input" type="text" inputmode="decimal" data-harvest-input-offset="0" value=""></td>
             </tr>
           </tbody>
         </table>
@@ -679,7 +698,7 @@
           <col class="size-col">
           <col style="width:78px;">
           <col style="width:64px;">
-          <col span="9" style="width:74px;">
+          <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
           <tr>
@@ -687,51 +706,43 @@
             <th>在庫実績</th>
             <th class="ratio-col">在庫比率</th>
             <th class="dcol today-col" data-offset="0"></th>
-            <th class="dcol" data-offset="1"></th>
-            <th class="dcol" data-offset="2"></th>
-            <th class="dcol" data-offset="3"></th>
-            <th class="dcol" data-offset="4"></th>
-            <th class="dcol" data-offset="5"></th>
-            <th class="dcol" data-offset="6"></th>
-            <th class="dcol" data-offset="7"></th>
-            <th class="dcol" data-offset="8"></th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <th class="sticky-1">M</th>
             <td data-stock-forecast-actual="M">－</td><td class="ratio-col" data-stock-forecast-ratio="M">－</td>
-            <td class="today-col" data-stock-forecast="M" data-stock-forecast-offset="0">－</td><td data-stock-forecast="M" data-stock-forecast-offset="1">－</td><td data-stock-forecast="M" data-stock-forecast-offset="2">－</td><td data-stock-forecast="M" data-stock-forecast-offset="3">－</td><td data-stock-forecast="M" data-stock-forecast-offset="4">－</td><td data-stock-forecast="M" data-stock-forecast-offset="5">－</td><td data-stock-forecast="M" data-stock-forecast-offset="6">－</td><td data-stock-forecast="M" data-stock-forecast-offset="7">－</td><td data-stock-forecast="M" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="M" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">L</th>
             <td data-stock-forecast-actual="L">－</td><td class="ratio-col" data-stock-forecast-ratio="L">－</td>
-            <td class="today-col" data-stock-forecast="L" data-stock-forecast-offset="0">－</td><td data-stock-forecast="L" data-stock-forecast-offset="1">－</td><td data-stock-forecast="L" data-stock-forecast-offset="2">－</td><td data-stock-forecast="L" data-stock-forecast-offset="3">－</td><td data-stock-forecast="L" data-stock-forecast-offset="4">－</td><td data-stock-forecast="L" data-stock-forecast-offset="5">－</td><td data-stock-forecast="L" data-stock-forecast-offset="6">－</td><td data-stock-forecast="L" data-stock-forecast-offset="7">－</td><td data-stock-forecast="L" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="L" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1" data-stock-forecast-grade-label="秀">秀</th>
             <td data-stock-forecast-actual="秀">－</td><td class="ratio-col">－</td>
-            <td class="today-col" data-stock-forecast="秀" data-stock-forecast-offset="0">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="1">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="2">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="3">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="4">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="5">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="6">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="7">－</td><td data-stock-forecast="秀" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="秀" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr class="grade-row">
             <th class="sticky-1" data-stock-forecast-grade-label="優">優</th>
             <td data-stock-forecast-actual="優">－</td><td class="ratio-col">－</td>
-            <td class="today-col" data-stock-forecast="優" data-stock-forecast-offset="0">－</td><td data-stock-forecast="優" data-stock-forecast-offset="1">－</td><td data-stock-forecast="優" data-stock-forecast-offset="2">－</td><td data-stock-forecast="優" data-stock-forecast-offset="3">－</td><td data-stock-forecast="優" data-stock-forecast-offset="4">－</td><td data-stock-forecast="優" data-stock-forecast-offset="5">－</td><td data-stock-forecast="優" data-stock-forecast-offset="6">－</td><td data-stock-forecast="優" data-stock-forecast-offset="7">－</td><td data-stock-forecast="優" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="優" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">2L</th>
             <td data-stock-forecast-actual="2L">－</td><td class="ratio-col" data-stock-forecast-ratio="2L">－</td>
-            <td class="today-col" data-stock-forecast="2L" data-stock-forecast-offset="0">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="1">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="2">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="3">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="4">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="5">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="6">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="7">－</td><td data-stock-forecast="2L" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="2L" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">袋</th>
             <td data-stock-forecast-actual="袋">－</td><td class="ratio-col" data-stock-forecast-ratio="袋">－</td>
-            <td class="today-col" data-stock-forecast="袋" data-stock-forecast-offset="0">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="1">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="2">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="3">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="4">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="5">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="6">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="7">－</td><td data-stock-forecast="袋" data-stock-forecast-offset="8">－</td>
+            <td class="today-col" data-stock-forecast="袋" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr>
             <th class="sticky-1">合計</th>
             <td>－</td><td class="ratio-col">－</td>
-            <td>－</td><td>－</td><td>－</td><td>－</td><td>－</td><td>－</td><td>－</td><td>－</td><td>－</td>
+            <td>－</td>
           </tr>
         </tbody>
       </table>
@@ -744,7 +755,7 @@
             <col class="size-col">
             <col style="width:78px;">
             <col style="width:64px;">
-            <col span="9" style="width:74px;">
+            <col class="day-col" style="width:74px;">
           </colgroup>
           <thead>
             <tr>
@@ -752,51 +763,43 @@
               <th>在庫実績</th>
               <th class="ratio-col">在庫比率</th>
               <th class="dcol today-col" data-offset="0"></th>
-              <th class="dcol" data-offset="1"></th>
-              <th class="dcol" data-offset="2"></th>
-              <th class="dcol" data-offset="3"></th>
-              <th class="dcol" data-offset="4"></th>
-              <th class="dcol" data-offset="5"></th>
-              <th class="dcol" data-offset="6"></th>
-              <th class="dcol" data-offset="7"></th>
-              <th class="dcol" data-offset="8"></th>
             </tr>
           </thead>
           <tbody id="table3detailBody">
             <tr>
               <th class="sticky-1">M</th>
               <td data-stock-detail-actual="M">－</td><td class="ratio-col" data-stock-detail-ratio="M">－</td>
-              <td class="today-col" data-stock-detail="M" data-stock-detail-offset="0">－</td><td data-stock-detail="M" data-stock-detail-offset="1">－</td><td data-stock-detail="M" data-stock-detail-offset="2">－</td><td data-stock-detail="M" data-stock-detail-offset="3">－</td><td data-stock-detail="M" data-stock-detail-offset="4">－</td><td data-stock-detail="M" data-stock-detail-offset="5">－</td><td data-stock-detail="M" data-stock-detail-offset="6">－</td><td data-stock-detail="M" data-stock-detail-offset="7">－</td><td data-stock-detail="M" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="M" data-stock-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">L</th>
               <td data-stock-detail-actual="L">－</td><td class="ratio-col" data-stock-detail-ratio="L">－</td>
-              <td class="today-col" data-stock-detail="L" data-stock-detail-offset="0">－</td><td data-stock-detail="L" data-stock-detail-offset="1">－</td><td data-stock-detail="L" data-stock-detail-offset="2">－</td><td data-stock-detail="L" data-stock-detail-offset="3">－</td><td data-stock-detail="L" data-stock-detail-offset="4">－</td><td data-stock-detail="L" data-stock-detail-offset="5">－</td><td data-stock-detail="L" data-stock-detail-offset="6">－</td><td data-stock-detail="L" data-stock-detail-offset="7">－</td><td data-stock-detail="L" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="L" data-stock-detail-offset="0">－</td>
             </tr>
             <tr class="grade-row">
               <th class="sticky-1">秀</th>
               <td data-stock-detail-actual="秀">－</td><td class="ratio-col">－</td>
-              <td class="today-col" data-stock-detail="秀" data-stock-detail-offset="0">－</td><td data-stock-detail="秀" data-stock-detail-offset="1">－</td><td data-stock-detail="秀" data-stock-detail-offset="2">－</td><td data-stock-detail="秀" data-stock-detail-offset="3">－</td><td data-stock-detail="秀" data-stock-detail-offset="4">－</td><td data-stock-detail="秀" data-stock-detail-offset="5">－</td><td data-stock-detail="秀" data-stock-detail-offset="6">－</td><td data-stock-detail="秀" data-stock-detail-offset="7">－</td><td data-stock-detail="秀" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="秀" data-stock-detail-offset="0">－</td>
             </tr>
             <tr class="grade-row">
               <th class="sticky-1">優</th>
               <td data-stock-detail-actual="優">－</td><td class="ratio-col">－</td>
-              <td class="today-col" data-stock-detail="優" data-stock-detail-offset="0">－</td><td data-stock-detail="優" data-stock-detail-offset="1">－</td><td data-stock-detail="優" data-stock-detail-offset="2">－</td><td data-stock-detail="優" data-stock-detail-offset="3">－</td><td data-stock-detail="優" data-stock-detail-offset="4">－</td><td data-stock-detail="優" data-stock-detail-offset="5">－</td><td data-stock-detail="優" data-stock-detail-offset="6">－</td><td data-stock-detail="優" data-stock-detail-offset="7">－</td><td data-stock-detail="優" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="優" data-stock-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">2L</th>
               <td data-stock-detail-actual="2L">－</td><td class="ratio-col" data-stock-detail-ratio="2L">－</td>
-              <td class="today-col" data-stock-detail="2L" data-stock-detail-offset="0">－</td><td data-stock-detail="2L" data-stock-detail-offset="1">－</td><td data-stock-detail="2L" data-stock-detail-offset="2">－</td><td data-stock-detail="2L" data-stock-detail-offset="3">－</td><td data-stock-detail="2L" data-stock-detail-offset="4">－</td><td data-stock-detail="2L" data-stock-detail-offset="5">－</td><td data-stock-detail="2L" data-stock-detail-offset="6">－</td><td data-stock-detail="2L" data-stock-detail-offset="7">－</td><td data-stock-detail="2L" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="2L" data-stock-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">袋</th>
               <td data-stock-detail-actual="袋">－</td><td class="ratio-col" data-stock-detail-ratio="袋">－</td>
-              <td class="today-col" data-stock-detail="袋" data-stock-detail-offset="0">－</td><td data-stock-detail="袋" data-stock-detail-offset="1">－</td><td data-stock-detail="袋" data-stock-detail-offset="2">－</td><td data-stock-detail="袋" data-stock-detail-offset="3">－</td><td data-stock-detail="袋" data-stock-detail-offset="4">－</td><td data-stock-detail="袋" data-stock-detail-offset="5">－</td><td data-stock-detail="袋" data-stock-detail-offset="6">－</td><td data-stock-detail="袋" data-stock-detail-offset="7">－</td><td data-stock-detail="袋" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="袋" data-stock-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">合計</th>
               <td data-stock-detail-actual="合計">－</td><td class="ratio-col" data-stock-detail-ratio="合計">－</td>
-              <td class="today-col" data-stock-detail="合計" data-stock-detail-offset="0">－</td><td data-stock-detail="合計" data-stock-detail-offset="1">－</td><td data-stock-detail="合計" data-stock-detail-offset="2">－</td><td data-stock-detail="合計" data-stock-detail-offset="3">－</td><td data-stock-detail="合計" data-stock-detail-offset="4">－</td><td data-stock-detail="合計" data-stock-detail-offset="5">－</td><td data-stock-detail="合計" data-stock-detail-offset="6">－</td><td data-stock-detail="合計" data-stock-detail-offset="7">－</td><td data-stock-detail="合計" data-stock-detail-offset="8">－</td>
+              <td class="today-col" data-stock-detail="合計" data-stock-detail-offset="0">－</td>
             </tr>
           </tbody>
         </table>
@@ -806,6 +809,198 @@
 
 </div>
 
+<script>
+// ── 表示する日数（基準日〜何日後まで出すか）と、日付の列の組み立て ──
+// 日数はここ1か所で決める（基準日を含めて19日＝基準日〜18日後）。5つの表（在庫・出荷予定、
+// 収穫予測とその詳細、在庫予測とその詳細）は、HTML には基準日の列だけを書いておき、
+// 翌日以降の列はここで基準日の列をまねて作る（data-…-offset を 1, 2, … に書き換える）。
+// 計算・日付の表示・合計の行などの処理は、この定数（window.SHIPMENT_DAY_COUNT）を見る
+window.SHIPMENT_DAY_COUNT = 19;
+window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や実績・比率）の数
+(function(){
+  var N = window.SHIPMENT_DAY_COUNT;
+  var FIXED = window.SHIPMENT_FIXED_COLS;
+  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  var OFFSET_ATTRS = ['data-offset', 'data-shipment-offset', 'data-harvest-offset',
+    'data-harvest-total-offset', 'data-harvest-detail-offset', 'data-harvest-input-offset',
+    'data-stock-forecast-offset', 'data-stock-detail-offset'];
+
+  function dayLabel(o){ return o === 0 ? '基準日' : (o === 1 ? '翌日' : o + '日後'); }
+
+  function setOffsets(el, o){
+    OFFSET_ATTRS.forEach(function(a){ if (el.hasAttribute(a)) el.setAttribute(a, String(o)); });
+  }
+
+  function makeDayCell(template, o, isLabelRow){
+    var c = template.cloneNode(true);
+    c.classList.remove('today-col', 'zero', 'pos', 'neg');
+    if (!c.getAttribute('class')) c.removeAttribute('class');
+    setOffsets(c, o);
+    c.querySelectorAll('*').forEach(function(el){
+      setOffsets(el, o);
+      if (el.tagName === 'INPUT') el.value = '';
+    });
+    if (isLabelRow) c.textContent = dayLabel(o);
+    else if (c.classList.contains('dcol')) c.textContent = '';
+    else if (!c.children.length) c.textContent = '－';
+    return c;
+  }
+
+  TABLE_IDS.forEach(function(id){
+    var table = document.getElementById(id);
+    if (!table) return;
+    var col = table.querySelector('col.day-col');
+    if (col) col.setAttribute('span', String(N));
+    Array.prototype.forEach.call(table.rows, function(tr){
+      var cells = tr.cells;
+      if (cells.length !== FIXED + 1) return; // 基準日の列まで（4マス）だけがある行を広げる
+      var template = cells[FIXED];
+      // 在庫・出荷予定の見出し1行目（基準日・翌日・2日後…）だけは文字を入れる
+      var isLabelRow = id === 'table1' && tr.parentNode.tagName === 'THEAD' && !tr.classList.contains('weekday');
+      var frag = document.createDocumentFragment();
+      for (var o = 1; o < N; o++) frag.appendChild(makeDayCell(template, o, isLabelRow));
+      tr.appendChild(frag);
+      // 左の3列（サイズの列の右の2列）も横に動かないようにする
+      cells[1].classList.add('fix-col-2');
+      cells[2].classList.add('fix-col-3');
+    });
+  });
+
+  var note = document.getElementById('planRangeNote');
+  if (note) note.textContent = '単位：kg　/　基準日〜' + (N - 1) + '日後の出荷予定';
+})();
+</script>
+<script>
+// ── 横スクロール：5つの表をいつも同じ位置にそろえ、つまみは在庫・出荷予定の表のすぐ上の1本だけ ──
+// 各表の横スクロールバーは隠し、表そのもの（Shift＋ホイール・トラックパッドの横移動・
+// スマートフォンの指でのなぞり）と、上のバー（つまみのドラッグ・バーのクリック・バーの上で
+// のホイール）のどれで動かしても、5つの表とバーのつまみが同じ位置になる。閉じている「詳細」の
+// 表は、開いたときに同じ位置にする。バーは画面の上の見出し（タイトル・拠点）のすぐ下に貼り付く
+(function(){
+  var FIXED_WIDTH_FALLBACK = 216; // 左の3列の幅（74＋78＋64px）
+  var bar = document.getElementById('hscrollBar');
+  var track = document.getElementById('hscrollTrack');
+  var thumb = document.getElementById('hscrollThumb');
+  var scrollers = Array.prototype.slice.call(document.querySelectorAll('.table-scroll'));
+  var main = document.getElementById('table1') ? document.getElementById('table1').parentNode : scrollers[0];
+  if (!bar || !track || !thumb || !main) return;
+  var sharedLeft = 0;
+
+  function fixedWidth(){
+    var row = document.querySelector('#table1 tbody tr');
+    if (!row || row.cells.length < 4) return FIXED_WIDTH_FALLBACK;
+    return row.cells[3].offsetLeft;
+  }
+  function maxLeft(){ return Math.max(0, main.scrollWidth - main.clientWidth); }
+
+  function updateThumb(){
+    var max = maxLeft();
+    bar.classList.toggle('no-overflow', max <= 0);
+    var fixed = fixedWidth();
+    track.style.marginLeft = fixed + 'px';
+    if (max <= 0) return;
+    var trackW = track.clientWidth;
+    var visible = Math.max(1, main.clientWidth - fixed);
+    var total = Math.max(visible, main.scrollWidth - fixed);
+    var thumbW = Math.max(28, Math.round(trackW * visible / total));
+    thumb.style.width = thumbW + 'px';
+    thumb.style.transform = 'translateX(' + Math.round((trackW - thumbW) * Math.min(1, sharedLeft / max)) + 'px)';
+  }
+
+  function applyAll(left, source){
+    sharedLeft = Math.max(0, Math.min(left, maxLeft()));
+    scrollers.forEach(function(el){
+      if (el !== source && Math.abs(el.scrollLeft - sharedLeft) >= 1) el.scrollLeft = sharedLeft;
+    });
+    updateThumb();
+  }
+
+  scrollers.forEach(function(el){
+    el.addEventListener('scroll', function(){
+      if (Math.abs(el.scrollLeft - sharedLeft) < 1) return; // 他の表に合わせて動いただけ
+      applyAll(el.scrollLeft, el);
+    }, { passive: true });
+  });
+
+  // 閉じていた「詳細」を開いたら、今の位置にそろえる
+  document.querySelectorAll('details.detail-rows').forEach(function(d){
+    d.addEventListener('toggle', function(){
+      if (!d.open) return;
+      var el = d.querySelector('.table-scroll');
+      if (el) el.scrollLeft = sharedLeft;
+    });
+  });
+
+  // つまみのドラッグ（マウス・指）
+  var drag = null;
+  thumb.addEventListener('pointerdown', function(e){
+    drag = { x: e.clientX, left: sharedLeft };
+    thumb.setPointerCapture(e.pointerId);
+    thumb.classList.add('dragging');
+    e.preventDefault();
+  });
+  thumb.addEventListener('pointermove', function(e){
+    if (!drag) return;
+    var range = track.clientWidth - thumb.offsetWidth;
+    if (range <= 0) return;
+    applyAll(drag.left + (e.clientX - drag.x) * maxLeft() / range, null);
+  });
+  function endDrag(){ drag = null; thumb.classList.remove('dragging'); }
+  thumb.addEventListener('pointerup', endDrag);
+  thumb.addEventListener('pointercancel', endDrag);
+
+  // バーの空いているところを押したら、その位置へ動かす
+  track.addEventListener('pointerdown', function(e){
+    if (e.target === thumb) return;
+    var rect = track.getBoundingClientRect();
+    var range = track.clientWidth - thumb.offsetWidth;
+    if (range <= 0) return;
+    var x = e.clientX - rect.left - thumb.offsetWidth / 2;
+    applyAll(Math.max(0, Math.min(1, x / range)) * maxLeft(), null);
+  });
+
+  // バーの上でのホイール（縦のホイールも横の移動として扱う）
+  bar.addEventListener('wheel', function(e){
+    var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d || maxLeft() <= 0) return;
+    e.preventDefault();
+    applyAll(sharedLeft + d, null);
+  }, { passive: false });
+
+  // 画面上の見出し（固定）の高さを測り、バーをそのすぐ下に貼り付ける
+  var header = document.querySelector('header');
+  function updateHeaderHeight(){
+    var h = header ? header.getBoundingClientRect().height : 0;
+    document.documentElement.style.setProperty('--sticky-header-h', h + 'px');
+  }
+  updateHeaderHeight();
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(function(){ updateHeaderHeight(); applyAll(sharedLeft, null); });
+    if (header) ro.observe(header);
+    ro.observe(main);
+    ro.observe(document.getElementById('table1'));
+  }
+  window.addEventListener('resize', function(){ updateHeaderHeight(); applyAll(sharedLeft, null); });
+
+  // 基準日・実績日を変えたら左端に戻す
+  function resetLeft(){ applyAll(0, null); }
+  ['refDateInput', 'harvestRefDateInput'].forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', resetLeft);
+  });
+  ['prevMonth', 'prevDay', 'nextDay', 'nextMonth', 'todayBtn',
+   'harvestPrevMonth', 'harvestPrevDay', 'harvestNextDay', 'harvestNextMonth', 'harvestTodayBtn'].forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('click', resetLeft);
+  });
+
+  applyAll(0, null);
+
+  window.__test = window.__test || {};
+  window.__test.setSharedScrollLeft = function(left){ applyAll(left, null); };
+  window.__test.getSharedScrollLeft = function(){ return sharedLeft; };
+})();
+</script>
 <script>
 // ── 表示状態（拠点・詳細の開閉）をページのURLのクエリに保ち、リロードしても同じ状態で開く ──
 // クエリ：site＝いなべ／群馬／南丹（いなべは省略）、harvestDetail＝open（収穫予測の詳細を開く。
@@ -957,6 +1152,12 @@
      引き続きサンプル値のまま ── -->
 <script>
 (function(){
+  // 表示する日数（基準日〜18日後の19日）。値は表の列を作るスクリプトの window.SHIPMENT_DAY_COUNT
+  var PLAN_DAY_COUNT = window.SHIPMENT_DAY_COUNT || 19;
+  // 在庫・出荷予定（table1）と在庫予測（table3）の合計の行で計算し直す列（td の番号）：
+  // 0・1＝在庫や実績・比率、2〜＝基準日〜最後の日
+  var PLAN_TOTAL_COLS = [];
+  for (var _c = 0; _c < PLAN_DAY_COUNT + 2; _c++) PLAN_TOTAL_COLS.push(_c);
   var SALES_SHEET_ID = '18zyC0JwVyaW3i18LQdvHQeDpEcfzM8iolhclgNocrnM';
   var SALES_INDEX_GID = '538861653'; // 「シート判別」タブ
   var SALES_RAW_SHEET_ID = '17DD5aRxc9bv8uZzEfnK_Q9IGOvQVH4ieJU1c-qu7dOc';
@@ -1594,7 +1795,7 @@
   }
 
   // 指定日の収穫合計予測値を拠点ごとの「転写」タブ（dailyTotal＝{id, gid}）から取得する。
-  // 「転写」タブは当日〜8日後の間で使い回すため、呼び出し側からcacheを渡す
+  // 「転写」タブは当日〜18日後の間で使い回すため、呼び出し側からcacheを渡す
   // （cacheは呼び出しごとに新規に作られるため、拠点が変わっても前の拠点の内容を
   // 引き継がない＝拠点ごとに分かれている）
   // 月ごとのシート（南丹）：見出し行（先頭10行以内で「日付」「収穫見込」の列がある行）の下から、
@@ -1828,9 +2029,9 @@
     });
   }
 
-  // table2の合計（収穫実績・収穫比率の2列のみ）：日別9列はスプレッドシート側で
+  // table2の合計（収穫実績・収穫比率の2列のみ）：日別の列はスプレッドシート側で
   // B・C列までは数式だがD列以降は古い固定値が貼り付いたままだったため対象外。
-  // table3の合計（実績・比率・日別9列すべて）：全列が数式だったため全列を対象にする
+  // table3の合計（実績・比率・日別の列すべて）：全列が数式だったため全列を対象にする
   function recomputeAllTotalRows(){
     recomputeTotalRow(document.getElementById('table1'), [0, 1]);
     recomputeTotalRow(document.getElementById('table2'), [0, 1]);
@@ -2087,7 +2288,7 @@
 
   function dashShipmentCells(){
     ['M', '2L', 'sub2L', 'sub3L', '袋', 'L', '秀', '優'].forEach(function(size){
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         var cell = document.querySelector('[data-shipment="' + size + '"][data-shipment-offset="' + offset + '"]');
         if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('zero'); }
       }
@@ -2118,11 +2319,11 @@
       try { gradeJson = await fetchCsvSheet(SALES_RAW_SHEET_ID, siteCfg.orderGid); } catch (e) { gradeJson = null; }
       if (isStale()) return;
 
-      // 当日〜8日後に必要な年月をあらかじめ洗い出し、まとめて並行取得しておく
+      // 当日〜18日後に必要な年月をあらかじめ洗い出し、まとめて並行取得しておく
       // （fetchOrderPlanForDate自体は変更しない。ここでmonthCacheを
       // 事前に埋めておくことで、ループ内のawaitが実質待たずに済む）
       var neededKeys = [];
-      for (var i = 0; i <= 8; i++) {
+      for (var i = 0; i < PLAN_DAY_COUNT; i++) {
         var di = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() + i);
         var key = yearMonthKey(di);
         if (neededKeys.indexOf(key) === -1) neededKeys.push(key);
@@ -2135,7 +2336,7 @@
       if (isStale()) return;
 
       var planErrors = [];
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         var d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() + offset);
         var plan = await fetchOrderPlanForDate(sheetIndex, d, monthCache, site);
         // 見出しが見つからない日は、決め打ちの列で読まずに M・L・2L・袋を「－」にして注意を出す
@@ -2174,7 +2375,7 @@
       if (isStale()) return;
       dashShipmentCells();
     } finally {
-      if (!isStale()) recomputeTotalRow(document.getElementById('table1'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      if (!isStale()) recomputeTotalRow(document.getElementById('table1'), PLAN_TOTAL_COLS);
     }
   };
 
@@ -2201,7 +2402,7 @@
       var ratioCell = document.querySelector('[data-harvest-ratio="' + size + '"]');
       if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
       if (ratioCell) ratioCell.textContent = STOCK_DASH;
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         var cell = document.querySelector('[data-harvest="' + size + '"][data-harvest-offset="' + offset + '"]');
         if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('zero'); }
       }
@@ -2209,12 +2410,12 @@
     ['秀', '優'].forEach(function(grade){
       var actualCell = document.querySelector('[data-harvest-actual="' + grade + '"]');
       if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         var cell = document.querySelector('[data-harvest="' + grade + '"][data-harvest-offset="' + offset + '"]');
         if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('zero'); }
       }
     });
-    for (var o = 0; o <= 8; o++) {
+    for (var o = 0; o < PLAN_DAY_COUNT; o++) {
       var totalCell = document.querySelector('[data-harvest-total-offset="' + o + '"]');
       if (totalCell) totalCell.textContent = STOCK_DASH;
     }
@@ -2223,7 +2424,7 @@
   }
 
   // table2（収穫予測パネル）のM/L/2L/袋を実データで算出する。実績日1日分の
-  // 収穫実績から各サイズの比率を求め、将来日（翌日〜8日後）は「転写」タブの
+  // 収穫実績から各サイズの比率を求め、将来日（翌日〜18日後）は「転写」タブの
   // 日別収穫合計予測値をその比率で按分する
   var harvestForecastRequestToken = 0;
   window.updateHarvestForecast = async function(harvestDate, baseDate){
@@ -2288,7 +2489,7 @@
 
       var dailyTotalCache = {};
       if (isStale()) return;
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         var d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offset);
         var dayTotal = await fetchDailyHarvestTotal(d, dailyTotalCache, siteCfg.dailyTotal);
         if (isStale()) return;
@@ -2319,7 +2520,7 @@
         var ratioCell = document.querySelector('[data-harvest-ratio="' + size + '"]');
         if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
         if (ratioCell) ratioCell.textContent = STOCK_DASH;
-        for (var offset = 0; offset <= 8; offset++) {
+        for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
           var cell = document.querySelector('[data-harvest="' + size + '"][data-harvest-offset="' + offset + '"]');
           if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('zero'); }
         }
@@ -2327,7 +2528,7 @@
       ['秀', '優'].forEach(function(grade){
         var actualCell = document.querySelector('[data-harvest-actual="' + grade + '"]');
         if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
-        for (var offset = 0; offset <= 8; offset++) {
+        for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
           var cell = document.querySelector('[data-harvest="' + grade + '"][data-harvest-offset="' + offset + '"]');
           if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('zero'); }
         }
@@ -2353,18 +2554,18 @@
       var ratioCell = document.querySelector('[data-stock-forecast-ratio="' + size + '"]');
       if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
       if (ratioCell) ratioCell.textContent = STOCK_DASH;
-      for (var o = 0; o <= 8; o++) {
+      for (var o = 0; o < PLAN_DAY_COUNT; o++) {
         var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + o + '"]');
         if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg'); }
       }
     });
     setTable3SiteNote(site + 'は準備中です');
-    recomputeTotalRow(document.getElementById('table3'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    recomputeTotalRow(document.getElementById('table3'), PLAN_TOTAL_COLS);
   }
 
   // 在庫予測（table3）：在庫実績＝在庫・出荷予定パネルの製品在庫＋生在庫、
   // 秀/優は収穫予測パネルと同じ比率埋め込み方式でLの実績に掛ける。
-  // 当日〜8日後は前日の予測結果を土台に
+  // 当日〜18日後は前日の予測結果を土台に
   // 収穫予測を足し・出荷予定を引く積み上げ計算（D30="=B30+D20-D6"等と同じ）
   var stockForecastRequestToken = 0;
   window.updateStockForecast = async function(){
@@ -2439,12 +2640,12 @@
         if (actualCell) { actualCell.textContent = fmtStockNumber(v); applyZeroClass(actualCell, v); }
       });
 
-      // 当日〜8日後：前日（または実績）の在庫予測 + 該当日の収穫予測 - 該当日の出荷予定、を積み上げる
+      // 当日〜18日後：前日（または実績）の在庫予測 + 該当日の収穫予測 - 該当日の出荷予定、を積み上げる
       var allKeys = sizes.concat(['秀', '優']);
       var prevValue = {};
       allKeys.forEach(function(k){ prevValue[k] = (k === '秀' || k === '優') ? gradeActual[k] : actual[k]; });
 
-      for (var offset = 0; offset <= 8; offset++) {
+      for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
         allKeys.forEach(function(size){
           var harvestCell = document.querySelector('[data-harvest="' + size + '"][data-harvest-offset="' + offset + '"]');
           var shipmentCell = document.querySelector('[data-shipment="' + size + '"][data-shipment-offset="' + offset + '"]');
@@ -2471,14 +2672,14 @@
         var ratioCell = document.querySelector('[data-stock-forecast-ratio="' + size + '"]');
         if (actualCell) { actualCell.textContent = STOCK_DASH; actualCell.classList.remove('zero'); }
         if (ratioCell) ratioCell.textContent = STOCK_DASH;
-        for (var o = 0; o <= 8; o++) {
+        for (var o = 0; o < PLAN_DAY_COUNT; o++) {
           var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + o + '"]');
           if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg'); }
         }
       });
     } finally {
       if (!isStale()) {
-        recomputeTotalRow(document.getElementById('table3'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        recomputeTotalRow(document.getElementById('table3'), PLAN_TOTAL_COLS);
         // 合計行のプラス/マイナス色も、再計算後の値に合わせて付け直す
         var totalRow = document.querySelector('#table3 tbody tr:last-child');
         if (totalRow) {
@@ -2719,7 +2920,10 @@
   // 収穫見込（手入力）の保存先GAS WebアプリURL。直近工数計画
   // （work-hours-forecast.htmlのHARVEST_FORECAST_GAS_URL）と同一のURL
   var HARVEST_FORECAST_GAS_URL = 'https://script.google.com/macros/s/AKfycbwZ3RlwF2Gh3aMLesUl6AOq5y5p7rbLF5OILYSmkGQ_2d-XExCoPTknJdBm7bOX7B8bNg/exec';
-  var DETAIL_DAY_COUNT = 9; // 基準日（当日）〜8日後
+  var DETAIL_DAY_COUNT = window.SHIPMENT_DAY_COUNT || 19; // 基準日（当日）〜18日後（日数は表の列を作るところの定数）
+  // 在庫予測の詳細（table3detail）の合計の行で計算し直す列（td の番号 2〜＝基準日〜最後の日）
+  var DETAIL_TOTAL_COLS = [];
+  for (var _dc = 2; _dc < DETAIL_DAY_COUNT + 2; _dc++) DETAIL_TOTAL_COLS.push(_dc);
   var DETAIL_DASH = '－';
   var DETAIL_SIZES = ['M', 'L', '秀', '優', '2L', '袋'];
   // 本体（table1〜3）は拠点ごとに対応状況が異なり、対応している拠点（SITE_DATAにある拠点。
@@ -2788,7 +2992,7 @@
     return out;
   }
 
-  // 収穫予測の詳細、当日〜8日後×サイズ別の1行分をまとめて計算する。
+  // 収穫予測の詳細、当日〜18日後×サイズ別の1行分をまとめて計算する。
   // manualKgByDay[o]が入っている日は見込×比率（manual:true）、無い日は
   // mainTextBySize[size][o]（本体の表示文字列）をそのまま使う（manual:false）
   function computeHarvestDetailRow(manualKgByDay, sizeRatios, gradeRatios, mainTextBySize){
@@ -2812,7 +3016,7 @@
     return perDay;
   }
 
-  // 在庫予測の詳細、1サイズ分の当日〜8日後の積み上げ計算（前日の結果＋その日の収穫
+  // 在庫予測の詳細、1サイズ分の当日〜18日後の積み上げ計算（前日の結果＋その日の収穫
   // −その日の出荷予定）。harvestTexts[o]は収穫予測の詳細の表示文字列で、本体と違い
   // 「－」の日は0として扱い、最後まで計算を続ける（本体はnullを引きずって以降も
   // 「－」になるが、詳細ではそうしない）。shipmentValues[o]は出荷予定の数値
@@ -3050,7 +3254,7 @@
     });
     // 合計行（M+L+2L+袋。秀/優は内訳の再掲のため除外）は、本体のrecomputeTotalRow()と
     // 同じ考え方の集計を行う
-    recomputeDetailTotalRow(document.getElementById('table3detail'), [2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    recomputeDetailTotalRow(document.getElementById('table3detail'), DETAIL_TOTAL_COLS);
     var totalRow = document.querySelector('#table3detail tbody tr:last-child');
     if (totalRow) {
       var cells = totalRow.querySelectorAll('td');
