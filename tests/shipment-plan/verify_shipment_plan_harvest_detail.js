@@ -313,7 +313,12 @@ const input = o => `[data-harvest-input-offset="${o}"]`;
     check('M: offset3(見込0)=275', await numAt(p2, stockDetailCell('M', 3)) === 275);
     check('M: offset5(本体「－」でも0として継続)=335', await numAt(p2, stockDetailCell('M', 5)) === 335);
     check('M: offset8まで計算が止まらず継続=575', await numAt(p2, stockDetailCell('M', 8)) === 575);
-    check('本体(table3)は offset5 以降「－」のまま（詳細とは違う挙動）', await text(p2, mainStockCell('M', 5)) === '－' && await text(p2, mainStockCell('M', 8)) === '－');
+    // 本体(table3)も収穫予測が「－」の日（offset5）は収穫0として計算を続ける。本体は手入力を使わないため、
+    // offset5＝本体の offset4（80＋80×5＝480）−出荷20＝460、offset8＝460＋80×3＝700。offset5 だけ薄い文字
+    check('本体(table3)も offset5 で止まらず収穫0として計算を続ける（offset5=460・offset8=700、offset5だけ薄い文字）',
+      await text(p2, mainStockCell('M', 5)) === '460.0' && await text(p2, mainStockCell('M', 8)) === '700.0' &&
+      await hasClass(p2, mainStockCell('M', 5), 'no-harvest') && !(await hasClass(p2, mainStockCell('M', 4), 'no-harvest')) && !(await hasClass(p2, mainStockCell('M', 6), 'no-harvest')),
+      [await text(p2, mainStockCell('M', 5)), await text(p2, mainStockCell('M', 8))]);
     check('L: offset0=270, offset8=1150', await numAt(p2, stockDetailCell('L', 0)) === 270 && await numAt(p2, stockDetailCell('L', 8)) === 1150);
     check('秀: offset0=128, offset8=768（Lの詳細値×0.3が在庫実績比率で加算される）', await numAt(p2, stockDetailCell('秀', 0)) === 128 && await numAt(p2, stockDetailCell('秀', 8)) === 768);
     check('優: offset0=87, offset8=527', await numAt(p2, stockDetailCell('優', 0)) === 87 && await numAt(p2, stockDetailCell('優', 8)) === 527);
@@ -440,7 +445,7 @@ const input = o => `[data-harvest-input-offset="${o}"]`;
     check('table1の出荷予定(M offset0=20)', (await text(page, '[data-shipment="M"][data-shipment-offset="0"]')) === '20.0');
     check('table2本体はGASの手入力に影響されず、収穫比率どおり(M=100.0)', (await text(page, mainHarvestCell('M', 0))) === '100.0');
     check('table2本体の収穫実績・収穫比率(M=100.0, 25%)', (await text(page, '[data-harvest-actual="M"]')) === '100.0' && (await text(page, '[data-harvest-ratio="M"]')) === '25%');
-    check('table3本体は offset5 で「－」になる(本体のnull伝播)', (await text(page, mainStockCell('M', 5))) === '－');
+    check('table3本体は offset5（収穫予測「－」）を収穫0として計算を続ける(460.0)', (await text(page, mainStockCell('M', 5))) === '460.0', await text(page, mainStockCell('M', 5)));
     await page.close();
   }
 

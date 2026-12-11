@@ -293,7 +293,9 @@ const allSame = a => a.every(v => v === a[0]);
     check('在庫予測 M・L・2L・袋：基準日〜16日後（10日後より先も）の積み上げが正しい',
       expStock.every((row, k) => row.every((v, i) => parseNum(info.stock[k][i]) === v)), { stock: info.stock, exp: expStock });
     check('在庫予測 M：16日後（11/30）は 1440.0', parseNum(info.stock[0][16]) === 1440, info.stock[0][16]);
-    check('在庫予測：12月（収穫予測が「－」）は「－」', info.stock.every(r => r[17] === '－' && r[18] === '－'), info.stock.map(r => r.slice(17)));
+    // 12月（17・18）は収穫予測も出荷予定も「－」なので、収穫0・出荷0として計算を続け、前日（16日後）と同じ値になる
+    check('在庫予測：12月（収穫予測が「－」）は収穫0として計算を続ける（出荷も「－」なので16日後と同じ値）',
+      info.stock.every((r, k) => parseNum(r[17]) === expStock[k][16] && parseNum(r[18]) === expStock[k][16]), info.stock.map(r => r.slice(16)));
     const total3Days = info.total3.slice(3);
     check('在庫予測の合計：10日後〜16日後も M・L・2L・袋 の和',
       [10, 11, 12, 13, 14, 15, 16].every(i => parseNum(total3Days[i]) === expStock.reduce((s, r) => s + r[i], 0)), total3Days);
