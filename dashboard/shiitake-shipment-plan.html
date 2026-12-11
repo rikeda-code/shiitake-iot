@@ -364,6 +364,10 @@
   /* （opacity だとマスの背景まで薄くなるため、文字の色だけを60%にする） */
   .stock tbody td.no-harvest.pos{ color:color-mix(in srgb, var(--green) 60%, transparent); }
   .stock tbody td.no-harvest.neg{ color:color-mix(in srgb, var(--red) 60%, transparent); }
+  /* マスの幅に入りきらない数字：12px まで小さくしても入らないときは、整数にした値（data-fit-int）だけを見せる。
+     セルの中の文字（計算・合計・選択の集計が読む値）は変えず、見た目だけを差し替える */
+  table td.fit-int{ font-size:0 !important; }
+  table td.fit-int::before{ content:attr(data-fit-int); font-size:var(--fit-fs, 12px); }
 
   .ratio-col{ color:var(--ink-soft); font-size:13px; }
 
@@ -821,6 +825,136 @@
 // 計算・日付の表示・合計の行などの処理は、この定数（window.SHIPMENT_DAY_COUNT）を見る
 window.SHIPMENT_DAY_COUNT = 19;
 window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や実績・比率）の数
+
+// 在庫予測（パネル3・table3）とその詳細（table3detail）で共通に使う「薄い文字（no-harvest）」の決まり。
+// 収穫予測（詳細では収穫見込）が「－」・空欄で、収穫0として計算したマスを薄くする。
+// 合計の行は、足した行（秀・優は除く）のどれかが薄い日に薄くする
+window.ShipmentStockFaint = {
+  // その日の収穫の文字が数字でなく（「－」・空欄）、在庫予測の値は出ている（null でない）なら true
+  isNoHarvest: function(harvestText, value){
+    if (value === null || value === undefined) return false;
+    var t = String(harvestText === null || harvestText === undefined ? '' : harvestText).trim().replace(/,/g, '');
+    return t === '' || isNaN(parseFloat(t));
+  },
+  // 在庫予測の1マスの色（プラス緑・マイナス赤）と薄い文字を付け直す
+  applyCell: function(cell, value, noHarvest){
+    cell.classList.remove('pos', 'neg', 'no-harvest');
+    if (value === null || value === undefined) return;
+    cell.classList.add(value >= 0 ? 'pos' : 'neg');
+    if (noHarvest) cell.classList.add('no-harvest');
+  },
+  // 合計の行（table の tbody の最後の行）の日別のマス（td の番号 firstTd〜）の色と薄い文字を付け直す
+  applyTotalRow: function(table, firstTd, dayCount){
+    if (!table) return;
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr'));
+    if (!rows.length) return;
+    var cells = rows[rows.length - 1].querySelectorAll('td');
+    var dataRows = rows.slice(0, -1).filter(function(r){ return !r.classList.contains('grade-row'); });
+    for (var o = 0; o < dayCount; o++) {
+      var c = cells[firstTd + o];
+      if (!c) continue;
+      var v = parseFloat(String(c.textContent).replace(/,/g, ''));
+      var faint = dataRows.some(function(r){ var d = r.querySelectorAll('td')[firstTd + o]; return !!d && d.classList.contains('no-harvest'); });
+      this.applyCell(c, isNaN(v) ? null : v, faint);
+    }
+  }
+};
+
+// 5つの表の数字がマスの幅（74px など）に入りきらず隣の列とぶつかるとき、そのマスだけ文字を小さくする（12px まで）。
+// それでも入らないときは、小数点以下を出さずに整数で見せる（セルの中の文字は変えず、見た目だけ。CSS の td.fit-int）。
+// 入りきるかどうかは、実際の文字の幅を測って決める。表の中身が変わるたび・詳細を開いたとき・画面の幅が変わったときに測り直す
+(function(){
+  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  var MIN_PX = 12;
+  var meter = null;
+  function textWidth(text, cs, px){
+    if (!meter) {
+      meter = document.createElement('span');
+      meter.setAttribute('aria-hidden', 'true');
+      meter.style.cssText = 'position:absolute; left:-9999px; top:0; visibility:hidden; white-space:nowrap; font-variant-numeric:tabular-nums;';
+      document.body.appendChild(meter);
+    }
+    meter.style.fontFamily = cs.fontFamily;
+    meter.style.fontWeight = cs.fontWeight;
+    meter.style.fontStyle = cs.fontStyle;
+    meter.style.letterSpacing = cs.letterSpacing;
+    meter.style.fontSize = px + 'px';
+    meter.textContent = text;
+    return meter.getBoundingClientRect().width;
+  }
+  function clearFit(cell){
+    cell.style.removeProperty('font-size');
+    cell.style.removeProperty('--fit-fs');
+    cell.classList.remove('fit-int');
+    cell.removeAttribute('data-fit-int');
+    cell.removeAttribute('data-fit');
+  }
+  function fitAll(){
+    var cells = [];
+    TABLE_IDS.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(c){
+        if (c.hasAttribute('data-fit')) clearFit(c);
+        // 入力欄などを持つマスは対象外（文字だけのマス）
+        if (c.children.length === 0) cells.push(c);
+      });
+    });
+    // 先にまとめて読み（幅・文字の大きさ）、そのあとで書く
+    var plan = [];
+    cells.forEach(function(c){
+      var text = String(c.textContent).trim();
+      if (!text || text === '－') return;
+      var w = c.clientWidth;
+      if (!w) return; // 閉じている詳細の中など、表示されていないマス
+      var cs = getComputedStyle(c);
+      // 右寄せの数字は左の余白（10px）にはみ出しても隣の列とはぶつからないため、左は2pxだけ空けて、右の余白は残した幅で比べる
+      var avail = w - parseFloat(cs.paddingRight) - 2;
+      var base = parseFloat(cs.fontSize);
+      if (textWidth(text, cs, base) <= avail) return;
+      var px;
+      for (px = base - 0.5; px >= MIN_PX; px -= 0.5) {
+        if (textWidth(text, cs, px) <= avail) { plan.push({ c: c, px: px }); return; }
+      }
+      // 12px でも入らない：数字なら整数にして、入る大きさ（12px まで）で見せる
+      var v = parseFloat(text.replace(/,/g, ''));
+      if (isNaN(v) || !/^-?[\d,]+(\.\d+)?%?$/.test(text)) { plan.push({ c: c, px: MIN_PX }); return; }
+      var intText = (v < 0 ? -Math.round(-v) : Math.round(v)).toLocaleString('en-US') + (/%$/.test(text) ? '%' : '');
+      for (px = base; px > MIN_PX; px -= 0.5) { if (textWidth(intText, cs, px) <= avail) break; }
+      plan.push({ c: c, px: Math.max(px, MIN_PX), intText: intText });
+    });
+    plan.forEach(function(it){
+      it.c.setAttribute('data-fit', it.intText ? 'int' : 'shrink');
+      if (it.intText) {
+        it.c.classList.add('fit-int');
+        it.c.setAttribute('data-fit-int', it.intText);
+        it.c.style.setProperty('--fit-fs', it.px + 'px');
+      } else {
+        it.c.style.fontSize = it.px + 'px';
+      }
+    });
+  }
+  var pending = false;
+  function schedule(){
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function(){ pending = false; fitAll(); });
+  }
+  window.ShipmentFitNumbers = { fitAll: fitAll, schedule: schedule };
+  function start(){
+    // 表の中身（文字）が変わったら測り直す。マスの class・style の変更は見ない（ここで付ける印で繰り返さないため）
+    var mo = new MutationObserver(schedule);
+    TABLE_IDS.forEach(function(id){
+      var t = document.getElementById(id);
+      if (t) mo.observe(t, { childList: true, characterData: true, subtree: true });
+    });
+    document.addEventListener('toggle', schedule, true);
+    window.addEventListener('resize', schedule);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+    schedule();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
 (function(){
   var N = window.SHIPMENT_DAY_COUNT;
   var FIXED = window.SHIPMENT_FIXED_COLS;
@@ -2560,7 +2694,7 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
       if (ratioCell) ratioCell.textContent = STOCK_DASH;
       for (var o = 0; o < PLAN_DAY_COUNT; o++) {
         var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + o + '"]');
-        if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg'); }
+        if (cell) { cell.textContent = STOCK_DASH; cell.classList.remove('pos', 'neg', 'no-harvest'); }
       }
     });
     setTable3SiteNote(site + 'は準備中です');
@@ -2667,10 +2801,8 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
           var cell = document.querySelector('[data-stock-forecast="' + size + '"][data-stock-forecast-offset="' + offset + '"]');
           if (cell) {
             cell.textContent = v === null ? STOCK_DASH : v.toFixed(1);
-            cell.classList.remove('pos', 'neg', 'no-harvest');
-            if (v !== null) cell.classList.add(v >= 0 ? 'pos' : 'neg');
-            // 収穫を入れていない計算の日は、文字を少し薄くする
-            if (v !== null && noHarvest) cell.classList.add('no-harvest');
+            // 収穫を入れていない計算の日は、文字を少し薄くする（詳細と同じ決まり：window.ShipmentStockFaint）
+            window.ShipmentStockFaint.applyCell(cell, v, window.ShipmentStockFaint.isNoHarvest(harvestCell ? harvestCell.textContent : '', v));
           }
           prevValue[size] = v;
         });
@@ -2690,22 +2822,9 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
     } finally {
       if (!isStale()) {
         recomputeTotalRow(document.getElementById('table3'), PLAN_TOTAL_COLS);
-        // 合計行のプラス/マイナス色も、再計算後の値に合わせて付け直す
-        var totalRow = document.querySelector('#table3 tbody tr:last-child');
-        if (totalRow) {
-          var cells = totalRow.querySelectorAll('td');
-          for (var i = 2; i < cells.length; i++) {
-            var v = parseFloat(String(cells[i].textContent).replace(/,/g, ''));
-            cells[i].classList.remove('pos', 'neg', 'no-harvest');
-            if (!isNaN(v)) cells[i].classList.add(v >= 0 ? 'pos' : 'neg');
-          }
-          // 合計の行も、足した行のどれかが収穫0で計算した日なら薄くする
-          for (var o2 = 0; o2 < PLAN_DAY_COUNT; o2++) {
-            var faint = document.querySelector('#table3 tbody tr:not(.grade-row) [data-stock-forecast-offset="' + o2 + '"].no-harvest');
-            var tCell = cells[2 + o2]; // td の番号 2〜＝基準日〜
-            if (tCell && faint && !isNaN(parseFloat(String(tCell.textContent).replace(/,/g, '')))) tCell.classList.add('no-harvest');
-          }
-        }
+        // 合計行のプラス/マイナス色と薄い文字（足した行のどれかが収穫0で計算した日）を、再計算後の値に合わせて付け直す。
+        // td の番号 2〜＝基準日〜（詳細と同じ決まり：window.ShipmentStockFaint）
+        window.ShipmentStockFaint.applyTotalRow(document.getElementById('table3'), 2, PLAN_DAY_COUNT);
       }
     }
   };
@@ -3248,7 +3367,8 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
     });
   }
 
-  function renderTable3Detail(state, seriesBySize){
+  // harvestTextsBySize[size][o]：その日の収穫見込（収穫予測の詳細の表示文字列）。「－」・空欄で収穫0として計算した日は薄い文字
+  function renderTable3Detail(state, seriesBySize, harvestTextsBySize){
     DETAIL_SIZES.concat(['合計']).forEach(function(size){
       var actualCell = document.querySelector('[data-stock-detail-actual="' + size + '"]');
       var ratioCell = document.querySelector('[data-stock-detail-ratio="' + size + '"]');
@@ -3262,23 +3382,17 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
         var cell = document.querySelector('[data-stock-detail="' + size + '"][data-stock-detail-offset="' + o + '"]');
         if (!cell) continue;
         var v = series[o];
-        cell.textContent = v === null || v === undefined ? DETAIL_DASH : v.toFixed(1);
-        cell.classList.remove('pos', 'neg');
-        if (v !== null && v !== undefined) cell.classList.add(v >= 0 ? 'pos' : 'neg');
+        if (v === undefined) v = null;
+        cell.textContent = v === null ? DETAIL_DASH : v.toFixed(1);
+        var hText = harvestTextsBySize && harvestTextsBySize[size] ? harvestTextsBySize[size][o] : '';
+        window.ShipmentStockFaint.applyCell(cell, v, window.ShipmentStockFaint.isNoHarvest(hText, v));
       }
     });
     // 合計行（M+L+2L+袋。秀/優は内訳の再掲のため除外）は、本体のrecomputeTotalRow()と
     // 同じ考え方の集計を行う
     recomputeDetailTotalRow(document.getElementById('table3detail'), DETAIL_TOTAL_COLS);
-    var totalRow = document.querySelector('#table3detail tbody tr:last-child');
-    if (totalRow) {
-      var cells = totalRow.querySelectorAll('td');
-      for (var i = 2; i < cells.length; i++) {
-        var tv = parseFloat(String(cells[i].textContent).replace(/,/g, ''));
-        cells[i].classList.remove('pos', 'neg');
-        if (!isNaN(tv)) cells[i].classList.add(tv >= 0 ? 'pos' : 'neg');
-      }
-    }
+    // 合計の行の色と薄い文字は、パネル3と同じ決まり（window.ShipmentStockFaint）
+    window.ShipmentStockFaint.applyTotalRow(document.getElementById('table3detail'), 2, DETAIL_DAY_COUNT);
   }
 
   function recomputeAndRenderBoth(state){
@@ -3286,13 +3400,15 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
     renderTable2DetailValues(rows);
 
     var seriesBySize = {};
+    var harvestTextsBySize = {};
     DETAIL_SIZES.forEach(function(size){
       var info = readTable3ActualRatio(size);
       var startActual = parseDetailCellNumber(info.actualText);
       var harvestTexts = rows.map(function(r){ return r[size].text; });
+      harvestTextsBySize[size] = harvestTexts;
       seriesBySize[size] = computeStockDetailSeries(startActual, harvestTexts, state.shipmentBySize[size]);
     });
-    renderTable3Detail(state, seriesBySize);
+    renderTable3Detail(state, seriesBySize, harvestTextsBySize);
   }
 
   // 本体が未対応の拠点が選ばれているときの詳細の表示。GASへの読み込み・保存は一切行わず、
@@ -3326,7 +3442,7 @@ window.SHIPMENT_FIXED_COLS = 3; // 左に固定する列（サイズ・在庫や
       if (ratioCell) ratioCell.textContent = DETAIL_DASH;
       for (var o3 = 0; o3 < DETAIL_DAY_COUNT; o3++) {
         var cell2 = document.querySelector('[data-stock-detail="' + size + '"][data-stock-detail-offset="' + o3 + '"]');
-        if (cell2) { cell2.textContent = DETAIL_DASH; cell2.classList.remove('pos', 'neg'); }
+        if (cell2) { cell2.textContent = DETAIL_DASH; cell2.classList.remove('pos', 'neg', 'no-harvest'); }
       }
     });
     setDetailSaveStatus(UNSUPPORTED_SITE_NOTE, false);
