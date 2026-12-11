@@ -331,6 +331,7 @@ const stk = (s, o) => '[data-stock-forecast="' + s + '"][data-stock-forecast-off
 
 // 在庫予測（table3）の19日を、アプリと同じ決まり（収穫予測・出荷予定が「－」の日は0）で計算し直して比べる。
 // gradeOff のときは秀・優は19日とも「－」。収穫予測が「－」の日のマスは薄い文字（no-harvest）。詳細（table3detail）とも比べる
+// （手入力の無いとき、詳細も同じ日が同じ値・同じ薄さ）
 function checkStockContinues(page, gradeOff) {
   return page.evaluate((gradeOff) => {
     const t = s => { const el = document.querySelector(s); return el ? el.textContent.trim() : null; };
@@ -348,8 +349,9 @@ function checkStockContinues(page, gradeOff) {
         const got = t(cellSel);
         const expFaint = exp !== null && h === null;
         const detail = t('[data-stock-detail="' + z + '"][data-stock-detail-offset="' + o + '"]');
+        const detailFaint = document.querySelector('[data-stock-detail="' + z + '"][data-stock-detail-offset="' + o + '"]').classList.contains('no-harvest');
         const okVal = exp === null ? got === '－' : num(got) === exp;
-        if (!okVal || cell.classList.contains('no-harvest') !== expFaint || detail !== got) { res.ok = false; res.bad.push({ z, o, got, exp, detail, faint: cell.classList.contains('no-harvest') }); }
+        if (!okVal || cell.classList.contains('no-harvest') !== expFaint || detail !== got || detailFaint !== expFaint) { res.ok = false; res.bad.push({ z, o, got, exp, detail, faint: cell.classList.contains('no-harvest'), detailFaint }); }
         if (expFaint) res.faintDays++;
         prev = exp;
       }
@@ -505,7 +507,7 @@ function toJson(rows) { return { table: { rows: rows.map(cells => ({ c: cells.ma
     await page.evaluate(() => { document.getElementById('stockDetailSection').open = true; });
     await waitStable(page, '[data-stock-detail="M"][data-stock-detail-offset="18"]');
     const cont = await checkStockContinues(page, true);
-    check('南丹：収穫予測が「－」の日も M・L・2L・袋 の在庫予測は収穫0として計算を続け、そのマスは薄い文字。詳細と同じ値',
+    check('南丹：収穫予測が「－」の日も M・L・2L・袋 の在庫予測は収穫0として計算を続け、そのマスは薄い文字。詳細も同じ値・同じ薄さ',
       cont.ok && cont.faintDays > 0 && (await text(page, stk('M', 18))) !== '－', cont);
     check('南丹：秀・優の在庫予測は19日とも「－」で、薄い文字にもしない',
       await page.evaluate(() => ['秀', '優'].every(z => Array.from(document.querySelectorAll('[data-stock-forecast="' + z + '"]')).every(c => c.textContent.trim() === '－' && !c.classList.contains('no-harvest')))));
