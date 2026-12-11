@@ -341,13 +341,17 @@ function sameBar(bar, exp) { return bar.sum === exp.sum && bar.avg === exp.avg &
         th: document.querySelectorAll('th.selectable-cell').length,
         inputCells: Array.from(document.querySelectorAll('.harvest-input')).filter(i => i.closest('td').classList.contains('selectable-cell')).length,
         inputCount: document.querySelectorAll('.harvest-input').length,
+        ratioInputCells: Array.from(document.querySelectorAll('.ratio-input')).filter(i => i.closest('td').classList.contains('selectable-cell')).length,
+        ratioInputCount: document.querySelectorAll('.ratio-input').length,
         userSelect: getComputedStyle(document.querySelector('#table1 tbody td.selectable-cell')).userSelect,
       };
     });
     // table1は2Lの内訳（2L・3L）の2行を足して9行（M・L・秀・優・2L・内訳2L・内訳3L・袋・合計）。
     // 数字の列は左の2列＋基準日〜18日後の19列＝21列（表示期間を19日に延ばしたため。以前は9日＝11列）
     check('table1（9行×21列）・table2・table3（7行×21列）の数字のセルはすべて選べる', r.t1[0] === 189 && r.t1[1] === 189 && r.t2[0] === 147 && r.t3[0] === 147, r);
-    check('在庫予測の詳細（7行×21列）はすべて選べる、収穫予測の詳細は合計の行の入力欄19個以外の128セルが選べる', r.d3[0] === 147 && r.d2[0] === 128 && r.d2[1] === 147, r);
+    // 収穫予測の詳細は、合計の行の収穫見込の入力欄19個と、収穫比率の入力欄4個（M・L・2L・袋）のマスは選べない（147−19−4＝124）
+    check('在庫予測の詳細（7行×21列）はすべて選べる、収穫予測の詳細は入力欄（収穫見込19個・収穫比率4個）以外の124セルが選べる', r.d3[0] === 147 && r.d2[0] === 124 && r.d2[1] === 147, r);
+    check('収穫比率の入力欄（4個）のマスは選べない', r.ratioInputCount === 4 && r.ratioInputCells === 0, r);
     check('見出し（サイズ名・列見出しの<th>）と入力欄のセルは選べない', r.th === 0 && r.inputCount === 19 && r.inputCells === 0, r);
     check('選べるセルは文字選択されない（user-select:none）', r.userSelect === 'none', r.userSelect);
     // サイズ名・見出しのクリックでは選択されない

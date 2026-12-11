@@ -296,6 +296,16 @@ const detailCell = (size, o) => `[data-harvest-detail="${size}"][data-harvest-de
 const stockDetailCell = (size, o) => `[data-stock-detail="${size}"][data-stock-detail-offset="${o}"]`;
 const harvestDetailActual = size => `[data-harvest-detail-actual="${size}"]`;
 const harvestDetailRatio = size => `[data-harvest-detail-ratio="${size}"]`;
+// M・L・2L・袋の収穫比率は手入力の欄になったため、元の比率は入力欄の placeholder（空欄のときに薄く出る値）に出る。
+// 合計はこれまでどおりセルの文字。入力欄に値が入っているときは null を返す（元の比率を出していないため）
+function harvestDetailRatioShown(page, size) {
+  return page.evaluate(sz => {
+    const inp = document.querySelector('[data-harvest-ratio-input="' + sz + '"]');
+    if (inp) return inp.value === '' ? inp.placeholder : null;
+    const el = document.querySelector('[data-harvest-detail-ratio="' + sz + '"]');
+    return el ? el.textContent.trim() : null;
+  }, size);
+}
 const stockDetailActual = size => `[data-stock-detail-actual="${size}"]`;
 const stockDetailRatio = size => `[data-stock-detail-ratio="${size}"]`;
 const mainHarvestCell = (size, o) => `[data-harvest="${size}"][data-harvest-offset="${o}"]`;
@@ -336,7 +346,7 @@ async function clickSite(page, site) {
       check('入力欄offset' + o + 'が有効', !(await isDisabled(page, input(o))));
     }
     check('収穫予測の詳細 実績[M]=群馬の本体の実績(50.0)', (await text(page, harvestDetailActual('M'))) === '50.0');
-    check('収穫予測の詳細 比率[M]=群馬の本体の比率(25%)', (await text(page, harvestDetailRatio('M'))) === '25%');
+    check('収穫予測の詳細 比率[M]=群馬の本体の比率(25%)', (await harvestDetailRatioShown(page, 'M')) === '25%');
     check('収穫予測の詳細M[0]=150kg×25%=37.5（群馬の本体の比率で計算される）', (await text(page, detailCell('M', 0))) === '37.5');
     check('在庫予測の詳細 実績[M]=群馬の本体(在庫実績)の値(－ではない)', (await text(page, stockDetailActual('M'))) !== '－');
     check('在庫予測の詳細M[0]は群馬の在庫実績・出荷予定から計算される(－ではない)', (await text(page, stockDetailCell('M', 0))) !== '－');
@@ -371,7 +381,8 @@ async function clickSite(page, site) {
     }
     // 秀・優の比率セルは本体同様もともとdata属性を持たない固定の「－」表示のため対象外
     for (const size of ['M', 'L', '2L', '袋', '合計']) {
-      check('収穫予測の詳細 比率[' + size + ']=－', (await text(page, harvestDetailRatio(size))) === '－');
+      check('収穫予測の詳細 比率[' + size + ']=－', (await harvestDetailRatioShown(page, size)) === '－');
+      if (size !== '合計') check('収穫予測の詳細 収穫比率の入力欄[' + size + ']は空欄で無効', await page.evaluate(sz => { const i = document.querySelector('[data-harvest-ratio-input="' + sz + '"]'); return !!i && i.value === '' && i.disabled; }, size));
       check('在庫予測の詳細 比率[' + size + ']=－', (await text(page, stockDetailRatio(size))) === '－');
     }
     let allHarvestDash = true, allStockDash = true;
