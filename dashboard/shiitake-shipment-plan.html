@@ -375,17 +375,28 @@
   details.detail-rows{ padding:6px 0 10px; }
   details.detail-rows summary{ cursor:pointer; font-size:13px; color:var(--ink-soft); padding:0 18px; }
   details.detail-rows .table-scroll{ margin-top:6px; }
-  .harvest-input{
+  .harvest-input, .ratio-input{
     width:100%; min-width:56px; box-sizing:border-box; padding:2px 4px;
     font:inherit; text-align:right; border:1px solid #c9b994; border-radius:4px; background:#fff;
   }
-  .harvest-input::placeholder{ color:#c9bfa8; }
-  .harvest-input:disabled{ background:#f1ede4; color:var(--ink-soft); }
-  .harvest-input.save-error{ border-color:var(--red); background:#fdecea; }
+  .harvest-input::placeholder, .ratio-input::placeholder{ color:#c9bfa8; }
+  .harvest-input:disabled, .ratio-input:disabled{ background:#f1ede4; color:var(--ink-soft); }
+  .harvest-input.save-error, .ratio-input.save-error{ border-color:var(--red); background:#fdecea; }
   .harvest-manual{ color:#2f6fa8; font-weight:700; }
   .harvest-input-note{ padding:6px 18px 0; font-size:12.5px; color:var(--ink-soft); }
   #harvestDetailSaveStatus{ margin-left:8px; }
   #harvestDetailSaveStatus.error{ color:var(--red); }
+  /* 収穫予測の詳細：収穫比率（M・L・2L・袋）の手入力 */
+  /* 列の幅（64px）は他の表とそろえたまま、元の比率（例 15.21%）が欄に入りきるよう余白を詰める */
+  #table2detail td.ratio-input-col{ padding-left:2px; padding-right:2px; }
+  #table2detail .ratio-input{ min-width:0; padding:2px 2px; font-size:12.5px; font-variant-numeric:tabular-nums; }
+  #table2detail td.ratio-sum-bad{ color:var(--red); font-weight:700; background:#fdecea; }
+  .harvest-ratio-bar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:6px 18px 0; font-size:12.5px; }
+  .harvest-ratio-bar[hidden]{ display:none; }
+  .harvest-ratio-warn{ color:var(--red); font-weight:700; }
+  .harvest-ratio-warn:empty{ display:none; }
+  .harvest-ratio-reset{ font:inherit; font-size:12px; padding:2px 10px; border:1px solid #c9b994; border-radius:4px; background:#fff; color:var(--ink); cursor:pointer; }
+  .harvest-ratio-reset:disabled{ cursor:default; color:var(--ink-soft); background:#f1ede4; }
 
   footer{
     margin-top:6px;
@@ -654,12 +665,12 @@
           <tbody id="table2detailBody">
             <tr>
               <th class="sticky-1">M</th>
-              <td class="actual-col" data-harvest-detail-actual="M">－</td><td class="ratio-col" data-harvest-detail-ratio="M">－</td>
+              <td class="actual-col" data-harvest-detail-actual="M">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="M" aria-label="収穫比率 M（%）" value=""></td>
               <td class="today-col" data-harvest-detail="M" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">L</th>
-              <td class="actual-col" data-harvest-detail-actual="L">－</td><td class="ratio-col" data-harvest-detail-ratio="L">－</td>
+              <td class="actual-col" data-harvest-detail-actual="L">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="L" aria-label="収穫比率 L（%）" value=""></td>
               <td class="today-col" data-harvest-detail="L" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr class="grade-row">
@@ -674,12 +685,12 @@
             </tr>
             <tr>
               <th class="sticky-1">2L</th>
-              <td class="actual-col" data-harvest-detail-actual="2L">－</td><td class="ratio-col" data-harvest-detail-ratio="2L">－</td>
+              <td class="actual-col" data-harvest-detail-actual="2L">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="2L" aria-label="収穫比率 2L（%）" value=""></td>
               <td class="today-col" data-harvest-detail="2L" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
               <th class="sticky-1">袋</th>
-              <td class="actual-col" data-harvest-detail-actual="袋">－</td><td class="ratio-col" data-harvest-detail-ratio="袋">－</td>
+              <td class="actual-col" data-harvest-detail-actual="袋">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="袋" aria-label="収穫比率 袋（%）" value=""></td>
               <td class="today-col" data-harvest-detail="袋" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr>
@@ -690,7 +701,11 @@
           </tbody>
         </table>
       </div>
-      <div class="note harvest-input-note" id="harvestDetailNote">収穫見込は直近工数計画の収穫見込と共通です。他の画面で変更した場合は再読み込みで反映されます。／<span class="harvest-manual">青字</span>＝手入力の見込で計算<span id="harvestDetailSaveStatus"></span></div>
+      <div class="harvest-ratio-bar" id="harvestRatioBar" hidden>
+        <span class="harvest-ratio-warn" id="harvestRatioWarn" role="alert"></span>
+        <button type="button" class="harvest-ratio-reset" id="harvestRatioReset">収穫比率を元に戻す</button>
+      </div>
+      <div class="note harvest-input-note" id="harvestDetailNote">収穫見込は直近工数計画の収穫見込と共通です。他の画面で変更した場合は再読み込みで反映されます。／<span class="harvest-manual">青字</span>＝手入力の見込で計算／収穫比率（M・L・2L・袋）は整数（%）で入力でき、4つの合計が100のとき保存して計算に使います（空欄のときは前日の収穫実績の比率）<span id="harvestDetailSaveStatus"></span></div>
     </details>
   </section>
 
@@ -3101,6 +3116,52 @@ window.ShipmentStockFaint = {
     return (isNaN(v) || v < 0) ? undefined : v;
   }
 
+  // 収穫比率（M・L・2L・袋）の手入力。拠点ごとに1組で、基準日〜18日後のすべての日に同じ比率を使う
+  var RATIO_SIZES = ['M', 'L', '2L', '袋'];
+  var RATIO_INVALID_NOTE = '収穫比率は 0〜100 の整数（%）で入力してください';
+
+  // 収穫比率の入力欄の文字列を読む。空欄はnull、0〜100の整数（末尾の「%」は可）でなければundefined（不正）
+  function parseRatioInput(raw){
+    var s = String(raw == null ? '' : raw).normalize('NFKC').trim().replace(/%$/, '').trim();
+    if (s === '') return null;
+    if (!/^\d{1,3}$/.test(s)) return undefined;
+    var v = parseInt(s, 10);
+    return v <= 100 ? v : undefined;
+  }
+
+  // 4つの入力（draft[size]：整数またはnull）から、合計・状態・知らせの文を決める。
+  // status：'empty'（4つとも空欄）／'incomplete'（空欄あり）／'badSum'（4つ入力・合計が100でない）／'ok'
+  function evaluateRatioDraft(draft){
+    var filled = 0, sum = 0;
+    RATIO_SIZES.forEach(function(size){
+      var v = draft ? draft[size] : null;
+      if (v !== null && v !== undefined) { filled++; sum += v; }
+    });
+    var status, message = '';
+    if (filled === 0) status = 'empty';
+    else if (filled < RATIO_SIZES.length) {
+      status = 'incomplete';
+      message = '収穫比率は M・L・2L・袋の4つすべてを入力してください（合計 100）。計算には元の比率を使っています';
+    } else if (sum !== 100) {
+      status = 'badSum';
+      message = '収穫比率の合計が 100 になっていません（今 ' + sum + '）。計算には元の比率を使っています';
+    } else status = 'ok';
+    return { filled: filled, sum: sum, status: status, message: message };
+  }
+
+  // 計算に使うサイズ別の比率（0〜1）。手入力が4つそろって合計100のときはそれ、それ以外は元の比率
+  function effectiveSizeRatios(origSizeRatios, draft){
+    if (evaluateRatioDraft(draft).status !== 'ok') return origSizeRatios;
+    var out = {};
+    RATIO_SIZES.forEach(function(size){ out[size] = draft[size] / 100; });
+    return out;
+  }
+
+  function sameRatio(a, b){
+    if (!a || !b) return !a && !b;
+    return RATIO_SIZES.every(function(size){ return a[size] === b[size]; });
+  }
+
   // 表示文字列（"123.4"・"－"・空欄・"%"付き等）を数値に戻す。読めなければnull
   function parseDetailCellNumber(text){
     if (text == null) return null;
@@ -3129,18 +3190,24 @@ window.ShipmentStockFaint = {
 
   // 収穫予測の詳細、当日〜18日後×サイズ別の1行分をまとめて計算する。
   // manualKgByDay[o]が入っている日は見込×比率（manual:true）、無い日は
-  // mainTextBySize[size][o]（本体の表示文字列）をそのまま使う（manual:false）
-  function computeHarvestDetailRow(manualKgByDay, sizeRatios, gradeRatios, mainTextBySize){
+  // mainTextBySize[size][o]（本体の表示文字列）をそのまま使う（manual:false）。
+  // dayTotals（収穫比率を手入力したときだけ渡す）：見込の無い日も、本体と同じくその日の
+  // 収穫合計（本体の合計の行の値。無い日はnull）に手入力の比率を掛けて計算する（manual:false）
+  function computeHarvestDetailRow(manualKgByDay, sizeRatios, gradeRatios, mainTextBySize, dayTotals){
     var perDay = [];
     for (var o = 0; o < manualKgByDay.length; o++) {
       var manualKg = manualKgByDay[o];
       var hasManual = manualKg !== null && manualKg !== undefined;
       var computed = hasManual ? computeHarvestDetailDayValues(manualKg, sizeRatios, gradeRatios) : null;
+      var fromTotal = (!hasManual && dayTotals) ? computeHarvestDetailDayValues(dayTotals[o] === undefined ? null : dayTotals[o], sizeRatios, gradeRatios) : null;
       var row = {};
       DETAIL_SIZES.forEach(function(size){
         if (hasManual) {
           var v = computed[size];
           row[size] = { value: v, text: fmtDetail1(v), manual: true };
+        } else if (fromTotal) {
+          var v2 = fromTotal[size];
+          row[size] = { value: v2, text: fmtDetail1(v2), manual: false };
         } else {
           var t = (mainTextBySize[size] && mainTextBySize[size][o] !== undefined) ? mainTextBySize[size][o] : DETAIL_DASH;
           row[size] = { value: parseDetailCellNumber(t), text: t, manual: false };
@@ -3192,6 +3259,35 @@ window.ShipmentStockFaint = {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: 'save', site: site, date: iso, kg: kg }),
+    });
+    var json = await res.json();
+    if (json.status !== 'ok') throw new Error(json.message || '保存できませんでした');
+  }
+
+  // 拠点の手入力の収穫比率を読む。{ M, L, 2L, 袋 }（整数）または null（入力なし）
+  async function fetchHarvestRatio(site){
+    if (!HARVEST_FORECAST_GAS_URL) return null;
+    var url = HARVEST_FORECAST_GAS_URL + '?action=loadRatio&site=' + encodeURIComponent(site);
+    var res = await fetch(url, { cache: 'no-store' });
+    var json = await res.json();
+    if (json.status !== 'ok') throw new Error(json.message || '収穫比率を取得できませんでした');
+    var r = json.ratio;
+    if (!r || typeof r !== 'object') return null;
+    var out = {};
+    var ok = RATIO_SIZES.every(function(size){
+      var v = Number(r[size]);
+      out[size] = v;
+      return r[size] !== null && r[size] !== '' && Number.isInteger(v) && v >= 0 && v <= 100;
+    });
+    return ok ? out : null;
+  }
+
+  // 拠点の収穫比率を保存する（ratio が null なら、その拠点の比率を消す）
+  async function saveHarvestRatio(site, ratio){
+    var res = await fetch(HARVEST_FORECAST_GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'saveRatio', site: site, ratio: ratio }),
     });
     var json = await res.json();
     if (json.status !== 'ok') throw new Error(json.message || '保存できませんでした');
@@ -3326,6 +3422,61 @@ window.ShipmentStockFaint = {
         input.title = '収穫見込の保存先（GAS）が未設定、または読み込めなかったため入力できません';
       }
     }
+    renderRatioInputState(state);
+  }
+
+  function ratioInputOf(size){
+    return document.querySelector('[data-harvest-ratio-input="' + size + '"]');
+  }
+
+  // 収穫比率の入力欄（placeholder＝元の比率・入力できるか）を更新する。値（value）は
+  // 読み込んだ直後・確定したとき・元に戻したときにだけ書き換える（打鍵中の値を失わないため）
+  function renderRatioInputState(state){
+    RATIO_SIZES.forEach(function(size){
+      var input = ratioInputOf(size);
+      if (!input) return;
+      var main = document.querySelector('[data-harvest-ratio="' + size + '"]');
+      var t = main ? main.textContent.trim() : '';
+      input.placeholder = t || DETAIL_DASH;
+      if (state.ratio.loaded) {
+        input.disabled = false;
+        input.removeAttribute('title');
+      } else if (state.ratio.loading) {
+        input.disabled = true;
+        input.title = '収穫比率を読み込み中です';
+      } else {
+        input.disabled = true;
+        input.title = '収穫比率の保存先（GAS）が未設定、または読み込めなかったため入力できません';
+      }
+    });
+    var resetBtn = document.getElementById('harvestRatioReset');
+    if (resetBtn) resetBtn.disabled = !state.ratio.loaded;
+    renderRatioSumAndWarn(state);
+  }
+
+  function setRatioInputValues(draft){
+    RATIO_SIZES.forEach(function(size){
+      var input = ratioInputOf(size);
+      if (!input) return;
+      var v = draft ? draft[size] : null;
+      input.value = (v === null || v === undefined) ? '' : v + '%';
+      input.classList.remove('save-error');
+    });
+  }
+
+  // 合計の欄と表の下の知らせ。1つでも入力していれば、合計の欄は入力した値の合計（入力していない
+  // サイズは足さない）。4つそろって合計100になるまで合計の欄を赤にし、知らせを出す
+  function renderRatioSumAndWarn(state){
+    var ev = evaluateRatioDraft(state.ratio.draft);
+    var totalCell = document.querySelector('[data-harvest-detail-ratio="合計"]');
+    if (totalCell) {
+      totalCell.textContent = ev.filled === 0 ? state.table2Total.ratio : ev.sum + '%';
+      totalCell.classList.toggle('ratio-sum-bad', ev.filled > 0 && ev.status !== 'ok');
+    }
+    var warn = document.getElementById('harvestRatioWarn');
+    if (warn) warn.textContent = ev.message;
+    var bar = document.getElementById('harvestRatioBar');
+    if (bar) bar.hidden = !(ev.filled > 0 || state.ratio.saved);
   }
 
   function renderTable2DetailValues(rows){
@@ -3396,7 +3547,11 @@ window.ShipmentStockFaint = {
   }
 
   function recomputeAndRenderBoth(state){
-    var rows = computeHarvestDetailRow(state.manualKgByDay, state.sizeRatios, state.gradeRatios, state.mainTextBySize);
+    // サイズ別の比率は、手入力が4つそろって合計100のときはそれ、それ以外は元の比率（state.sizeRatios）
+    var sizeRatios = effectiveSizeRatios(state.sizeRatios, state.ratio.draft);
+    var manualRatio = sizeRatios !== state.sizeRatios;
+    var dayTotals = manualRatio ? state.totalPlaceholders.map(parseDetailCellNumber) : null;
+    var rows = computeHarvestDetailRow(state.manualKgByDay, sizeRatios, state.gradeRatios, state.mainTextBySize, dayTotals);
     renderTable2DetailValues(rows);
 
     var seriesBySize = {};
@@ -3423,6 +3578,19 @@ window.ShipmentStockFaint = {
       input.classList.remove('save-error');
       input.title = UNSUPPORTED_SITE_NOTE;
     }
+    RATIO_SIZES.forEach(function(size){
+      var ri = ratioInputOf(size);
+      if (!ri) return;
+      ri.disabled = true;
+      ri.value = '';
+      ri.placeholder = DETAIL_DASH;
+      ri.classList.remove('save-error');
+      ri.title = UNSUPPORTED_SITE_NOTE;
+    });
+    var ratioTotal = document.querySelector('[data-harvest-detail-ratio="合計"]');
+    if (ratioTotal) ratioTotal.classList.remove('ratio-sum-bad');
+    var ratioBar = document.getElementById('harvestRatioBar');
+    if (ratioBar) ratioBar.hidden = true;
     DETAIL_SIZES.concat(['合計']).forEach(function(size){
       var actualCell = document.querySelector('[data-harvest-detail-actual="' + size + '"]');
       var ratioCell = document.querySelector('[data-harvest-detail-ratio="' + size + '"]');
@@ -3452,6 +3620,26 @@ window.ShipmentStockFaint = {
 
   var detailState = null;
   var detailToken = 0;
+  // 収穫比率の手入力（拠点ごとに1組）。基準日を変えても同じ拠点なら読み直さず使い続け、
+  // 拠点を切り替えたら読み直す。{ site, loaded, loading, saved（保存済みの比率 or null）,
+  //   draft（入力欄の値。サイズ→整数 or null）, saveError }
+  var ratioStore = null;
+
+  function emptyRatioDraft(){
+    var d = {};
+    RATIO_SIZES.forEach(function(size){ d[size] = null; });
+    return d;
+  }
+  function copyRatio(r){
+    var d = {};
+    RATIO_SIZES.forEach(function(size){ d[size] = r[size]; });
+    return d;
+  }
+
+  // 取得できなかったものの知らせ（収穫見込・収穫比率）をまとめて出す
+  function showLoadErrors(state){
+    if (state.loadErrors.length) setDetailSaveStatus(state.loadErrors.join('／'), true);
+  }
 
   window.updateHarvestStockDetail = async function(){
     var myToken = ++detailToken;
@@ -3464,6 +3652,7 @@ window.ShipmentStockFaint = {
 
     if (!isDetailSupportedSite(site)) {
       detailState = null;
+      ratioStore = null; // 対応している拠点に戻したときに、その拠点の収穫比率を読み直す
       renderDetailUnsupportedSite();
       return;
     }
@@ -3486,7 +3675,16 @@ window.ShipmentStockFaint = {
       table2Total: readTable2TotalActualRatio(),
       editable: false,
       loading: !!HARVEST_FORECAST_GAS_URL,
+      loadErrors: [],
     };
+    // 収穫比率：同じ拠点で読み込み済みならそのまま使い、そうでなければ読み直す
+    var store = ratioStore;
+    var needRatioLoad = !store || store.site !== site || !store.loaded;
+    if (needRatioLoad) {
+      store = ratioStore = { site: site, loaded: false, loading: !!HARVEST_FORECAST_GAS_URL, saved: null, draft: emptyRatioDraft(), saveError: false };
+      setRatioInputValues(store.draft);
+    }
+    state.ratio = store;
     detailState = state;
 
     renderTable2DetailActualRatio(state);
@@ -3496,8 +3694,34 @@ window.ShipmentStockFaint = {
 
     if (!HARVEST_FORECAST_GAS_URL) return;
 
+    // 収穫見込を先に読みに行き、続けて収穫比率を読む（比率は見込の読み込みを待たずに反映する）
+    var manualKgPromise = fetchManualHarvestKgDetail(refIso, site);
+    if (needRatioLoad) {
+      fetchHarvestRatio(site).then(function(r){
+        if (ratioStore !== store) return;
+        store.loaded = true;
+        store.loading = false;
+        store.saved = r;
+        store.draft = r ? copyRatio(r) : emptyRatioDraft();
+        setRatioInputValues(store.draft);
+        if (detailState && detailState.ratio === store) {
+          renderRatioInputState(detailState);
+          recomputeAndRenderBoth(detailState);
+        }
+      }, function(e){
+        console.error('[収穫比率（詳細）] 取得エラー:', e);
+        if (ratioStore !== store) return;
+        store.loading = false;
+        if (detailState && detailState.ratio === store) {
+          renderRatioInputState(detailState);
+          detailState.loadErrors.push(site + 'の収穫比率を取得できませんでした（' + (e.message || e) + '）');
+          showLoadErrors(detailState);
+        }
+      });
+    }
+
     try {
-      var manualKg = await fetchManualHarvestKgDetail(refIso, site);
+      var manualKg = await manualKgPromise;
       if (stale()) return;
       state.manualKgByDay = manualKg;
       state.editable = true;
@@ -3514,9 +3738,137 @@ window.ShipmentStockFaint = {
       if (stale()) return;
       state.loading = false;
       renderTable2DetailInputState(state);
-      setDetailSaveStatus(site + 'の収穫見込を取得できませんでした（' + (e.message || e) + '）', true);
+      state.loadErrors.unshift(site + 'の収穫見込を取得できませんでした（' + (e.message || e) + '）');
+      showLoadErrors(state);
     }
   };
+
+  /* ===================== 収穫比率（M・L・2L・袋）の手入力 ===================== */
+
+  function currentRatioContext(){
+    if (!detailState || detailState.gen !== detailToken) return null;
+    if (!isDetailSupportedSite(activeSite())) return null;
+    var store = detailState.ratio;
+    if (!store || !store.loaded || store !== ratioStore) return null;
+    return { state: detailState, store: store };
+  }
+
+  // 入力中：0〜100の整数以外は受け付けず（直前の値に戻す）、合計・知らせ・計算をすぐ更新する。保存はしない
+  function onRatioInput(input){
+    var ctx = currentRatioContext();
+    if (!ctx) return;
+    var size = input.getAttribute('data-harvest-ratio-input');
+    var v = parseRatioInput(input.value);
+    if (v === undefined) {
+      input.value = input.getAttribute('data-last-valid') || '';
+      setDetailSaveStatus(RATIO_INVALID_NOTE, true);
+      v = parseRatioInput(input.value);
+      if (v === undefined) v = null;
+    } else {
+      input.setAttribute('data-last-valid', input.value);
+    }
+    ctx.store.draft[size] = v;
+    renderRatioSumAndWarn(ctx.state);
+    recomputeAndRenderBoth(ctx.state);
+  }
+
+  async function saveRatioToGas(ctx, ratio){
+    var store = ctx.store;
+    RATIO_SIZES.forEach(function(size){ var i = ratioInputOf(size); if (i) i.classList.remove('save-error'); });
+    store.saveError = false;
+    store.sending = JSON.stringify(ratio);
+    setDetailSaveStatus('保存中…');
+    try {
+      await saveHarvestRatio(store.site, ratio);
+      store.saved = ratio ? copyRatio(ratio) : null;
+      if (ratioStore !== store) return;
+      setDetailSaveStatus('保存しました');
+      if (detailState && detailState.ratio === store) renderRatioSumAndWarn(detailState);
+    } catch (err) {
+      console.error('[収穫比率（詳細）] 保存エラー:', err);
+      if (ratioStore !== store) return;
+      store.saveError = true;
+      RATIO_SIZES.forEach(function(size){ var i = ratioInputOf(size); if (i) i.classList.add('save-error'); });
+      setDetailSaveStatus('保存できませんでした（' + (err.message || err) + '）。もう一度Enterで保存し直してください', true);
+    }
+  }
+
+  // 確定（Enter・欄を離れたとき）：4つそろって合計100なら4つまとめて保存、4つとも空欄なら保存した比率を消す。
+  // それ以外（空欄がある・合計が100でない）は保存しない
+  function commitRatioInput(input){
+    var ctx = currentRatioContext();
+    if (!ctx) return;
+    var store = ctx.store;
+    var size = input.getAttribute('data-harvest-ratio-input');
+    var v = parseRatioInput(input.value);
+    if (v === undefined) {
+      setDetailSaveStatus(RATIO_INVALID_NOTE, true);
+      v = store.draft[size];
+    }
+    store.draft[size] = (v === undefined) ? null : v;
+    if (document.activeElement !== input) input.value = (store.draft[size] === null) ? '' : store.draft[size] + '%';
+    renderRatioSumAndWarn(ctx.state);
+    recomputeAndRenderBoth(ctx.state);
+    var ev = evaluateRatioDraft(store.draft);
+    var target;
+    if (ev.status === 'ok') target = copyRatio(store.draft);
+    else if (ev.status === 'empty') target = null;
+    else return; // 空欄がある・合計が100でない：保存しない（合計の欄の赤と表の下の知らせで伝える）
+    saveRatioIfChanged(ctx, target);
+  }
+
+  function saveRatioIfChanged(ctx, target){
+    var store = ctx.store;
+    if (store.saveError) { saveRatioToGas(ctx, target); return true; }
+    // 保存済み、または今送っている比率と同じなら送らない（Enterのあとの change で二重に送らないため）
+    if (store.sending !== undefined ? store.sending === JSON.stringify(target) : sameRatio(target, store.saved)) return false;
+    saveRatioToGas(ctx, target);
+    return true;
+  }
+
+  // 「収穫比率を元に戻す」：入力を消し、保存した比率も消して、元の比率（前日の収穫実績から求めた比率）に戻す
+  function resetRatio(){
+    var ctx = currentRatioContext();
+    if (!ctx) return;
+    var store = ctx.store;
+    store.draft = emptyRatioDraft();
+    setRatioInputValues(store.draft);
+    renderRatioSumAndWarn(ctx.state);
+    recomputeAndRenderBoth(ctx.state);
+    if (!saveRatioIfChanged(ctx, null)) setDetailSaveStatus('');
+  }
+
+  RATIO_SIZES.forEach(function(size){
+    var input = ratioInputOf(size);
+    if (!input) return;
+    // 入力中は「%」を外して数字だけにする（離れると「35%」の形に戻す）。値を書き換えると選択が外れるため、
+    // 全体を選び直す（打ち込むと置き換わる）
+    input.addEventListener('focus', function(){
+      if (/%$/.test(input.value)) {
+        input.value = input.value.replace(/%$/, '');
+        input.select();
+      }
+      input.setAttribute('data-last-valid', input.value);
+    });
+    input.addEventListener('input', function(e){
+      if (e.isComposing) return; // 日本語入力の変換中は、確定してから確かめる
+      onRatioInput(input);
+    });
+    input.addEventListener('compositionend', function(){ onRatioInput(input); });
+    input.addEventListener('change', function(){ commitRatioInput(input); });
+    input.addEventListener('blur', function(){
+      var v = parseRatioInput(input.value);
+      if (v !== undefined && v !== null) input.value = v + '%';
+    });
+    input.addEventListener('keydown', function(e){
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      commitRatioInput(input);
+      input.blur();
+    });
+  });
+  var ratioResetBtn = document.getElementById('harvestRatioReset');
+  if (ratioResetBtn) ratioResetBtn.addEventListener('click', resetRatio);
 
   async function commitDetailInput(input){
     if (!detailState || detailState.gen !== detailToken) return;
@@ -3592,6 +3944,9 @@ window.ShipmentStockFaint = {
     computeHarvestDetailDayValues: computeHarvestDetailDayValues,
     computeHarvestDetailRow: computeHarvestDetailRow,
     computeStockDetailSeries: computeStockDetailSeries,
+    parseRatioInput: parseRatioInput,
+    evaluateRatioDraft: evaluateRatioDraft,
+    effectiveSizeRatios: effectiveSizeRatios,
   });
 })();
 </script>
