@@ -31,6 +31,15 @@
  *   決め方：実働h を決めたパターン（①・②・③。下の「取込の決まり」）
  *   タブは期間一覧の gid で探す（名前では探さない）。無い月度のタブは作って期間一覧に1行足す
  *
+ * ── 集計のファイル（画面から読む用）──────────────────────────────────
+ * DB共有_勤怠実績_集計（ADI_SUMMARY_SS_ID。リンクを知っている全員が閲覧できる）の「日別集計」タブ（無ければ作る。空の「シート1」は消す）
+ *   見出し：日付・拠点・部門・実働h合計・人数・更新日時。1行＝1日・1拠点・1部門。直近工数計画ダッシュボードが読む
+ *   実働h合計：その日・拠点・部門の実働h の合計（小数2けた）。人数：実働h が 0 より大きい人（キー）の数
+ *   名前・キー・出勤・退勤の時刻は書かない（このファイル DB共有_勤怠実績_データ は非公開のまま）
+ *   期間一覧にあるすべての JD_ タブから作り、毎回まるごと書き直す。日付 → 拠点（いなべ・群馬・南丹・その他）→ 部門の順。日付は文字（YYYY-MM-DD）
+ *   取込で JD_ タブを書き終えたあとに書き直す。メニュー「集計だけ作り直す」でも書き直せる（CSV が無くてもよい）
+ *   集計のファイルが開けないときも JD_ タブの書き込みは済ませ、確認画面とログにその旨を出す
+ *
  * ── 取込の決まり ─────────────────────────────────────────────
  * ・CSV に入っている日付の範囲（いちばん早い日〜いちばん遅い日）をまるごと上書きする。
  *   その範囲の日の行をいったん全部消してから CSV の行を書く。範囲の外の日の行は触らない
@@ -63,6 +72,12 @@ const ADI_TAB_HEADS = ['日付', '拠点', 'キー', '氏名', '部門', '出勤
 const ADI_TEXT_HEADS = ['日付', '出勤', '退勤', '更新日時']; // 文字として書く列（日付・時刻に変えられないように）
 const ADI_SITE_ORDER = ['いなべ', '群馬', '南丹'];
 const ADI_LOG_SHEET_NAME = '取込ログ';
+
+// 集計のファイル（DB共有_勤怠実績_集計。リンクを知っている全員が閲覧できる。名前・時刻は書かない）
+const ADI_SUMMARY_SS_ID = '1X9s713D7PPSKTt1a9C1ZrRuaW9gGGXrkkLnJhWIS5nM';
+const ADI_SUMMARY_SHEET_NAME = '日別集計';
+const ADI_SUMMARY_BLANK_SHEET_NAME = 'シート1';     // 作ったときからある空のタブ（空なら消す）
+const ADI_SUMMARY_HEADS = ['日付', '拠点', '部門', '実働h合計', '人数', '更新日時'];
 
 const ADI_CSV_FOLDER_NAME = '勤怠CSV';
 const ADI_DONE_FOLDER_NAME = '済';
@@ -101,6 +116,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🔴勤怠実績')
     .addItem('取込', 'adiImport')
+    .addItem('集計だけ作り直す', 'adiRebuildSummary')
     .addToUi();
 }
 
@@ -125,6 +141,39 @@ function adiImportAuto() {
   const res = adiRun_('自動', function () { return true; });
   console.log(res.message);
   return res.message;
+}
+
+/** メニュー「集計だけ作り直す」：今の JD_ タブから集計のファイルを書き直す（CSV は読まない） */
+function adiRebuildSummary() {
+  const res = adiRebuildSummaryRun_();
+  SpreadsheetApp.getUi().alert('勤怠実績の集計', res.message, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/** 集計だけ作り直す本体。戻り値：{ status: 'done' | 'error', message } */
+function adiRebuildSummaryRun_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(10000)) {
+    return { status: 'error', message: 'ほかの人が取込中です。少し待ってからもう一度動かしてください' };
+  }
+  try {
+    const tz = ss.getSpreadsheetTimeZone();
+    const stamp = Utilities.formatDate(adiNow_(), tz, 'yyyy/MM/dd HH:mm');
+    const periodList = adiPeriodList_(ss);
+    if (periodList.error) return { status: 'error', message: periodList.error };
+    const src = adiLoadAllTabs_(ss, periodList, {}, tz);
+    if (src.error) return { status: 'error', message: '集計を作れません：' + src.error };
+    const rows = [];
+    Object.keys(src.tabs).forEach(function (k) { src.tabs[k].rows.forEach(function (r) { rows.push(r); }); });
+    const w = adiWriteSummary_(adiSummaryRows_(rows, stamp));
+    const text = adiSummaryResultText_(w);
+    adiWriteLog_(ss, stamp, '集計だけ', [], [], text);
+    return { status: w.error ? 'error' : 'done', message: text };
+  } catch (e) {
+    return { status: 'error', message: 'エラーで止まりました：' + (e && e.message ? e.message : e) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
@@ -189,17 +238,30 @@ function adiRun_(mode, confirmFn) {
     plan.broken = broken;
     plan.curPeriod = curPeriod;
 
+    // 集計の行（期間一覧にあるすべての JD_ タブ。取込で変わる月度は重ねた後の行）
+    const others = adiLoadAllTabs_(ss, periodList, tabs, tz);
+    if (others.error) {
+      plan.summaryError = others.error;
+    } else {
+      const all = [];
+      Object.keys(plan.finalRows).forEach(function (k) { plan.finalRows[k].forEach(function (r) { all.push(r); }); });
+      Object.keys(others.tabs).forEach(function (k) { others.tabs[k].rows.forEach(function (r) { all.push(r); }); });
+      plan.summaryRows = adiSummaryRows_(all, stamp);
+    }
+
     const text = adiPlanText_(plan, today);
     if (!confirmFn(text)) {
       return { status: 'cancel', message: '取込をやめました。何も変えていません。' };
     }
 
-    // 書き込み（タブ → CSV を済へ → ログ）
+    // 書き込み（タブ → CSV を済へ → 集計のファイル → ログ）
     touched.forEach(function (k) { adiWriteTab_(ss, periodList, tabs[k], plan.finalRows[k]); });
     usable.forEach(function (p) { p.file.moveTo(folders.done); });
-    adiWriteLog_(ss, stamp, mode, usable, broken);
+    const w = plan.summaryError ? { error: plan.summaryError } : adiWriteSummary_(plan.summaryRows);
+    const summaryText = adiSummaryResultText_(w);
+    adiWriteLog_(ss, stamp, mode, usable, broken, summaryText);
 
-    let msg = '取り込みました（' + usable.length + 'ファイル）。\n' + adiSiteSummaryText_(plan);
+    let msg = '取り込みました（' + usable.length + 'ファイル）。\n' + adiSiteSummaryText_(plan) + '\n\n' + summaryText;
     if (broken.length) {
       msg += '\n\n読めなかったため取込まず、フォルダに残した CSV：\n' +
         broken.map(function (p) { return '・' + p.name + '：' + p.error; }).join('\n');
@@ -902,23 +964,102 @@ function adiPlanText_(plan, today) {
   });
   if (buf.length) lines.push('　' + buf.join('　'));
   lines.push('');
+  if (plan.summaryError || plan.summaryRows) lines.push(plan.summaryError
+    ? '集計のファイルは書き直せません（JD_ タブには書きます）：' + plan.summaryError
+    : '書き込んだあと、集計のファイル（' + ADI_SUMMARY_SHEET_NAME + '）を書き直します：' + plan.summaryRows.length + '行');
+  if (plan.summaryError || plan.summaryRows) lines.push('');
   lines.push('今の月度（' + ADI_TAB_PREFIX + plan.curKey + '）でまだデータが無い日（昨日まで）：' +
     (plan.missingDays.length ? adiDayRanges_(plan.missingDays) + '（' + plan.missingDays.length + '日）' : 'なし'));
   return lines.join('\n');
 }
 
 // ════════════════════════════════════════════════════════════
+// 集計のファイル（DB共有_勤怠実績_集計「日別集計」）
+// ════════════════════════════════════════════════════════════
+
+/** 期間一覧にある JD_YYYYMM タブのうち、loaded に無いものを読む。{ tabs: { YYYYMM: tab }, error } */
+function adiLoadAllTabs_(ss, periodList, loaded, tz) {
+  const out = {};
+  const names = Object.keys(periodList.byTab).sort();
+  for (let i = 0; i < names.length; i++) {
+    const m = names[i].match(new RegExp('^' + ADI_TAB_PREFIX + '(\\d{6})$'));
+    if (!m || loaded[m[1]]) continue;
+    const t = adiLoadTab_(ss, periodList, m[1], tz);
+    if (t.error) return { error: t.error };
+    out[m[1]] = t;
+  }
+  return { tabs: out };
+}
+
+/**
+ * JD_ の行（{ date, site, dept, key, hours }）→ 集計の行 [日付, 拠点, 部門, 実働h合計, 人数, 更新日時]。純粋関数。
+ * 1行＝1日・1拠点・1部門。実働h合計は小数2けた。人数は実働h が 0 より大きい人（キー）の数。
+ * 名前・キー・時刻は出さない。日付 → 拠点（いなべ・群馬・南丹・その他）→ 部門の順
+ */
+function adiSummaryRows_(rows, stamp) {
+  const groups = {};
+  rows.forEach(function (r) {
+    const id = r.date + '\t' + r.site + '\t' + r.dept;
+    if (!groups[id]) groups[id] = { date: r.date, site: r.site, dept: r.dept, key: '', hours: 0, people: {} };
+    const h = Number(r.hours) || 0;
+    groups[id].hours += h;
+    if (h > 0) groups[id].people[r.key] = true;
+  });
+  return adiSortRows_(Object.keys(groups).map(function (id) { return groups[id]; })).map(function (g) {
+    return [g.date, g.site, g.dept, Math.round(g.hours * 100) / 100, Object.keys(g.people).length, stamp];
+  });
+}
+
+/** 集計のファイルの「日別集計」タブを、まるごと書き直す。{ count, gid } または { error } */
+function adiWriteSummary_(rows) {
+  let ss;
+  try {
+    ss = SpreadsheetApp.openById(ADI_SUMMARY_SS_ID);
+  } catch (e) {
+    return { error: '集計のファイルを開けません：' + (e && e.message ? e.message : e) };
+  }
+  try {
+    let sheet = ss.getSheetByName(ADI_SUMMARY_SHEET_NAME);
+    if (!sheet) sheet = ss.insertSheet(ADI_SUMMARY_SHEET_NAME);
+    const blank = ss.getSheetByName(ADI_SUMMARY_BLANK_SHEET_NAME);
+    if (blank && blank.getLastRow() === 0 && blank.getLastColumn() === 0) ss.deleteSheet(blank);
+    sheet.clearContents();
+    const all = [ADI_SUMMARY_HEADS].concat(rows);
+    const col = function (h) { return ADI_SUMMARY_HEADS.indexOf(h) + 1; };
+    // 日付・更新日時は文字のまま（日付の値に変えられないように）
+    sheet.getRange(1, col('日付'), all.length, 1).setNumberFormat('@');
+    sheet.getRange(1, col('更新日時'), all.length, 1).setNumberFormat('@');
+    if (rows.length) sheet.getRange(2, col('実働h合計'), rows.length, 1).setNumberFormat('0.00');
+    sheet.getRange(1, 1, all.length, ADI_SUMMARY_HEADS.length).setValues(all);
+    if (sheet.getFrozenRows() < 1) sheet.setFrozenRows(1);
+    return { count: rows.length, gid: sheet.getSheetId() };
+  } catch (e) {
+    return { error: '集計のファイルに書けません：' + (e && e.message ? e.message : e) };
+  }
+}
+
+/** 集計のファイルを書いた結果の文（確認画面・ログ） */
+function adiSummaryResultText_(w) {
+  return w.error ? '集計のファイルを書き直せませんでした（JD_ タブの書き込みは済んでいます）：' + w.error
+    : '集計のファイルを書き直した：' + w.count + '行';
+}
+
+// ════════════════════════════════════════════════════════════
 // ログ
 // ════════════════════════════════════════════════════════════
-const ADI_LOG_HEADS = ['実行日時', '方法', 'CSV', '日付の範囲', '入れた行', '入れなかった行（理由）', '結果', '入れなかった名前', '実働h の決め方（②の行・③の数）'];
+const ADI_LOG_HEADS = ['実行日時', '方法', 'CSV', '日付の範囲', '入れた行', '入れなかった行（理由）', '結果', '入れなかった名前', '実働h の決め方（②の行・③の数）', '集計'];
 
-function adiWriteLog_(ss, stamp, mode, usable, broken) {
+function adiWriteLog_(ss, stamp, mode, usable, broken, summaryText) {
   let sheet = ss.getSheetByName(ADI_LOG_SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(ADI_LOG_SHEET_NAME);
     sheet.getRange(1, 1, 1, ADI_LOG_HEADS.length).setValues([ADI_LOG_HEADS]);
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastRow() >= 1) {
+    // 前からあるログ：右端に「集計」の見出しを足す（毎回同じ値を書く）
+    sheet.getRange(1, ADI_LOG_HEADS.length).setValues([[ADI_LOG_HEADS[ADI_LOG_HEADS.length - 1]]]);
   }
+  const sum = summaryText || '';
   const lines = [];
   usable.forEach(function (p) {
     const reasons = Object.keys(ADI_REASONS).filter(function (k) { return p.skipped[k]; })
@@ -926,11 +1067,12 @@ function adiWriteLog_(ss, stamp, mode, usable, broken) {
     const names = ['halfPunch', 'emptyHours', 'noName', 'noSite', 'badDate'].filter(function (k) { return (p.skippedNames[k] || []).length; })
       .map(function (k) { return ADI_REASONS[k] + '：' + p.skippedNames[k].join('、'); }).join('／');
     lines.push([stamp, mode, p.name, p.from + '〜' + p.to, p.rows.length, reasons || 'なし', '取込（済へ移動）', names,
-      adiHoursKindsLog_(p)]);
+      adiHoursKindsLog_(p), sum]);
   });
   broken.forEach(function (p) {
-    lines.push([stamp, mode, p.name, '', 0, '', '取込まず：' + p.error, '', '']);
+    lines.push([stamp, mode, p.name, '', 0, '', '取込まず：' + p.error, '', '', sum]);
   });
+  if (!usable.length && !broken.length) lines.push([stamp, mode, '', '', '', '', '集計だけ作り直し', '', '', sum]);
   if (!lines.length) return;
   const at = sheet.getLastRow() + 1;
   sheet.getRange(at, 1, lines.length, 1).setNumberFormat('@');
