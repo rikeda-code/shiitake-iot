@@ -9,6 +9,7 @@
 //   勤怠システムの日別 CSV：見出し「(年月日)」「姓 名」「所属グループ名」「打刻場所」「退勤実時刻」「出勤実時刻」
 //     「実労働時間」「所定内労働時間」「所定外労働時間」「休憩時間」。全部の値を "…" で囲む。1人1日1行。
 //     打刻の無い日も行がある（時刻・時間は空）。実労働時間は 5.12 のような10進数
+//   DB共有_勤怠実績_集計：作ったときの空の「シート1」（gid 0）だけ（2026-12-14 に読み取った形）
 //   シートは、書式が「@」（書式なしテキスト）でないセルに「2026-10-11」「9:16」のような文字を書くと、日付・時刻の値に変わる
 const fs = require('fs');
 const path = require('path');
@@ -89,6 +90,7 @@ class Spreadsheet {
   getSheets() { return this.sheets.slice(); }
   getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
   insertSheet(n) { if (this.getSheetByName(n)) throw new Error('同じ名前のシートがあります：' + n); const s = new Sheet(this, n, this.nextId++); this.sheets.push(s); return s; }
+  deleteSheet(sh) { if (this.sheets.length === 1) throw new Error('最後のシートは消せません'); this.sheets = this.sheets.filter((x) => x !== sh); }
   addSheet(n, id, rows) { const s = new Sheet(this, n, id); (rows || []).forEach((row, i) => row.forEach((v, j) => { if (v !== '') s.cells.set((i + 1) + ',' + (j + 1), v); })); this.sheets.push(s); return s; }
 }
 
@@ -118,6 +120,7 @@ function iter(list) { let i = 0; return { hasNext: () => i < list.length, next: 
 const DB_ID = '1V9TW_gFlgczeT0DxVwa6yX_p4Kfu3-WOxGYSpNJkHVg';
 const STAFF_ID = '1LtYb1feXR6jtIEfxaADLiTEWpPabKJDDlwoS1V-yuG0';
 const STAFF_GID = 1944296458;
+const SUMMARY_ID = '1X9s713D7PPSKTt1a9C1ZrRuaW9gGGXrkkLnJhWIS5nM';
 
 // 整理済み_M（3行目が見出し）。名前は偽。並びと書き方は実際の形（全角空白・（1月まで）・同じ名前が2行・F＝8 の古い行は「0:00」）
 // 月の列：2026/09（10/10 締め）・2026/10（11/10締め）・空の列・見本の組（年月なし）
@@ -197,6 +200,8 @@ function makeEnv(opts = {}) {
   const staffSs = new Spreadsheet(STAFF_ID, 'ファーム勤務時間');
   staffSs.addSheet('整理済み_増減', 11111, [['x']]);
   staffSs.addSheet('整理済み_M', STAFF_GID, STAFF_ROWS);
+  const summarySs = new Spreadsheet(SUMMARY_ID, 'DB共有_勤怠実績_集計');
+  summarySs.addSheet('シート1', 0, []);
 
   const parent = new DFolder('勤怠実績');
   if (!opts.noFolders) { const c = parent.createFolder('勤怠CSV'); c.createFolder('済'); }
@@ -218,7 +223,10 @@ function makeEnv(opts = {}) {
   const context = {
     SpreadsheetApp: {
       getActiveSpreadsheet: () => db,
-      openById: (id) => { if (id === STAFF_ID) return staffSs; throw new Error('開けない ID：' + id); },
+      openById: (id) => {
+        if (id === STAFF_ID) return staffSs;
+        if (id === SUMMARY_ID && !opts.noSummary) return summarySs; // opts.noSummary：集計のファイルが開けない
+        throw new Error('開けない ID：' + id); },
       getUi: () => ui,
     },
     DriveApp: { getFileById: (id) => { if (id !== DB_ID) throw new Error('知らない ID'); return { getParents: () => iter([parent]) }; } },
@@ -234,12 +242,13 @@ function makeEnv(opts = {}) {
   let created = jst(2026, 12, 1, 8, 0).getTime();
   const csvFolder = () => parent.sub('勤怠CSV');
   return {
-    context, db, staffSs, parent, alerts, menus, state, logs,
+    context, db, staffSs, summarySs, parent, alerts, menus, state, logs,
     csvFolder,
     doneFolder: () => csvFolder() && csvFolder().sub('済'),
     /** 「勤怠CSV」に CSV を置く（置いた順に作成日時が進む。at を渡すとその日時） */
     put(name, text, at) { created += 60000; const f = new DFile(name, text, at || new Date(created)); csvFolder().addFile(f); return f; },
     tab: (name) => db.getSheetByName(name),
+    summary: () => summarySs.getSheetByName('日別集計'),
   };
 }
 
