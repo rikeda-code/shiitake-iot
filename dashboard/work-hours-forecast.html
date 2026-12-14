@@ -235,11 +235,8 @@
   #supportedPanels.mode-actual tbody td.today-col{ background:transparent !important; font-weight:400 !important; }
   #supportedPanels.mode-actual tbody tr.agg-row td.today-col{ background:#f3ead4 !important; font-weight:700 !important; }
   #supportedPanels.mode-actual tbody td.selectable-cell.cell-selected{ background:#bfe0fb !important; }
-  /* 実績の行：見出しに「実績」と付け、背景を薄い青にして予定の行と見分ける */
-  tbody tr.actual-row th{ background:#e3edf6; color:#244a6b; }
-  tbody tr.actual-row td{ background:#f1f6fb; }
-  tbody tr.actual-row.actual-strong th, tbody tr.actual-row.actual-strong td{ font-weight:700; }
-  tbody tr.actual-row td.selectable-cell.cell-selected{ background:#bfe0fb !important; }
+  /* 実績の行（class="actual-row"）は、見出しに「実績」と付けるだけで、色は予定の行と同じ（濃い黄色・太字は agg-row）。
+     actual-row は、予定に戻すときに実績の行を探して消すための目印 */
 
   @media (max-width:640px){
     body{ padding:18px 10px 40px; }
@@ -3667,7 +3664,7 @@
       document.querySelector('#table3labor > tbody').insertAdjacentHTML('beforeend',
         buildActualRowHtml('労働時間（実績）', 'labor-hours', 'h', 'dec1', 'actual-row') +
         buildActualRowHtml('出勤人数（実績）', 'labor-people', '人', 'int', 'actual-row') +
-        buildActualRowHtml('過不足（実績）', 'labor-shortfall', 'h', 'dec1', 'actual-row actual-strong'));
+        buildActualRowHtml('過不足（実績）', 'labor-shortfall', 'h', 'dec1', 'actual-row agg-row'));
     }
   }
 
@@ -3708,7 +3705,7 @@
       body.innerHTML = buildActualRowHtml('収穫計画', 'work-plan-kg', 'kg', 'dec1', null) +
         buildActualRowHtml('標準工数計', 'work-plan-sub', 'h', 'dec1', 'agg-row') +
         buildActualRowHtml('収穫実績', 'work-actual-kg', 'kg', 'dec1', 'actual-row') +
-        buildActualRowHtml('標準工数計（実績）', 'work-actual-sub', 'h', 'dec1', 'actual-row actual-strong');
+        buildActualRowHtml('標準工数計（実績）', 'work-actual-sub', 'h', 'dec1', 'actual-row agg-row');
       fillActualRow('work-plan-kg', effKg, fmtNum, { manual: isManual });
       fillActualRow('work-plan-sub', planPerDay.map(function(d){ return d.rawSubtotal; }), fmtNum,
         { suffixes: planPerDay.map(function(d){ return d.harvestMissing ? '*' : ''; }) });
@@ -3726,7 +3723,7 @@
       body.innerHTML = buildActualRowHtml('収穫計画', 'work-plan-kg', 'kg', 'dec1', null) +
         buildActualRowHtml('標準工数計', 'work-plan-sub', 'h', 'dec1', 'agg-row') +
         buildActualRowHtml('収穫実績', 'work-actual-kg', 'kg', 'dec1', 'actual-row') +
-        buildActualRowHtml('標準工数計（実績）', 'work-actual-sub', 'h', 'dec1', 'actual-row actual-strong');
+        buildActualRowHtml('標準工数計（実績）', 'work-actual-sub', 'h', 'dec1', 'actual-row agg-row');
       document.getElementById('workHarvestNote').style.display = 'none';
       return null;
     }

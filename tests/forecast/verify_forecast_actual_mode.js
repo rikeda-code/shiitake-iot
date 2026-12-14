@@ -205,10 +205,27 @@ const near = (a, b) => a !== null && b !== null && Math.abs(a - b) < 1e-6;
         harvestInputs: document.querySelectorAll('.harvest-input').length,
         laborHeads: Array.from(document.querySelectorAll('#table3labor > tbody > tr > th.sticky-1')).map((th) => th.textContent.trim()),
         detailShown: vis(document.getElementById('laborDetailRows')),
-        actualBg: getComputedStyle(document.querySelector('#table3labor tr.actual-row td')).backgroundColor,
-        planBg: getComputedStyle(document.querySelector('#table3labor > tbody > tr:not(.actual-row) td:not(.today-col):not(.total-col)')).backgroundColor,
-        actualThBg: getComputedStyle(document.querySelector('#table3labor tr.actual-row th')).backgroundColor,
-        planThBg: getComputedStyle(document.querySelector('#table3labor > tbody > tr:not(.actual-row):not(.agg-row) th')).backgroundColor,
+        // 行の見た目（見出しの背景・文字色・太さ、日の列（4日前）と合計の列の背景・太さ）。cellSel はその行の日の列のセル
+        looks: (() => {
+          const look = (cellSel) => {
+            const td = document.querySelector(cellSel);
+            const tr = td.closest('tr');
+            const th = tr.querySelector('th.sticky-1');
+            const total = tr.querySelector('td.total-col');
+            const cs = (el) => getComputedStyle(el);
+            return { agg: tr.classList.contains('agg-row'), actualMark: tr.classList.contains('actual-row'),
+              thBg: cs(th).backgroundColor, thColor: cs(th).color, thWeight: cs(th).fontWeight,
+              tdBg: cs(td).backgroundColor, tdWeight: cs(td).fontWeight, totalBg: cs(total).backgroundColor, totalWeight: cs(total).fontWeight };
+          };
+          const a = (k) => '[data-actual="' + k + '"][data-actual-offset="3"]';
+          return {
+            workPlanKg: look(a('work-plan-kg')), workActualKg: look(a('work-actual-kg')),
+            workPlanSub: look(a('work-plan-sub')), workActualSub: look(a('work-actual-sub')),
+            laborPlanHours: look('[data-labor-total-offset="3"]'), laborActualHours: look(a('labor-hours')),
+            laborPlanPeople: look('[data-attendance-offset="3"]'), laborActualPeople: look(a('labor-people')),
+            laborPlanShort: look('[data-shortfall-offset="3"]'), laborActualShort: look(a('labor-shortfall')),
+          };
+        })(),
         col0Bg: getComputedStyle(document.querySelector('[data-labor-total-offset="0"]')).backgroundColor,
         col1Bg: getComputedStyle(document.querySelector('[data-labor-total-offset="1"]')).backgroundColor,
       };
@@ -220,7 +237,17 @@ const near = (a, b) => a !== null && b !== null && Math.abs(a - b) < 1e-6;
     check('パネル1は出さない', !r.cultShown);
     check('パネル2は4行だけ（作業ごとの内訳・収穫見込の入力欄は出さない）', JSON.stringify(r.workHeads) === JSON.stringify(['収穫計画', '標準工数計', '収穫実績', '標準工数計（実績）']) && r.harvestInputs === 0);
     check('パネル3は6行・人別内訳は出さない', JSON.stringify(r.laborHeads) === JSON.stringify(['標準労働時間合計（予定）', '出勤人数（予定）', '過不足（予定）', '労働時間（実績）', '出勤人数（実績）', '過不足（実績）']) && !r.detailShown);
-    check('実績の行は背景の色が違う（見出し・セルとも）', r.actualBg !== r.planBg && r.actualThBg !== r.planThBg);
+    // 実績の行は、上の予定の行と同じ見た目（色の値は agg-row のしくみだけ。実績の行の目印 actual-row は残す）
+    const L = r.looks;
+    const same = (x, y) => JSON.stringify(Object.assign({}, x, { actualMark: 0 })) === JSON.stringify(Object.assign({}, y, { actualMark: 0 }));
+    const AGG_BG = 'rgb(243, 234, 212)'; // agg-row の #f3ead4
+    check('パネル2：収穫実績の行は収穫計画の行と同じ見た目（薄い色・太字にしない）', same(L.workActualKg, L.workPlanKg) && !L.workActualKg.agg && L.workActualKg.tdWeight === '400');
+    check('パネル2：標準工数計（実績）の行は標準工数計の行と同じ見た目（agg-row の濃い黄色・太字）', same(L.workActualSub, L.workPlanSub) && L.workActualSub.agg && L.workActualSub.tdBg === AGG_BG && L.workActualSub.tdWeight === '700');
+    check('パネル3：労働時間（実績）・出勤人数（実績）は予定の2行と同じ見た目', same(L.laborActualHours, L.laborPlanHours) && same(L.laborActualPeople, L.laborPlanPeople) && !L.laborActualHours.agg && !L.laborActualPeople.agg);
+    check('パネル3：過不足（実績）は過不足（予定）と同じ見た目（agg-row の濃い黄色・太字）', L.laborActualShort.agg && L.laborActualShort.tdBg === L.laborPlanShort.tdBg && L.laborActualShort.tdBg === AGG_BG &&
+      L.laborActualShort.thBg === L.laborPlanShort.thBg && L.laborActualShort.tdWeight === '700' && L.laborActualShort.totalBg === L.laborPlanShort.totalBg);
+    check('実績の行には目印の actual-row が付いている（青系の色は付かない）', ['workActualKg', 'workActualSub', 'laborActualHours', 'laborActualPeople', 'laborActualShort'].every((k) => L[k].actualMark) &&
+      !Object.values(L).some((x) => [x.thBg, x.tdBg].includes('rgb(227, 237, 246)') || [x.thBg, x.tdBg].includes('rgb(241, 246, 251)') || x.thColor === 'rgb(36, 74, 107)'));
     check('左端（7日前）の列は基準日の強調をしない', r.col0Bg === r.col1Bg);
 
     // パネル2
