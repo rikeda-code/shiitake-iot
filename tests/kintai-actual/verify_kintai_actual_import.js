@@ -1,5 +1,6 @@
-// gas/attendance-daily-import.gs（DB共有_勤怠実績_データ ＞ メニュー「🔴勤怠実績」＞「取込」）の検証
-// 実行：node tests/attendance-daily/verify_attendance_daily_import.js
+// gas/kintai-actual/live/コード.js（DB共有_勤怠実績_データ ＞ メニュー「🔴勤怠実績」＞「取込」）の検証
+// tests/attendance-daily から移したもの（取込の流れ全体：メニュー・フォルダ・上書き・重なり・キャンセル・ロック・自動・実働h の決め方）
+// 実行：node tests/kintai-actual/verify_kintai_actual_import.js
 const { makeEnv, makeCsv, PEOPLE, jst, addDays } = require('./mock');
 
 let ok = 0;
@@ -63,12 +64,13 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('3 確認：上書きする日数', /上書きする日数：31日（JD_202610：31日）/.test(t), t);
   check('3 確認：打刻なしの数', /打刻なし（出勤・退勤とも空）：50行/.test(t), t); // 日曜 5日 × 10人
   check('3 確認：片方だけ', /打刻が片方だけ：1行（山田 一郎（10\/20））/.test(t), t);
-  check('3 確認：CT に無い人', /整理済み CT に名前が無い：26行（エンジ 部員）/.test(t), t);
-  check('3 確認：在籍の条件に合わない人（退職済み・まだ入社前）', /在籍の条件に合わない（F・入退社年月）：52行（退職 済子、新人 太郎）/.test(t), t);
-  check('3 確認：日付ごとの人数', /10\/11 0人/.test(t) && /10\/12 7人/.test(t), t);
+  check('3 確認：整理済み_M に無い人', /整理済み_M に名前が無い：26行（エンジ 部員）/.test(t), t);
+  check('3 確認：拠点が空の人（F＝9 の 退職 済子）', /拠点が空：26行（退職 済子）/.test(t), t);
+  check('3 確認：在籍の条件は無い', !t.includes('在籍の条件'), t);
+  check('3 確認：日付ごとの人数', /10\/11 0人/.test(t) && /10\/12 8人/.test(t), t);
   check('3 確認：実働h の②の行は無し・④の行も無し', /②打刻を使った：なし/.test(t) && !t.includes('④実労働時間が空'), t);
   // 普通の勤務は 9:00〜17:30・休憩 1.00（打刻 7.50h）で実労働 7.00／7.25／7.50 → 7.00・7.25 の日は③（実労働時間のまま）
-  check('3 確認：①の数と③の数（181行 ＝ ① 55行・③ 126行）', /実働h の決め方（①実労働時間のまま 55行）：/.test(t) && /③実労働時間が打刻より少ない（実労働時間のまま）：126行/.test(t), t);
+  check('3 確認：①の数と③の数（207行 ＝ ① 63行・③ 144行）', /実働h の決め方（①実労働時間のまま 63行）：/.test(t) && /③実労働時間が打刻より少ない（実労働時間のまま）：144行/.test(t), t);
   check('3 確認：今の月度でまだ無い日', /JD_202611）でまだデータが無い日（昨日まで）：11\/11〜12\/6（26日）/.test(t), t);
   check('3 確認：拠点の合計（前 0 → 新）', /いなべ：0\.00h（0人） → /.test(t) && /南丹：0\.00h（0人） → /.test(t), t);
 
@@ -76,21 +78,21 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('3 JD_202610 を作る', !!env.tab('JD_202610'), env.db.getSheets().map((s) => s.name));
   check('3 見出し', JSON.stringify(env.tab('JD_202610').rows()[0]) === JSON.stringify(['日付', '拠点', 'キー', '氏名', '部門', '出勤', '退勤', '実働h', '決め方', '更新日時']), env.tab('JD_202610').rows()[0]);
   check('3 決め方：普通の勤務は①（実労働 7.50）か③（7.00・7.25）', rows.every((r) => (r['決め方'] === '①' && r['実働h'] === 7.5) || (r['決め方'] === '③' && r['実働h'] < 7.5) || r['キー'] === '佐藤次郎'), null);
-  check('3 行数（26日 × 7人 − 片方だけ 1）', rows.length === 26 * 7 - 1, rows.length);
+  check('3 行数（26日 × 8人 − 片方だけ 1）', rows.length === 26 * 8 - 1, rows.length);
   check('3 日付は文字のまま', rows.every((r) => typeof r['日付'] === 'string' && /^2026-1[01]-\d\d$/.test(r['日付'])), rows[0]);
   check('3 日付の順・拠点の順', rows.every((r, i) => i === 0 || rows[i - 1]['日付'] < r['日付'] ||
     (rows[i - 1]['日付'] === r['日付'] && ['いなべ', '群馬', '南丹'].indexOf(rows[i - 1]['拠点']) <= ['いなべ', '群馬', '南丹'].indexOf(r['拠点']))), null);
   const sato = rows.find((r) => r['キー'] === '佐藤次郎' && r['日付'] === '2026-11-02');
   check('3 24時越えの退勤は文字のまま（25:30）', sato && sato['退勤'] === '25:30' && sato['出勤'] === '16:00' && sato['実働h'] === 8.5, sato);
   const yama = rows.find((r) => r['キー'] === '山田一郎' && r['日付'] === '2026-10-12');
-  check('3 1行の中身（拠点・部門・氏名は CT から。キーはそろえた名前）', yama && yama['拠点'] === 'いなべ' && yama['部門'] === '栽培' &&
+  check('3 1行の中身（拠点・部門・氏名は整理済み_M から。キーはそろえた名前）', yama && yama['拠点'] === 'いなべ' && yama['部門'] === '栽培' &&
     yama['氏名'] === '山田 一郎' && yama['出勤'] === '9:00' && yama['退勤'] === '17:30' && yama['実働h'] === 7.0 && yama['更新日時'] === '2026/12/07 09:00', yama);
-  check('3 F=3 で入退社年月 2026/10 の人は 10月度に入る', rows.some((r) => r['キー'] === '退職予定子'), null);
-  check('3 同じ名前が2行（F=8 と F=1）なら F=1 の行（群馬・事務）', rows.filter((r) => r['キー'] === '重複名前').every((r) => r['拠点'] === '群馬' && r['部門'] === '事務'), null);
+  check('3 F に関係なく入る（F＝3 の退職予定・F＝2 の新人）', rows.some((r) => r['キー'] === '退職予定子') && rows.filter((r) => r['キー'] === '新人太郎').length === 26, null);
+  check('3 同じ名前が2行（F=8 は 0:00・F=1 は時間なし）なら F=1 の行（群馬・事務）', rows.filter((r) => r['キー'] === '重複名前').every((r) => r['拠点'] === '群馬' && r['部門'] === '事務'), null);
   check('3 「（2月以降）」の名前に合わせる（CSV は LY HONG TEST）', rows.filter((r) => r['キー'] === 'LYHONGTEST').length === 26 &&
     rows.find((r) => r['キー'] === 'LYHONGTEST')['氏名'] === 'LY　HONG TEST（2月以降）', null);
   check('3 全角空白の名前もそろう（NGUYEN　VAN TEST）', rows.filter((r) => r['キー'] === 'NGUYENVANTEST').length === 26, null);
-  check('3 数えない人は入れない', !rows.some((r) => ['退職済子', '新人太郎', 'エンジ部員'].includes(r['キー'])), null);
+  check('3 拠点が空の人・名簿に無い人は入れない', !rows.some((r) => ['退職済子', 'エンジ部員'].includes(r['キー'])), null);
 
   const pl = periodList(env);
   check('3 期間一覧：A1 のメモを消して見出し', JSON.stringify(pl[0]) === JSON.stringify(['タブ名', '開始日', '終了日', 'gid']), pl);
@@ -101,7 +103,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('3 Shift_JIS で読む（MS932）', f.charsets[0] === 'MS932', f.charsets);
   const log = env.tab('取込ログ').rows();
   check('3 ログ', log.length === 2 && log[1][1] === '手動' && log[1][2] === 'custom_10月度.csv' && log[1][3] === '2026-10-11〜2026-11-10' &&
-    log[1][4] === 181 && /打刻なし（出勤・退勤とも空） 50/.test(log[1][5]) && /エンジ 部員/.test(log[1][7]), log);
+    log[1][4] === 207 && /打刻なし（出勤・退勤とも空） 50/.test(log[1][5]) && /拠点が空 26/.test(log[1][5]) && /エンジ 部員/.test(log[1][7]) && /拠点が空：退職 済子/.test(log[1][7]), log);
   check('3 終わりの案内', /取り込みました（1ファイル）/.test(lastAlert(env).text), lastAlert(env).text);
 }
 
@@ -112,9 +114,9 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   env.put('day_1112.csv', makeCsv('2026-11-12', '2026-11-12', ALL, normal));
   env.context.adiImport();
   let r11 = tabRows(env, 'JD_202611');
-  check('4 1日分：JD_202611（gid 0）に書く', r11.length === 7 && r11.every((r) => r['日付'] === '2026-11-12'), r11.length);
-  check('4 新人（F=2・入退社 2026/11）は 11月度から入る／退職予定（F=3・2026/10）は入らない',
-    r11.some((r) => r['キー'] === '新人太郎') && !r11.some((r) => r['キー'] === '退職予定子'), r11.map((r) => r['キー']));
+  check('4 1日分：JD_202611（gid 0）に書く', r11.length === 8 && r11.every((r) => r['日付'] === '2026-11-12'), r11.length);
+  check('4 F に関係なく入る（新人 F=2・退職予定 F=3）',
+    r11.some((r) => r['キー'] === '新人太郎') && r11.some((r) => r['キー'] === '退職予定子'), r11.map((r) => r['キー']));
   let pl = periodList(env);
   check('4 期間一覧に JD_202611・gid 0 を足す', pl.length === 2 && pl[1][0] === 'JD_202611' && pl[1][3] === '0', pl);
   check('4 確認：まだ無い日', /11\/11、11\/13〜12\/6（25日）/.test(confirmAlert(env).text), confirmAlert(env).text);
@@ -123,7 +125,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   env.put('week_1113.csv', makeCsv('2026-11-13', '2026-11-19', ALL, normal));
   env.context.adiImport();
   r11 = tabRows(env, 'JD_202611');
-  check('5 1週間分を足す（11/12 は残る）', r11.length === 8 * 7 && r11.filter((r) => r['日付'] === '2026-11-12').length === 7, r11.length);
+  check('5 1週間分を足す（11/12 は残る）', r11.length === 8 * 8 && r11.filter((r) => r['日付'] === '2026-11-12').length === 8, r11.length);
   check('5 確認：上書き 7日', /上書きする日数：7日（JD_202611：7日）/.test(confirmAlert(env).text), confirmAlert(env).text);
 
   // 6. 同じ範囲（11/13〜11/19）の出し直し：鈴木がいなくなり、山田の時間が 6.00 に
@@ -133,7 +135,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   env.context.adiImport();
   r11 = tabRows(env, 'JD_202611');
   const wk = r11.filter((r) => r['日付'] >= '2026-11-13' && r['日付'] <= '2026-11-19');
-  check('6 出し直し：いなくなった人の行が消える', !wk.some((r) => r['キー'] === '鈴木花子') && wk.length === 7 * 6, wk.length);
+  check('6 出し直し：いなくなった人の行が消える', !wk.some((r) => r['キー'] === '鈴木花子') && wk.length === 7 * 7, wk.length);
   check('6 出し直し：時間が変わる', wk.filter((r) => r['キー'] === '山田一郎').every((r) => r['実働h'] === 6), null);
   check('6 範囲の外（11/12）は触らない', JSON.stringify(r11.filter((r) => r['日付'] === '2026-11-12')) === before12, null);
   const t6 = confirmAlert(env).text;
@@ -146,12 +148,12 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   env.context.adiImport();
   const r10 = tabRows(env, 'JD_202610');
   r11 = tabRows(env, 'JD_202611');
-  check('7 JD_202610 を作って 11/8〜11/10 を書く', r10.length === 3 * 7 && r10.every((r) => r['日付'] >= '2026-11-08' && r['日付'] <= '2026-11-10'), r10.length);
-  check('7 10月度の分：退職予定（F=3・2026/10）は入る／新人（F=2・2026/11）は入らない',
-    r10.some((r) => r['キー'] === '退職予定子') && !r10.some((r) => r['キー'] === '新人太郎'), null);
-  check('7 JD_202611：11/11〜11/14 が 8.00h に（新人は入る・退職予定は入らない）',
+  check('7 JD_202610 を作って 11/8〜11/10 を書く', r10.length === 3 * 8 && r10.every((r) => r['日付'] >= '2026-11-08' && r['日付'] <= '2026-11-10'), r10.length);
+  check('7 10月度の分：F に関係なく入る（退職予定・新人）',
+    r10.some((r) => r['キー'] === '退職予定子') && r10.some((r) => r['キー'] === '新人太郎'), null);
+  check('7 JD_202611：11/11〜11/14 が 8.00h に（新人も入る）',
     r11.filter((r) => r['日付'] >= '2026-11-11' && r['日付'] <= '2026-11-14').every((r) => r['実働h'] === 8) &&
-    r11.filter((r) => r['日付'] === '2026-11-11').length === 7 && r11.some((r) => r['日付'] === '2026-11-11' && r['キー'] === '新人太郎'), null);
+    r11.filter((r) => r['日付'] === '2026-11-11').length === 8 && r11.some((r) => r['日付'] === '2026-11-11' && r['キー'] === '新人太郎'), null);
   check('7 JD_202611：11/15〜11/19 は前の出し直しのまま', r11.filter((r) => r['日付'] === '2026-11-15' && r['キー'] === '山田一郎')[0]['実働h'] === 6, null);
   check('7 JD_202611：鈴木は 11/11〜11/14 だけ（11/12 も上書き・11/15〜は出し直しで消えたまま）', r11.filter((r) => r['キー'] === '鈴木花子').map((r) => r['日付']).join() === '2026-11-11,2026-11-12,2026-11-13,2026-11-14', null);
   check('7 確認：2つのタブに分ける', /上書きする日数：7日（JD_202610：3日、JD_202611：4日）/.test(confirmAlert(env).text), confirmAlert(env).text);
@@ -173,8 +175,8 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('8 確認：上書きする日数は 11/20〜11/30 の 11日', /上書きする日数：11日（JD_202611：11日）/.test(t), t);
   check('8 11/20〜11/23 は古い方（8h）', r.filter((x) => x['日付'] >= '2026-11-20' && x['日付'] <= '2026-11-23').every((x) => x['実働h'] === 8), null);
   check('8 重なる 11/24〜11/26 は新しい方（5h）', r.filter((x) => x['日付'] >= '2026-11-24').every((x) => x['実働h'] === 5) &&
-    r.filter((x) => x['日付'] === '2026-11-24').length === 7, null);
-  check('8 行数', r.length === 11 * 7, r.length);
+    r.filter((x) => x['日付'] === '2026-11-24').length === 8, null);
+  check('8 行数', r.length === 11 * 8, r.length);
   check('8 確認：拠点の合計（南丹 3人 × 4日 × 8h ＋ 3人 × 7日 × 5h）', t.includes('南丹：0.00h（0人） → 201.00h（3人）'), t);
   const log = env.tab('取込ログ').rows();
   check('8 ログは CSV ごとに1行（置いた順）', log.length === 3 && log[1][2] === 'z_older.csv' && log[2][2] === 'a_newer.csv', log.map((x) => x[2]));
@@ -211,7 +213,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('11 読めない CSV は残す', env.csvFolder().files.includes(bad) && env.doneFolder().files.includes(good), null);
   check('11 確認・案内に理由', /bad\.csv：1行目に見出しがありません：\(年月日\)・姓 名・出勤実時刻・退勤実時刻・実労働時間・休憩時間/.test(confirmAlert(env).text) &&
     /フォルダに残した CSV/.test(lastAlert(env).text), confirmAlert(env).text);
-  check('11 ほかは書く', tabRows(env, 'JD_202611').length === 7, null);
+  check('11 ほかは書く', tabRows(env, 'JD_202611').length === 8, null);
   const log = env.tab('取込ログ').rows();
   check('11 ログに「取込まず」', log.some((x) => x[2] === 'bad.csv' && /^取込まず/.test(x[6])), log);
 }
@@ -229,7 +231,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   env.put('auto.csv', makeCsv('2026-12-01', '2026-12-06', ALL, normal));
   const msg = env.context.adiImportAuto();
   check('13 自動：確認画面を出さない', env.alerts.length === 0, env.alerts);
-  check('13 自動：書く', tabRows(env, 'JD_202611').length === 6 * 7 && /取り込みました/.test(msg), msg);
+  check('13 自動：書く', tabRows(env, 'JD_202611').length === 6 * 8 && /取り込みました/.test(msg), msg);
   const log = env.tab('取込ログ').rows();
   check('13 自動：ログの「方法」', log[1][1] === '自動', log[1]);
 }
@@ -250,7 +252,7 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
     if (p.name === 'LY HONG TEST') return { in: '7:38', out: '17:39', hours: '', brk: '' };
     // ① 休憩時間が空（0 とみなす）：9:00〜17:00・実労働 8.00
     if (p.name === '重複 名前') return { in: '9:00', out: '17:00', hours: '8.00', brk: '' };
-    return normal(p, d); // 退職 予定子：9:00〜17:30・休憩 1.00・実労働 7.25 → ③
+    return normal(p, d); // 退職 予定子・新人 太郎：9:00〜17:30・休憩 1.00・実労働 7.25 → ③
   };
   env.put('day_1022.csv', makeCsv('2026-10-22', '2026-10-22', ALL, work));
   env.context.adiImport();
@@ -261,10 +263,10 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('15 ① 丸めのずれ（8:00〜17:01・休憩 0.97・実労働 8.05）は実労働時間', h('山田一郎') === 8.05, r);
   check('15 ① 日をまたぐ勤務（22:00〜6:00・休憩 1.00・実労働 7.00）は実労働時間', h('鈴木花子') === 7, r);
   check('15 ③ 実労働時間が 1.00h 少ない（打刻 9.00h）は実労働時間の 8.00h', h('NGUYENVANTEST') === 8, r);
-  check('15 ④ 実労働時間が空（7:38〜17:39・休憩なし）は入れない', !r.some((x) => x['キー'] === 'LYHONGTEST') && r.length === 6, r);
+  check('15 ④ 実労働時間が空（7:38〜17:39・休憩なし）は入れない', !r.some((x) => x['キー'] === 'LYHONGTEST') && r.length === 7, r);
   check('15 決め方の列：①（丸め・日またぎ・休憩が空）', kd('山田一郎') === '①' && kd('鈴木花子') === '①' && kd('重複名前') === '①', r);
   check('15 決め方の列：②', kd('佐藤次郎') === '②', r);
-  check('15 決め方の列：③', kd('NGUYENVANTEST') === '③' && kd('退職予定子') === '③', r);
+  check('15 決め方の列：③', kd('NGUYENVANTEST') === '③' && kd('退職予定子') === '③' && kd('新人太郎') === '③', r);
   const raw = env.tab('JD_202610').rows();
   check('15 決め方の列は実働h の右・更新日時の左', raw[0].indexOf('決め方') === raw[0].indexOf('実働h') + 1 && raw[0].indexOf('更新日時') === raw[0].indexOf('決め方') + 1, raw[0]);
   check('15 ① 休憩時間が空（9:00〜17:00・実労働 8.00）は 0 とみなして実労働時間', h('重複名前') === 8, r);
@@ -273,12 +275,12 @@ function periodList(env) { return env.db.getSheets().find((s) => s.getSheetId() 
   check('15 確認画面：①の数', t.includes('実働h の決め方（①実労働時間のまま 3行）：'), t);
   check('15 確認画面：②の行（人・日付・実労働時間・使った時間）', t.includes('　②打刻を使った：1行\n　　佐藤 次郎 10/22 実労働 16.58h → 9.09h'), t);
   check('15 確認画面：④は入れなかった行に人・日付', t.includes('　④実労働時間が空：1行（LY HONG TEST（10/22））') && !t.includes('打刻を使った：なし'), t);
-  check('15 確認画面：③は数だけ', t.includes('　③実労働時間が打刻より少ない（実労働時間のまま）：2行') && !t.includes('NGUYEN　VAN TEST 10/22'), t);
+  check('15 確認画面：③は数だけ', t.includes('　③実労働時間が打刻より少ない（実労働時間のまま）：3行') && !t.includes('NGUYEN　VAN TEST 10/22'), t);
   check('15 確認画面の拠点の合計も①〜③で決めた後（群馬：佐藤 9.09＋退職予定 7.25＋重複 8.00）', t.includes('群馬：0.00h（0人） → 24.34h（3人）'), t);
-  check('15 確認画面の拠点の合計（南丹：NGUYEN 8.00 だけ。④の LY は入れない）', t.includes('南丹：0.00h（0人） → 8.00h（1人）'), t);
+  check('15 確認画面の拠点の合計（南丹：NGUYEN 8.00＋新人 7.25。④の LY は入れない）', t.includes('南丹：0.00h（0人） → 15.25h（2人）'), t);
   const log = env.tab('取込ログ').rows();
   check('15 ログに「実働h の決め方」', log[0][8] === '実働h の決め方（②の行・③の数）' &&
-    log[1][8] === '②打刻を使った 1行（佐藤 次郎 10/22 実労働 16.58h → 9.09h）／③実労働時間が打刻より少ない（実労働時間のまま） 2行', log);
+    log[1][8] === '②打刻を使った 1行（佐藤 次郎 10/22 実労働 16.58h → 9.09h）／③実労働時間が打刻より少ない（実労働時間のまま） 3行', log);
   check('15 ログの「入れなかった行」「入れなかった名前」に④', /④実労働時間が空 1/.test(log[1][5]) && log[1][7].includes('④実労働時間が空：LY HONG TEST（10/22）'), log[1]);
   const c = env.context;
   const w = (...a) => { const x = c.adiWorkHours_(...a); return x.kind + ':' + x.hours; };

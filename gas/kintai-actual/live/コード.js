@@ -11,14 +11,18 @@
  *   1人1日1行。実労働時間は10進数の時間（5.12＝5時間7分）。列は見出しの名前で探す（列の位置は使わない）
  *   使うのは (年月日)・姓 名・出勤実時刻・退勤実時刻・実労働時間・休憩時間 だけ（所属グループ名・所定内外は使わない）
  *   休憩時間は、実働h の決め方（下の「取込の決まり」）の「打刻から計算した時間」にだけ使う
- * 在籍情報：勤怠実績_検証ツール の「整理済み CT」（3行目が見出し、4行目から）。
- *   検証ツールの取込 GAS（buildNameRowMap_・normalizeName_）と同じ決まりで、その月度に数える人を決める：
- *     F＝1 → 数える／F＝2 → 入退社年月がその月度以前なら数える／F＝3 → 入退社年月がその月度以降なら数える／それ以外 → 数えない
- *     名前は normalizeName_ でそろえて照らし合わせる（（ 以降を消す・全角英数字を半角・空白を消す・大文字）
- *     同じ名前が何行もあるときは、上の行から見て最初に「数える」になった行を使う
- *   月度は「11日〜翌月10日」。入退社年月はその始まりの年月（2026/10 ＝ 2026/10/11〜11/10）。
- *   検証ツールは「2026年11月度」のファイル（10/11〜11/10）を取り込むとき、入退社年月を 2026/10 と比べている。それと同じ
- *   拠点・部門・氏名は「整理済み CT」の拠点・部門・名前を使う（所属グループ名では決めない）
+ * 名簿：ファーム勤務時間 の「整理済み_M」（gid ADI_STAFF_SHEET_GID。3行目が見出し、4行目から）。
+ *   勤務時間ダッシュボード（dashboard/work-hours.html の buildDataset）と同じ名簿で照らし合わせる。
+ *   使う列：F・拠点・部門・名前と、月ごとの「実質勤務時間」の列
+ *     月の列は 1行目「〇/10締め」・2行目「YYYY/MM」（月度の始まりの年月）・3行目「総勤務時間・有給取得時間・実質勤務時間」の
+ *     3列ずつ。2行目の YYYY/MM が 2026/10 の組の実質勤務時間 ＝ JD_202610（2026/10/11〜11/10）の月度の列
+ *   名前は adiNormalizeName_ でそろえて照らし合わせる（（ 以降を消す・全角英数字を半角・空白を消す・大文字）
+ *   F（在籍の印）では落とさない。名前が一致した人は F が 8・9 でも数える
+ *   同じ名前の行が何行もあるときは、日付ごとに次の順で1行に決める
+ *     ① その日の月度の列（実質勤務時間）に時間が入っている行（0:00・空は「入っていない」。ダッシュボードの parseDuration と同じ）
+ *     ② それでも決まらなければ、F が 1・2・3 の行
+ *     ③ それでも決まらなければ、上の行
+ *   拠点・部門・氏名は「整理済み_M」の拠点・部門・名前を使う（所属グループ名では決めない）
  *
  * ── 書き込み先 ──────────────────────────────────────────────
  * 「勤怠実績」タブ（gid ADI_PERIOD_LIST_GID）＝実績用の期間一覧。見出し：タブ名・開始日・終了日・gid
@@ -31,6 +35,7 @@
  * ・CSV に入っている日付の範囲（いちばん早い日〜いちばん遅い日）をまるごと上書きする。
  *   その範囲の日の行をいったん全部消してから CSV の行を書く。範囲の外の日の行は触らない
  * ・CSV が何個あっても、置いた順（作成日時の古い順）に取り込み、最後に取り込んだものが正になる
+ * ・取込を動かした日（今日）の日付の行は入れない（その日は打刻が途中のため）。「今日の分は入れない」として数を出す
  * ・出勤実時刻・退勤実時刻のどちらかが空の行は入れない（実労働時間が入っていても入れない）
  * ・打刻はあるのに実労働時間が空の行（④）も入れない。勤怠システムで後から取り消される（「なかったこと」になる）
  *   イレギュラーな日のため。直されて実労働時間が入れば、CSV を置き直したときに①〜③で入る
@@ -43,7 +48,8 @@
  *     ④ 打刻はあるのに実労働時間が空 → 入れない（上）。確認画面とログの「入れなかった行」に人・日付を出す
  *   確認画面とログに、②の行（人・日付・実労働時間・使った時間）と①・③の数を出す。
  *   検証ツールの実質勤務時間（L列＝J−K）とは、②の分だけ違うことがある
- * ・その月度に数えない人（整理済み CT に無い・在籍の条件に合わない）の行は入れない
+ * ・整理済み_M に名前が無い人の行は入れない
+ * ・名前は一致したが、選んだ行の拠点が空の人の行は入れない（「拠点が空」として数と名前を出す。ダッシュボードも拠点が空の行は使わない）
  * ・月度をまたぐ範囲は、それぞれの JD_ タブに分けて上書きする
  * ・取り込んだ CSV は「勤怠CSV」の中の「済」フォルダに移す。結果は「取込ログ」タブに残す
  * ────────────────────────────────────────────────────────
@@ -70,19 +76,24 @@ const ADI_HOURS_KIND_LABELS = {                  // 実働h の決め方（確�
 };
 const ADI_HOURS_LIST_MAX = 20;                   // 確認画面に名前を出す②の行の数（それより多いと「ほか N行」）
 
-// 在籍情報（勤怠実績_検証ツール「整理済み CT」）
-const ADI_STAFF_SS_ID = '1lRpxHO416seqgK75JZMGM8xdaAUhYd2aK9ZT_B_zyVU';
-const ADI_STAFF_SHEET_NAME = '整理済み CT';
-const ADI_STAFF_HEADER_ROW = 3;
-const ADI_STAFF_HEADS = { flag: 'F', site: '拠点', dept: '部門', name: '名前', date: '入退社年月' };
+// 名簿（ファーム勤務時間「整理済み_M」。勤務時間ダッシュボードと同じ）
+const ADI_STAFF_SS_ID = '1LtYb1feXR6jtIEfxaADLiTEWpPabKJDDlwoS1V-yuG0';
+const ADI_STAFF_SHEET_GID = 1944296458;
+const ADI_STAFF_SHEET_NAME = '整理済み_M';          // 案内の文に使う名前（シートは gid で探す）
+const ADI_STAFF_HEADER_ROW = 3;                      // 見出しの行（1行目「〇/10締め」・2行目「YYYY/MM」は月の列の印）
+const ADI_STAFF_MONTH_ROW = 2;                       // 月の列の YYYY/MM（月度の始まりの年月）がある行
+const ADI_STAFF_HEADS = { flag: 'F', site: '拠点', dept: '部門', name: '名前' };
+const ADI_STAFF_HOURS_HEAD = '実質勤務時間';          // 月ごとの列のうち、同じ名前の行を選ぶのに使う列
+const ADI_STAFF_ACTIVE_FLAGS = ['1', '2', '3'];      // 同じ名前の行を選ぶとき、①で決まらなければこの F の行
 
 const ADI_REASONS = {
   noPunch: '打刻なし（出勤・退勤とも空）',
   halfPunch: '打刻が片方だけ',
   emptyHours: '④実労働時間が空',
   badDate: '日付が読めない',
-  noName: '整理済み CT に名前が無い',
-  notCounted: '在籍の条件に合わない（F・入退社年月）',
+  today: '今日の分は入れない',
+  noName: '整理済み_M に名前が無い',
+  noSite: '拠点が空',
 };
 
 /** ファイルを開いたときに「🔴勤怠実績」メニューを出す */
@@ -151,7 +162,7 @@ function adiRun_(mode, confirmFn) {
     // CSV を読んで、入れる行・入れない行に分ける
     const parsed = files.map(function (f) {
       const text = adiDecode_(f.getBlob());
-      const p = adiParseCsvFile_(text, staff, stamp);
+      const p = adiParseCsvFile_(text, staff, stamp, today);
       p.file = f;
       p.name = f.getName();
       return p;
@@ -252,7 +263,7 @@ function adiDateKey_(v, tz) {
 }
 
 // ════════════════════════════════════════════════════════════
-// 在籍情報（勤怠実績_検証ツールの取込 GAS と同じ決まり）
+// 名簿（ファーム勤務時間「整理済み_M」。勤務時間ダッシュボードと同じ名簿）
 // ════════════════════════════════════════════════════════════
 
 /** 名前のそろえ方（検証ツールの normalizeName_ と同じ） */
@@ -266,43 +277,60 @@ function adiNormalizeName_(name) {
   return s;
 }
 
-/** 入退社年月の値を月度のキーと比べる（検証ツールの compareCellYearMonthToTarget_ と同じ）。-1／0／1／null */
-function adiCompareYm_(cellVal, key) {
-  if (cellVal === '' || cellVal === null || cellVal === undefined) return null;
+/** 年月の値（Date または「2026/10」「2026-10」「2026年10月」）→ 月度のキー YYYYMM（読めないときは ''） */
+function adiYmKey_(v) {
+  if (v === '' || v === null || v === undefined) return '';
   let y;
   let mo;
-  if (cellVal instanceof Date) {
-    y = cellVal.getFullYear();
-    mo = cellVal.getMonth() + 1;
+  if (v instanceof Date) {
+    y = v.getFullYear();
+    mo = v.getMonth() + 1;
   } else {
-    const m = String(cellVal).trim().match(/(\d{4})[\/\-年](\d{1,2})/);
-    if (!m) return null;
+    const m = String(v).trim().match(/^(\d{4})[\/\-年](\d{1,2})/);
+    if (!m) return '';
     y = parseInt(m[1], 10);
     mo = parseInt(m[2], 10);
   }
-  const cellNum = y * 12 + mo;
-  const targetNum = (+key.slice(0, 4)) * 12 + (+key.slice(4, 6));
-  if (cellNum < targetNum) return -1;
-  if (cellNum > targetNum) return 1;
-  return 0;
+  if (mo < 1 || mo > 12) return '';
+  return String(y) + (mo < 10 ? '0' : '') + mo;
 }
 
-/** 整理済み CT を読む。{ rows: [{flag, site, dept, name, date, norm}], error } */
+/** 実質勤務時間のセルに時間が入っているか（「199:32」→ true、「0:00」・空 → false）。数の値（日数）にも対応 */
+function adiStaffHasHours_(v) {
+  if (typeof v === 'number') return v > 0;
+  const t = String(v == null ? '' : v).trim().replace(/^-/, '');
+  if (!t) return false;
+  const hm = t.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (hm) return (+hm[1]) > 0 || (+hm[2]) > 0 || (+(hm[3] || 0)) > 0;
+  const n = parseFloat(t);
+  return !isNaN(n) && n > 0;
+}
+
+/** 整理済み_M を読む（gid で探す）。{ rows, error } */
 function adiReadStaff_() {
-  let sheet;
+  let sheet = null;
   try {
-    sheet = SpreadsheetApp.openById(ADI_STAFF_SS_ID).getSheetByName(ADI_STAFF_SHEET_NAME);
+    const sheets = SpreadsheetApp.openById(ADI_STAFF_SS_ID).getSheets();
+    for (let i = 0; i < sheets.length; i++) {
+      if (sheets[i].getSheetId() === ADI_STAFF_SHEET_GID) { sheet = sheets[i]; break; }
+    }
   } catch (e) {
-    return { error: '勤怠実績_検証ツールを開けません：' + (e && e.message ? e.message : e) };
+    return { error: 'ファーム勤務時間を開けません：' + (e && e.message ? e.message : e) };
   }
-  if (!sheet) return { error: '勤怠実績_検証ツールに「' + ADI_STAFF_SHEET_NAME + '」シートがありません' };
-  const values = sheet.getDataRange().getValues();
+  if (!sheet) return { error: 'ファーム勤務時間に「' + ADI_STAFF_SHEET_NAME + '」シート（gid ' + ADI_STAFF_SHEET_GID + '）がありません' };
+  // 表示の文字で読む（時間「199:32」・年月「2026/10」を、日付の値に変えずにそのまま読むため）
+  const values = sheet.getDataRange().getDisplayValues();
   return adiParseStaff_(values);
 }
 
-/** 整理済み CT の値（シート全体）から在籍情報を作る。純粋関数 */
+/**
+ * 整理済み_M の値（シート全体の表示の文字）から名簿を作る。純粋関数。
+ * { rows: [{ flag, site, dept, name, norm, hours: { YYYYMM: 時間が入っているか } }], months: [YYYYMM], error }
+ */
 function adiParseStaff_(values) {
-  const head = (values[ADI_STAFF_HEADER_ROW - 1] || []).map(function (v) { return String(v == null ? '' : v).trim(); });
+  const str = function (v) { return String(v == null ? '' : v).trim(); };
+  const head = (values[ADI_STAFF_HEADER_ROW - 1] || []).map(str);
+  const monthRow = values[ADI_STAFF_MONTH_ROW - 1] || [];
   const col = {};
   const missing = [];
   Object.keys(ADI_STAFF_HEADS).forEach(function (k) {
@@ -312,37 +340,51 @@ function adiParseStaff_(values) {
   if (missing.length) {
     return { error: '「' + ADI_STAFF_SHEET_NAME + '」の' + ADI_STAFF_HEADER_ROW + '行目に見出しがありません：' + missing.join('・') };
   }
+  // 月の列：見出しが「実質勤務時間」の列の、同じ組（その列と左の2列）の2行目にある YYYY/MM
+  // （年月の無い組＝「この3列をコピーする」の見本の列などは使わない）
+  const monthCols = [];
+  head.forEach(function (h, c) {
+    if (h !== ADI_STAFF_HOURS_HEAD) return;
+    for (let d = 0; d <= 2 && c - d >= 0; d++) {
+      const key = adiYmKey_(monthRow[c - d]);
+      if (key) { monthCols.push({ key: key, col: c }); return; }
+    }
+  });
   const rows = [];
   for (let r = ADI_STAFF_HEADER_ROW; r < values.length; r++) {
-    const name = String(values[r][col.name] == null ? '' : values[r][col.name]).trim();
+    const name = str(values[r][col.name]);
     if (!name) continue;
+    const hours = {};
+    monthCols.forEach(function (m) { if (adiStaffHasHours_(values[r][m.col])) hours[m.key] = true; });
     rows.push({
-      flag: String(values[r][col.flag] == null ? '' : values[r][col.flag]).trim(),
-      site: String(values[r][col.site] == null ? '' : values[r][col.site]).trim(),
-      dept: String(values[r][col.dept] == null ? '' : values[r][col.dept]).trim(),
+      flag: str(values[r][col.flag]),
+      site: str(values[r][col.site]),
+      dept: str(values[r][col.dept]),
       name: name,
-      date: values[r][col.date],
       norm: adiNormalizeName_(name),
+      hours: hours,
     });
   }
-  return { rows: rows };
+  return { rows: rows, months: monthCols.map(function (m) { return m.key; }) };
 }
 
-/** その月度に数える人の表（そろえた名前 → 行）。検証ツールの buildNameRowMap_ と同じ決まり */
+/**
+ * その月度の名簿（そろえた名前 → 行）。F では落とさない。同じ名前が何行もあるときは
+ * ① その月度の実質勤務時間に時間が入っている行 → ② F が 1・2・3 の行 → ③ 上の行 の順で1行に決める
+ */
 function adiStaffMap_(staff, key) {
   if (!staff.maps) staff.maps = {};
   if (staff.maps[key]) return staff.maps[key];
+  const byName = {};
+  staff.rows.forEach(function (s) { (byName[s.norm] = byName[s.norm] || []).push(s); });
   const map = {};
-  const all = {};
-  staff.rows.forEach(function (s) {
-    all[s.norm] = true;
-    let include = false;
-    if (s.flag === '1') include = true;
-    else if (s.flag === '2') { const c2 = adiCompareYm_(s.date, key); include = (c2 !== null && c2 <= 0); }
-    else if (s.flag === '3') { const c3 = adiCompareYm_(s.date, key); include = (c3 !== null && c3 >= 0); }
-    if (include && !map[s.norm]) map[s.norm] = s;
+  Object.keys(byName).forEach(function (n) {
+    const list = byName[n];
+    map[n] = list.filter(function (s) { return s.hours[key]; })[0] ||
+      list.filter(function (s) { return ADI_STAFF_ACTIVE_FLAGS.indexOf(s.flag) >= 0; })[0] ||
+      list[0];
   });
-  staff.maps[key] = { map: map, all: all };
+  staff.maps[key] = { map: map };
   return staff.maps[key];
 }
 
@@ -431,7 +473,7 @@ function adiWorkHours_(hoursText, inT, outT, breakText) {
  * CSV の文字 → { from, to, rows（入れる行）, skipped（理由ごとの数）, skippedNames（理由ごとの名前）, total, error }。
  * 範囲は日付が読めた行すべて（打刻なし・数えない人の行も含む）の、いちばん早い日〜いちばん遅い日。純粋関数（staff は読み済み）
  */
-function adiParseCsvFile_(text, staff, stamp) {
+function adiParseCsvFile_(text, staff, stamp, today) {
   const table = adiParseCsvText_(text);
   if (!table.length) return { error: '中身が空です' };
   const head = table[0].map(function (v) { return String(v == null ? '' : v).trim(); });
@@ -461,6 +503,7 @@ function adiParseCsvFile_(text, staff, stamp) {
     if (!from || date < from) from = date;
     if (!to || date > to) to = date;
 
+    if (date === today) { skipped.today++; continue; } // 今日は打刻が途中のため入れない
     const inT = cell(r, 'inTime');
     const outT = cell(r, 'outTime');
     if (!inT && !outT) { skipped.noPunch++; continue; }
@@ -471,12 +514,8 @@ function adiParseCsvFile_(text, staff, stamp) {
     const norm = adiNormalizeName_(name);
     const sm = adiStaffMap_(staff, adiPeriodOf_(date));
     const s = sm.map[norm];
-    if (!s) {
-      const why = sm.all[norm] ? 'notCounted' : 'noName';
-      skipped[why]++;
-      skippedNames[why][name] = true;
-      continue;
-    }
+    if (!s) { skipped.noName++; skippedNames.noName[name] = true; continue; }
+    if (!s.site) { skipped.noSite++; skippedNames.noSite[s.name] = true; continue; }
     kinds[h.kind]++;
     if (h.kind === 2) picks.push({ kind: h.kind, name: s.name, date: date, raw: h.raw, used: h.hours });
     out.push({
@@ -844,7 +883,7 @@ function adiPlanText_(plan, today) {
     any = true;
     const uniq = names.filter(function (v, i) { return names.indexOf(v) === i; });
     let line = '　' + ADI_REASONS[k] + '：' + n + '行';
-    if (uniq.length && k !== 'noPunch') {
+    if (uniq.length && k !== 'noPunch' && k !== 'today') {
       line += '（' + uniq.slice(0, 8).join('、') + (uniq.length > 8 ? ' ほか' + (uniq.length - 8) + '人' : '') + '）';
     }
     lines.push(line);
@@ -884,7 +923,7 @@ function adiWriteLog_(ss, stamp, mode, usable, broken) {
   usable.forEach(function (p) {
     const reasons = Object.keys(ADI_REASONS).filter(function (k) { return p.skipped[k]; })
       .map(function (k) { return ADI_REASONS[k] + ' ' + p.skipped[k]; }).join('／');
-    const names = ['halfPunch', 'emptyHours', 'noName', 'notCounted', 'badDate'].filter(function (k) { return (p.skippedNames[k] || []).length; })
+    const names = ['halfPunch', 'emptyHours', 'noName', 'noSite', 'badDate'].filter(function (k) { return (p.skippedNames[k] || []).length; })
       .map(function (k) { return ADI_REASONS[k] + '：' + p.skippedNames[k].join('、'); }).join('／');
     lines.push([stamp, mode, p.name, p.from + '〜' + p.to, p.rows.length, reasons || 'なし', '取込（済へ移動）', names,
       adiHoursKindsLog_(p)]);
