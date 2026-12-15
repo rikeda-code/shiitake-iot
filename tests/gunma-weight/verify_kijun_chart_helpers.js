@@ -222,5 +222,68 @@ check('要求：置き場所は G・J・M 列、31行目、ずらし 10px・5px�
 const reqs2 = ctx.kjBuildChartRequests_({ spec: makeSpec(11, ''), tplBlockCol: 12, sheetId: SHEET_ID, layout: lc, widths, labels: ['11/23'], deleteIds: [] });
 check('見本が L列のかたまりでも、1つ目は G列から', reqs2[0].addChart.chart.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 6);
 
+// ---------- 2026-12-15 実物で動かして見つかった問題の直し ----------
+// 実物：12/14 まで重さのある日が13日（11/23〜11/30、12/3、12/4、12/7、12/10、12/14）。
+// 63〜87行目のかたまりは G〜BS 列（13日×5列）。タブの列も BS（71列）で終わっていた
+
+// (A) 列が足りない（前の版は「グラフを付けるセルの列」までしか足しておらず、グラフの幅の分が入っていなかった）
+const wBS = [null, 120, 60, 60, 60, 60, 180]; // A〜F。G〜BS は 80px（列は BS まで＝71列）
+for (let c = 7; c <= 71; c++) wBS.push(80);
+const sheetPxBS = ctx.kjLeftPx_(wBS, 72);
+const lcOld = ctx.kjDetectLayout_(colPos, wBS); // 見本の10個：3列ごと・ずらし10px
+const lpOld = Object.assign({}, lcOld, { mode: 'px', dx: 400 }); // 前の版の例：左端が 400px ずつ（幅 460 より狭いので少しずつ重なる）
+const old13 = ctx.kjPosition_(lpOld, 13, wBS);
+const old13Right = ctx.kjLeftPx_(wBS, old13.col) + old13.offX + old13.w;
+check('前の版の原因：13個目を付けるセルは BS より左（列は足されない）が、グラフの右端は BS の外にはみ出す', old13.col <= 71 && old13Right > sheetPxBS, [ctx.kjColLetter_(old13.col), old13Right, sheetPxBS]);
+
+const sp = ctx.kjSpacedLayout_(lcOld, 10);
+check('重ならない並べ方：1つ目の左端・31行目・大きさ 460×300 は見本のまま、間隔は 460＋10＝470px', sp.mode === 'px' && sp.x0 === lcOld.x0 && sp.dx === 470 && sp.row === 31 && sp.offY === 5 && sp.w === 460 && sp.h === 300, sp);
+const right13 = ctx.kjChartsRightPx_(sp, 13);
+check('13個並べたときの右端：550＋12×470＋460＝6650px', right13 === 6650, right13);
+check('グラフがない日は右端 0', ctx.kjChartsRightPx_(sp, 0) === 0);
+const needCols = ctx.kjColumnsFor_(wBS, right13 + 200);
+// A〜BS で 5740px。6850px までは、足す列を 100px として 12列 → 83列（CE 列）
+check('列が足りないとき：右端＋余裕200px（6850px）まで入る列の数は 83（CE 列まで、12列足す）', needCols === 83 && ctx.kjColLetter_(needCols) === 'CE', needCols);
+check('列が足りているときは、今ある列の数以下', ctx.kjColumnsFor_(widths, 3000) <= 600 && ctx.kjLeftPx_(widths, ctx.kjColumnsFor_(widths, 3000) + 1) >= 3000);
+check('隠した列（幅 0）は数に入れても幅は増えない', ctx.kjColumnsFor_([null, 100, 0, 100], 150) === 3);
+
+// 足したあとの幅（CE まで）で13個の置き場所を決める
+const wCE = wBS.slice();
+for (let c = 72; c <= 83; c++) wCE.push(100);
+const labels13 = ['11/23', '11/24', '11/25', '11/26', '11/27', '11/28', '11/29', '11/30', '12/3', '12/4', '12/7', '12/10', '12/14'];
+const plan13 = labels13.map((l, i) => ctx.kjPosition_(sp, i + 1, wCE));
+const lefts13 = plan13.map((p) => ctx.kjLeftPx_(wCE, p.col) + p.offX);
+check('13個の左端は 550px から 470px ずつ', lefts13.every((x, i) => x === 550 + 470 * i), lefts13);
+check('どのグラフも、付けたセルの中のずらし量（0〜列の幅未満）で付ける', plan13.every((p) => p.offX >= 0 && p.offX < wCE[p.col]), plan13.map((p) => [p.col, p.offX]));
+check('12/14 のグラフの右端がタブの右端より内側', lefts13[12] + 460 <= ctx.kjLeftPx_(wCE, 84), [lefts13[12] + 460, ctx.kjLeftPx_(wCE, 84)]);
+
+const reqs13 = ctx.kjBuildChartRequests_({ spec: spec1, tplBlockCol: 7, sheetId: SHEET_ID, layout: sp, widths: wCE, labels: labels13, deleteIds: [] });
+const ov13 = reqs13.map((r) => r.addChart.chart.position.overlayPosition);
+check('要求：13個とも予定の列・ずらし量で作る', eq(ov13.map((o) => [o.anchorCell.columnIndex + 1, o.offsetXPixels]), plan13.map((p) => [p.col, p.offX])));
+check('要求：k 番目のグラフはかたまり k（12/14 は BO 列から）', reqs13[12].addChart.chart.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 7 + 5 * 12 - 1);
+
+// (B) 作ったあとの確かめ
+const ok13 = ctx.kjCheckPlacement_(plan13, plan13.map((p) => Object.assign({}, p)), wCE, labels13);
+check('確かめ：予定どおりなら問題なし', ok13.problems.length === 0, ok13.problems);
+// 前の実物のように、はみ出したグラフがタブの右端に押し込まれた場合
+const shoved = plan13.map((p) => Object.assign({}, p));
+shoved[12] = Object.assign({}, plan13[12], { col: plan13[11].col, offX: plan13[11].offX + 50 });
+const ng13 = ctx.kjCheckPlacement_(plan13, shoved, wCE, labels13);
+check('確かめ：12/14 が予定と違う列にあれば知らせる', ng13.problems.some((s) => s.startsWith('12/14：予定 ')), ng13.problems);
+check('確かめ：12/14 が左隣（12/10）と重なっていれば知らせる', ng13.problems.some((s) => /^12\/14：左隣（12\/10）と 410px 重なっています$/.test(s)), ng13.problems);
+check('確かめ：グラフの数が違えば知らせる', ctx.kjCheckPlacement_(plan13, plan13.slice(0, 12), wCE, labels13).problems[0] === 'グラフの数：予定 13 個、実際 12 個');
+
+// (C) 24・25行目の #ERROR!（F列の式の LET の名前 r・c が R1C1 形式で写すと壊れる）
+check('3〜25行目の式は R1C1 形式で写さない（コピー＆貼り付けで写す）', !/FormulasR1C1/.test(fs.readFileSync(SRC, 'utf8')) && /copyTo\(r, SpreadsheetApp\.CopyPasteType\.PASTE_FORMULA/.test(fs.readFileSync(SRC, 'utf8')));
+const eF = [];
+const eV = [];
+for (let r = 0; r < 23; r++) {
+  eF.push([F5, r >= 21 ? '=LET(h,1,R,2,C,3,R)' : F5]);
+  eV.push(['', r >= 21 ? '#ERROR!' : (r === 4 ? '#N/A' : '')]);
+}
+const ePlan = ctx.kjFillPlan_(eF, eV, 3, 28); // AB・AC 列
+check('#ERROR! になっている式（AC24・AC25）だけを入れ直す', eq(ePlan.segments, [{ row: 24, col: 29, len: 2 }]) && eq(ePlan.repaired.map((x) => ctx.kjColLetter_(x.col) + x.row), ['AC24', 'AC25']), ePlan);
+check('#ERROR! 以外（#N/A などの式の結果・正しい式）はそのまま', ePlan.manual.length === 0 && !ePlan.segments.some((s) => s.col === 28));
+
 console.log(`\n${pass} OK / ${fail} NG`);
 process.exit(fail ? 1 : 0);

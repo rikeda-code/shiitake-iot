@@ -7,7 +7,9 @@
 //    範囲の右端＝1行目の F列から右で、いちばん右に日付が入っている列。日付でない値は無視、途中の空いた列は飛ばす
 //    3〜25行目：右端の列まで、式も値も入っていないセルにだけ F列の重さの式を入れる（手で入れた値・右端より右の式は残す）
 // 4. 63〜87行目：重さが1つでも入っている日を、古い日から順に k 番目のかたまりへ入れる（日の数だけかたまりを作る）
-// 5. 基準値_考察 のグラフを全部消し、日の数だけ、古い日から順に作る（後から作ったものが上に重なる）
+// 5. 基準値_考察 のグラフを全部消し、日の数だけ、古い日から順に作る。
+//    グラフは重ならないように「グラフの幅＋すき間」ごとに横に並べる（重なる順は Sheets API で決められないため）。
+//    いちばん右のグラフの右端まで入るように、先に列を足す。作ったあと、置き場所が予定どおりかを確かめる
 //
 // グラフの設定は Sheets の追加サービス（Sheets API）で見本を丸ごと読み、データの範囲だけずらして使う。
 
@@ -25,6 +27,8 @@ const KJ = {
   BLOCK_TOP: 63,     // 63行目：表示する日付
   BLOCK_FORMULA_BOTTOM: 65, // 63〜65行目に式（66〜87行目は65行目の式が広がったもの）
   BLOCK_BOTTOM: 87,
+  CHART_GAP: 10,     // 横に並べるグラフとグラフのすき間（px）
+  EDGE_MARGIN: 200,  // いちばん右のグラフの右に残す余裕（px）
 };
 
 // ---------- メニューから呼ぶ ----------
@@ -81,18 +85,18 @@ function kjRebuild_(now) {
   const blockValues = block1.getValues();
 
   const wRows = KJ.WEIGHT_BOTTOM - KJ.WEIGHT_TOP + 1;
-  let fill = { segments: [], manual: [] };
+  let fill = { segments: [], manual: [], repaired: [] };
   if (edge.lastCol > KJ.DATE_COL) {
     const nRight = edge.lastCol - KJ.DATE_COL;
-    const src = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, 1);
-    const srcR1C1 = src.getFormulasR1C1();
-    const srcFmt = src.getNumberFormats();
+    const srcFmt = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, 1).getNumberFormats();
     const tgt = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL + 1, wRows, nRight);
     fill = kjFillPlan_(tgt.getFormulas(), tgt.getValues(), KJ.WEIGHT_TOP, KJ.DATE_COL + 1);
+    // F列の式を「コピー＆貼り付け（式だけ）」で写す。F$1 は貼った列の 1行目に、$A5 はそのままになる。
+    // （前は R1C1 形式で写していたが、F列の式の LET の名前 r・c が R1C1 では「行」「列」と読まれて #ERROR! になると考えられる）
     fill.segments.forEach((s) => {
       const i = s.row - KJ.WEIGHT_TOP;
       const r = sh.getRange(s.row, s.col, s.len, 1);
-      r.setFormulasR1C1(srcR1C1.slice(i, i + s.len));
+      sh.getRange(s.row, KJ.DATE_COL, s.len, 1).copyTo(r, SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
       r.setNumberFormats(srcFmt.slice(i, i + s.len));
     });
   }
@@ -141,16 +145,30 @@ function kjRebuild_(now) {
 
   // 5. グラフ
   const before = kjReadCharts_(ssId, sheetId);
-  const positions = pick.picked.map((p, i) => i + 1);
-  const widths0 = kjColumnWidths_(ssId, KJ.SHEET);
-  const needCol = positions.reduce((m, k) => Math.max(m, kjPosition_(tpl.layout, k, widths0).col), 0);
-  if (needCol) kjEnsureColumns_(sh, needCol + 1);
-  const widths = kjColumnWidths_(ssId, KJ.SHEET);
+  const layout = kjSpacedLayout_(tpl.layout, KJ.CHART_GAP);
+  // いちばん右のグラフの右端＋余裕まで、列を足す（足した列の幅が思ったのと違うこともあるので、読み直して確かめる）
+  const needPx = kjChartsRightPx_(layout, n) + KJ.EDGE_MARGIN;
+  let widths = kjColumnWidths_(ssId, KJ.SHEET);
+  let colsAdded = 0;
+  for (let t = 0; t < 5 && n > 0; t++) {
+    const needCols = kjColumnsFor_(widths, needPx);
+    const have = sh.getMaxColumns();
+    if (needCols <= have && kjLeftPx_(widths, have + 1) >= needPx) break;
+    const add = Math.max(needCols - have, 1);
+    sh.insertColumnsAfter(have, add);
+    colsAdded += add;
+    widths = kjColumnWidths_(ssId, KJ.SHEET);
+  }
+  const sheetPx = kjLeftPx_(widths, sh.getMaxColumns() + 1);
+  if (n > 0 && sheetPx < needPx) {
+    throw new Error('グラフを置く列が足りません（必要 ' + needPx + 'px、タブの幅 ' + sheetPx + 'px）。グラフは消していません。');
+  }
+  const planned = pick.picked.map((p, i) => kjPosition_(layout, i + 1, widths));
   const requests = kjBuildChartRequests_({
     spec: tpl.spec,
     tplBlockCol: tpl.blockCol,
     sheetId: sheetId,
-    layout: tpl.layout,
+    layout: layout,
     widths: widths,
     labels: pick.picked.map((p) => p.label),
     deleteIds: before.map((c) => c.chartId),
@@ -159,8 +177,10 @@ function kjRebuild_(now) {
 
   // 作ったあとの確かめ
   const after = kjReadCharts_(ssId, sheetId);
-  const order = after.map((c) => kjBlockStartCol_(c.spec, sheetId));
-  const ascending = order.every((c, i) => i === 0 || c > order[i - 1]);
+  const actual = after
+    .map((c) => ({ block: kjBlockStartCol_(c.spec, sheetId), pos: kjPosFromChart_(c) }))
+    .sort((a, b) => a.block - b.block);
+  const check = kjCheckPlacement_(planned, actual.map((a) => a.pos), widths, pick.picked.map((p) => p.label));
 
   const lines = [];
   if (n === 0) {
@@ -170,14 +190,22 @@ function kjRebuild_(now) {
     if (pick.total > n) {
       lines.push('重さの入っている日は ' + pick.total + ' 日ありますが、上限の ' + KJ.MAX_CHARTS + ' 個を超えたので、新しい日から ' + n + ' 個だけ作りました（' + pick.dropped[0].label + ' 〜 ' + pick.dropped[pick.dropped.length - 1].label + ' は作っていません）。');
     }
-    lines.push(ascending
-      ? '重なり順：古い日から順に作ったので、新しい日のグラフが上に重なっています。'
-      : '注意：グラフの並び順が日付の順になっていません。重なり方を画面で確かめてください。');
-    if (after.length !== n) lines.push('注意：作るはずのグラフは ' + n + ' 個でしたが、' + after.length + ' 個あります。');
+    lines.push('並べ方：重ならないように、グラフの幅 ' + layout.w + 'px＋すき間 ' + KJ.CHART_GAP + 'px ごとに横に並べました（' +
+      kjColLetter_(planned[0].col) + ' 列 〜 ' + kjColLetter_(planned[n - 1].col) + ' 列）。');
+    if (colsAdded) lines.push('グラフの置き場所が足りないので、列を ' + colsAdded + ' 列足しました（今は ' + kjColLetter_(sh.getMaxColumns()) + ' 列まで）。');
+    if (check.problems.length) {
+      lines.push('注意：置き場所が予定と違うグラフがあります。画面で確かめてください。');
+      check.problems.slice(0, KJ.MAX_LIST).forEach((p) => lines.push('　' + p));
+    } else {
+      lines.push('置き場所の確認：' + n + ' 個とも、予定どおりの列・ずらし量に置かれ、重なっていません。');
+    }
   }
   lines.push('使った範囲の右端：' + lastL + ' 列（' + kjLabel_(edge.lastDate) + '）');
   if (fill.segments.length) {
     lines.push('3〜25行目の空いていたセル ' + fill.segments.reduce((s, x) => s + x.len, 0) + ' 個に、重さの式を入れました。');
+  }
+  if (fill.repaired.length) {
+    lines.push('3〜25行目で #ERROR! になっていた式 ' + fill.repaired.length + ' 個を、F列の式で入れ直しました：' + kjPlaces_(fill.repaired) + '。');
   }
   if (fill.manual.length) {
     lines.push('3〜25行目に手で入れた値があったので、上書きしていません：' + kjPlaces_(fill.manual) + '。');
@@ -278,16 +306,20 @@ function kjFindRightEdge_(row1, startCol) {
 }
 
 // 3〜25行目：式も値も入っていないセルだけに式を入れる。列ごとに、続けて空いている行をまとめる。
-// 手で入れた値（式でない値）は上書きせず、場所を返す
+// 手で入れた値（式でない値）は上書きせず、場所を返す。
+// 式が #ERROR!（式の書き方の誤り）になっているセルは、前の版が壊した式なので入れ直す（repaired に場所を返す）
 function kjFillPlan_(formulas, values, topRow, leftCol) {
   const segments = [];
   const manual = [];
+  const repaired = [];
   const nRows = formulas.length;
   const nCols = nRows ? formulas[0].length : 0;
   for (let c = 0; c < nCols; c++) {
     let start = -1;
     for (let r = 0; r <= nRows; r++) {
-      const empty = r < nRows && !formulas[r][c] && (values[r][c] === '' || values[r][c] === null);
+      const broken = r < nRows && !!formulas[r][c] && values[r][c] === '#ERROR!';
+      if (broken) repaired.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
+      const empty = broken || (r < nRows && !formulas[r][c] && (values[r][c] === '' || values[r][c] === null));
       if (r < nRows && !formulas[r][c] && !empty) manual.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
       if (empty && start < 0) start = r;
       if (!empty && start >= 0) {
@@ -296,7 +328,7 @@ function kjFillPlan_(formulas, values, topRow, leftCol) {
       }
     }
   }
-  return { segments: segments, manual: manual };
+  return { segments: segments, manual: manual, repaired: repaired };
 }
 
 // 「AB5（98.2）、AC7（…）」のように場所を並べる（多いときは先頭だけ）
@@ -469,6 +501,49 @@ function kjPosition_(layout, k, widths) {
   out.col = c;
   out.offX = Math.round(x - left);
   return out;
+}
+
+// 見本の並べ方から、重ならない並べ方を作る：1つ目の左端・行・大きさはそのまま、間隔は「グラフの幅＋すき間」
+function kjSpacedLayout_(layout, gap) {
+  return { mode: 'px', x0: layout.x0, dx: layout.w + gap, row: layout.row, offY: layout.offY, w: layout.w, h: layout.h };
+}
+
+// n 個並べたときの、いちばん右のグラフの右端（px）
+function kjChartsRightPx_(layout, n) {
+  if (n <= 0) return 0;
+  return layout.x0 + (n - 1) * layout.dx + layout.w;
+}
+
+// 左端から px まで入るのに要る列の数（今ない列は 100px として数える）
+function kjColumnsFor_(widths, px) {
+  let c = 0;
+  let x = 0;
+  while (x < px) {
+    c++;
+    x += widths[c] == null ? 100 : widths[c];
+  }
+  return c;
+}
+
+// 作ったあとの確かめ：k 番目のグラフ（かたまりの順）が予定の列・ずらし量・行・大きさにあるか、隣と重なっていないか
+function kjCheckPlacement_(planned, actual, widths, labels) {
+  const problems = [];
+  const where = (p) => kjColLetter_(p.col) + p.row + '＋' + p.offX + 'px';
+  if (actual.length !== planned.length) problems.push('グラフの数：予定 ' + planned.length + ' 個、実際 ' + actual.length + ' 個');
+  const m = Math.min(planned.length, actual.length);
+  for (let i = 0; i < m; i++) {
+    const p = planned[i];
+    const a = actual[i];
+    if (p.col !== a.col || p.offX !== a.offX || p.row !== a.row || p.offY !== a.offY || p.w !== a.w || p.h !== a.h) {
+      problems.push(labels[i] + '：予定 ' + where(p) + '（' + p.w + '×' + p.h + '）、実際 ' + where(a) + '（' + a.w + '×' + a.h + '）');
+    }
+  }
+  for (let i = 1; i < m; i++) {
+    const prevRight = kjLeftPx_(widths, actual[i - 1].col) + actual[i - 1].offX + actual[i - 1].w;
+    const left = kjLeftPx_(widths, actual[i].col) + actual[i].offX;
+    if (left < prevRight) problems.push(labels[i] + '：左隣（' + labels[i - 1] + '）と ' + (prevRight - left) + 'px 重なっています');
+  }
+  return { problems: problems };
 }
 
 // 今のグラフを全部消し、古い日から順に作る要求の並び
