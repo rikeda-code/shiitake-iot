@@ -169,8 +169,12 @@ function isDash(v) { return v !== null && DASH.test(v); }
     await page.waitForTimeout(200);
     const url = decodeURIComponent(page.url());
     check('URL に ship=mrp が付く', /[?&]ship=mrp/.test(url), url);
+    // 見出しの説明は受注のときと同じ文のまま（長くすると見出しが2行になるため）。
+    // 秀・優が「－」になることは、MRP修正のボタンの title（マウスを当てたときの説明）に出す
     const note = await page.$eval('#planRangeNote', e => e.textContent);
-    check('注記に MRP修正 と出る', note.includes('MRP修正'), note);
+    check('MRP修正でも見出しの説明は「単位：kg　/　基準日〜18日後の出荷予定」のまま', note === '単位：kg　/　基準日〜18日後の出荷予定', note);
+    const revisedTitle = await page.$eval('#shipSourceToggle button[data-ship-source="revised"]', b => b.title);
+    check('MRP修正のボタンの title に「秀・優は「－」になります」と出る', revisedTitle === 'MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります', revisedTitle);
 
     await page.reload();
     await waitFor(page, 0, '1.0');
@@ -233,6 +237,46 @@ function isDash(v) { return v !== null && DASH.test(v); }
     await page.dispatchEvent('#refDateInput', 'change');
     await page.waitForTimeout(300);
     check('基準日を日付の入力欄で変えると左端に戻る', same(await lefts(), 0), await lefts());
+    await page.close();
+  }
+  console.log('=== ③受注 → MRP修正 → 受注・拠点の切り替えで、在庫・出荷予定パネルの見出しの高さと表の位置が変わらない（いつも1行） ===');
+  // 1000px：このテストの環境（ヘッドレスの Chromium）では、以前の長い説明の文だと MRP修正 のときだけ2行になっていた幅
+  for (const width of [1280, 1000]) {
+    const page = await setupPage(browser, '?site=' + encodeURIComponent('群馬'), GUNMA_OCT, GUNMA_NOV, 28);
+    await page.setViewportSize({ width, height: 900 });
+    await waitShipment(page);
+    // 見出し（.panel-head）の高さ、表（table1）の上の位置（ページの上から）、説明の文の行数
+    const measure = () => page.evaluate(() => {
+      const head = document.getElementById('planRangeNote').closest('.panel-head');
+      const note = document.getElementById('planRangeNote');
+      const lh = parseFloat(getComputedStyle(note).lineHeight) || 20;
+      const btn = document.querySelector('#shipSourceToggle button');
+      return {
+        headH: Math.round(head.getBoundingClientRect().height * 10) / 10,
+        tableTop: Math.round((document.getElementById('table1').getBoundingClientRect().top + window.scrollY) * 10) / 10,
+        noteLines: Math.round(note.getBoundingClientRect().height / lh),
+        // 説明の文とボタンが同じ行にある（縦の位置が重なる）
+        sameRow: Math.abs((note.getBoundingClientRect().top + note.getBoundingClientRect().bottom) / 2 - (btn.getBoundingClientRect().top + btn.getBoundingClientRect().bottom) / 2) < 8,
+      };
+    });
+    const m0 = await measure();
+    check('幅' + width + 'px：受注のとき、説明の文は1行でボタンと同じ行', m0.noteLines === 1 && m0.sameRow, m0);
+    await page.click('#shipSourceToggle button[data-ship-source="revised"]');
+    await waitFor(page, 0, '1.0');
+    const m1 = await measure();
+    check('幅' + width + 'px：MRP修正にしても見出しの高さ・表の上の位置が同じ（説明は1行）', m1.headH === m0.headH && m1.tableTop === m0.tableTop && m1.noteLines === 1 && m1.sameRow, [m0, m1]);
+    await page.click('#shipSourceToggle button[data-ship-source="order"]');
+    await waitFor(page, 0, '15.0');
+    const m2 = await measure();
+    check('幅' + width + 'px：受注に戻しても見出しの高さ・表の上の位置が同じ', m2.headH === m0.headH && m2.tableTop === m0.tableTop, [m0, m2]);
+    await page.click('#shipSourceToggle button[data-ship-source="revised"]');
+    await waitFor(page, 0, '1.0');
+    for (const site of ['いなべ', '南丹', '群馬']) {
+      await page.click('#siteToggle button[data-site="' + site + '"]');
+      await page.waitForTimeout(600);
+      const m = await measure();
+      check('幅' + width + 'px：MRP修正のまま拠点を' + site + 'に切り替えても見出しの高さ・表の上の位置が同じ', m.headH === m0.headH && m.tableTop === m0.tableTop && m.noteLines === 1, [m0, m]);
+    }
     await page.close();
   }
   await browser.close();

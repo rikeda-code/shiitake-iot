@@ -497,7 +497,7 @@
         <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか">
           <span class="label">出荷量</span>
           <button type="button" class="active" data-ship-source="order">受注</button>
-          <button type="button" data-ship-source="revised">MRP修正</button>
+          <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
         </div>
         <div class="day-nav day-nav-compact">
           <button id="prevMonth" aria-label="前月">«</button>
@@ -2485,11 +2485,13 @@ window.ShipmentStockFaint = {
     var b = document.querySelector('#shipSourceToggle button.active');
     return b && b.getAttribute('data-ship-source') === 'revised' ? 'revised' : 'order';
   }
+  // 見出しの説明は受注・MRP修正のどちらでも同じ文にする（文が長くなると見出しが2行になり、
+  // 切り替えるたびに表の位置が上下にずれるため）。MRP修正のときに秀・優が「－」になることは、
+  // MRP修正のボタンの title に書いている
   function updateShipSourceNote(source){
     var el = document.getElementById('planRangeNote');
     if (!el) return;
-    el.textContent = '単位：kg　/　基準日〜' + (PLAN_DAY_COUNT - 1) + '日後の出荷予定'
-      + (source === 'revised' ? '（MRP修正。秀・優は「－」）' : '');
+    el.textContent = '単位：kg　/　基準日〜' + (PLAN_DAY_COUNT - 1) + '日後の出荷予定';
   }
   // 切り替えたら、基準日の変更と同じ流れ（出荷予定→在庫予測→詳細）で描き直す。
   // 基準日の入力欄に change を出すと、横スクロールが「基準日を変えた」とみなして左端に戻るため、
