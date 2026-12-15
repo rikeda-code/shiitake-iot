@@ -1,9 +1,9 @@
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
-  ui.createMenu('データベースにCSVインポート')
+  ui.createMenu('◎データベースにCSVインポート')
     .addItem('フォルダ内のCSVをインポートv2', 'importCSVFromFolderver2')
     .addToUi();
-  ui.createMenu('基準値グラフ')
+  ui.createMenu('◆基準値グラフ')
     .addItem('グラフを作り直す', 'rebuildKijunCharts')
     .addToUi();
 }
