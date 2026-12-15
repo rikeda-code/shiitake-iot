@@ -1,0 +1,180 @@
+// gas/gunma-weight/live/基準値グラフ.js（【群馬】出荷重量計測表 ＞ メニュー「基準値グラフ」→「グラフを作り直す」）の
+// シートに触らない関数を Node で確かめる。
+// 形は 2026-12-15 にユーザーが実物から読んだ「基準値_考察」タブ（gid 478679182）に合わせている：
+//   F1〜AB1 に手入力の日付（11/23〜12/15）、3〜25行目に商品ごとの重さ、C列が基準値
+//   63行目：表示する日付（G63・L63…5列おき）、64行目：見出し、65〜87行目：値（G65〜K65 の ARRAYFORMULA が広がる）
+//   F64〜F87：商品名＋基準値のラベル（グラフの縦軸）
+//   グラフは10個。横向きの積み上げ棒。どれも 63〜87行目の5列のかたまり1つずつを使う。幅 460px、31行目あたりに横1行
+// グラフの設定（spec）は Sheets API の EmbeddedChart の形（basicChart・domains・series・sourceRange.sources の GridRange）
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const SRC = path.join(__dirname, '../../gas/gunma-weight/live/基準値グラフ.js');
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(SRC, 'utf8') + '\nthis.KJ = KJ;', ctx);
+
+let pass = 0;
+let fail = 0;
+function check(name, ok, detail) {
+  if (ok) { pass++; console.log('OK  ' + name); } else { fail++; console.log('NG  ' + name + (detail !== undefined ? '  → ' + JSON.stringify(detail) : '')); }
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// vm の中で作った日付（instanceof Date を合わせるため）
+const D = (y, m, d) => vm.runInContext(`new Date(${y},${m - 1},${d})`, ctx);
+
+const SHEET_ID = 478679182;
+const OTHER_ID = 725389326; // 集計表
+
+// ---------- 列の名前・日数 ----------
+check('列の名前：6→F、72→BT、27→AA、371→NG', eq([6, 72, 27, 371].map(ctx.kjColLetter_), ['F', 'BT', 'AA', 'NG']));
+
+const p1215 = ctx.kjPlan_(D(2026, 12, 15));
+check('12/15：計測開始から23日目、式は 23＋14＝37 日分、右端は AP 列', p1215.days === 23 && p1215.nCols === 37 && ctx.kjColLetter_(p1215.lastCol) === 'AP', p1215);
+const p1123 = ctx.kjPlan_(D(2026, 11, 23));
+check('11/23（開始日）：1日目、式は15日分', p1123.days === 1 && p1123.nCols === 15, p1123);
+const p1130 = ctx.kjPlan_(D(2027, 11, 30));
+check('1年を超えたら 366 日で止まり、右端は NG 列', p1130.nCols === 366 && ctx.kjColLetter_(p1130.lastCol) === 'NG', p1130);
+
+// ---------- 式 ----------
+const f1 = ctx.kjFormulaF1_(37);
+check('F1：11/23 から今日まで（37日で止める）の SEQUENCE', f1 === '=LET(s,DATE(2026,11,23),n,MAX(1,MIN(TODAY()-s+1,37)),SEQUENCE(1,n,s))', f1);
+const f2 = ctx.kjFormulaF2_('AP');
+check('F2：F1:AP1 の曜日（日〜土）', f2.includes('$F$1:$AP$1') && f2.includes('"日","月","火","水","木","金","土"'), f2);
+const g63 = ctx.kjFormulaG63_('AP', 100);
+check('G63：重さの範囲 F3:AP25 の列ごとに COUNT>0、日付 F1:AP1', g63.includes('BYCOL($F$3:$AP$25,LAMBDA(c,COUNT(c)>0))') && g63.includes('d,$F$1:$AP$1'), g63);
+check('G63：5列おきに k 番目、上限100を超えたら古い日を飛ばす', g63.includes('(COLUMN()-COLUMN($G$63))/5+1+MAX(0,n-100)'), g63);
+
+// 実物の G65 の式（ユーザーが読んだもの）
+const G65 = '=ARRAYFORMULA(LET(w,IF(G$63="",IF(ROW($A$3:$A$25),""),INDEX($F$3:$BT$25,0,MATCH(G$63,$F$1:$BT$1,0))),s,$C$3:$C$25,g,(s="")+(w=""),IF(g,0,IF(w>=s,100,0))))';
+const g65new = ctx.kjRewriteRanges_(G65, 'AP');
+check('G65：$F$3:$BT$25 → $F$3:$AP$25、$F$1:$BT$1 → $F$1:$AP$1', g65new.includes('INDEX($F$3:$AP$25,0,') && g65new.includes('MATCH(G$63,$F$1:$AP$1,0)') && !g65new.includes('$BT$'), g65new);
+check('G65：$A$3:$A$25・$C$3:$C$25 は変えない', g65new.includes('ROW($A$3:$A$25)') && g65new.includes('s,$C$3:$C$25'), g65new);
+check('2回目（$AP$ → $AQ$）も直せる', ctx.kjRewriteRanges_(g65new, 'AQ').includes('INDEX($F$3:$AQ$25,0,'));
+
+const G64 = '=IF(G$63="","",TEXT(G$63,"m/d"))&" 基準値まで(%)"';
+const block = ctx.kjRewriteBlock_(
+  [['=LET(ds,FILTER($F$1:$BT$1,$F$1:$BT$1<>""),c,COUNT($F$1:$BT$1),i,MAX(0,c-10)+1,IF(i>c,"",INDEX(ds,1,i)))', '', '', '', ''],
+    [G64, '=IF(G$63="","",TEXT(G$63,"m/d"))&" 基準値未満(%)"', '', '', ''],
+    [G65, '', '', '', '']],
+  [['', '', '', '', 'メモ'], ['', '', '', '', ''], ['', '', '', '', '']],
+  'AP', 100);
+check('かたまり：G63 は新しい式に入れ替える', block[0][0] === g63, block[0][0]);
+check('かたまり：G64 の見出しの式はそのまま', block[1][0] === G64);
+check('かたまり：G65 は範囲だけ直す', block[2][0] === g65new);
+check('かたまり：式でない値（K63 のメモ）は消さない', block[0][4] === 'メモ');
+
+// ---------- グラフにする日 ----------
+// 1行目：11/23〜12/15 の日付、16列目以降は空（式は37列分）。3〜25行目の重さは数字か ''
+const dates = [];
+for (let i = 0; i < 37; i++) dates.push(i < 23 ? D(2026, 11, 23 + i) : '');
+const weights = [];
+for (let r = 0; r < 23; r++) {
+  const row = [];
+  for (let c = 0; c < 37; c++) row.push('');
+  weights.push(row);
+}
+weights[2][0] = 83.41;   // 11/23 A3
+weights[5][1] = 103.66;  // 11/24 A5
+weights[0][3] = 132.2;   // 11/26 秀M8
+// 11/25 は重さなし（全部 ''）
+weights[14][22] = 238.78; // 12/15 2L6-8
+const pk = ctx.kjPickDates_(dates, weights, 100);
+check('重さが1つでもある日だけ、古い日から順（11/23・11/24・11/26・12/15）', eq(pk.picked.map((p) => p.label), ['11/23', '11/24', '11/26', '12/15']), pk.picked.map((p) => p.label));
+check('重さのない日（11/25）と日付の空の列は入らない', pk.total === 4 && pk.dropped.length === 0);
+
+const many = [];
+const manyW = [[]];
+for (let i = 0; i < 105; i++) { many.push(D(2026, 11, 23 + i)); manyW[0].push(100 + i); }
+const pk2 = ctx.kjPickDates_(many, manyW, 100);
+check('105日あれば、新しい日から100個（いちばん古いのは6日目の11/28）', pk2.total === 105 && pk2.picked.length === 100 && pk2.picked[0].label === '11/28' && pk2.picked[99].label === '3/7', [pk2.picked[0].label, pk2.picked[99].label]);
+check('作らなかった5日は 11/23〜11/27', eq(pk2.dropped.map((p) => p.label), ['11/23', '11/24', '11/25', '11/26', '11/27']));
+
+// ---------- グラフの設定 ----------
+const gr = (sheetId, c0, c1) => ({ sheetId, startRowIndex: 63, endRowIndex: 87, startColumnIndex: c0, endColumnIndex: c1 });
+function makeSpec(blockStart0, title) { // blockStart0：かたまりの始まりの列（0始まり。G＝6）
+  const b = blockStart0;
+  return {
+    title,
+    basicChart: {
+      chartType: 'BAR',
+      stackedType: 'STACKED',
+      legendPosition: 'BOTTOM_LEGEND',
+      headerCount: 1,
+      axis: [{ position: 'BOTTOM_AXIS', title: '%' }, { position: 'LEFT_AXIS' }],
+      domains: [{ domain: { sourceRange: { sources: [gr(SHEET_ID, 5, 6)] } } }], // F64:F87（商品名ラベル）
+      series: [
+        { series: { sourceRange: { sources: [gr(SHEET_ID, b, b + 1)] } }, targetAxis: 'BOTTOM_AXIS', colorStyle: { rgbColor: { green: 0.6, blue: 0.3 } },
+          dataLabel: { type: 'CUSTOM', placement: 'INSIDE_END', customLabelData: { sourceRange: { sources: [gr(SHEET_ID, b + 4, b + 5)] } } } },
+        { series: { sourceRange: { sources: [gr(SHEET_ID, b + 1, b + 2)] } }, targetAxis: 'BOTTOM_AXIS',
+          dataLabel: { type: 'CUSTOM', customLabelData: { sourceRange: { sources: [gr(SHEET_ID, b + 3, b + 4)] } } } },
+        { series: { sourceRange: { sources: [gr(SHEET_ID, b + 2, b + 3)] } }, targetAxis: 'BOTTOM_AXIS', colorStyle: { rgbColor: { red: 0.9 } } },
+      ],
+    },
+    hiddenDimensionStrategy: 'SKIP_HIDDEN_ROWS_AND_COLUMNS',
+  };
+}
+const spec1 = makeSpec(6, '12/6 基準値との差');
+check('見本のかたまり：G列から始まる → 7', ctx.kjBlockStartCol_(spec1, SHEET_ID) === 7);
+check('3つ目のかたまり（Q列から）→ 17', ctx.kjBlockStartCol_(makeSpec(16, ''), SHEET_ID) === 17);
+
+const shifted = ctx.kjShiftSpec_(spec1, SHEET_ID, 10);
+check('ずらす：系列 G→Q（+10列）', shifted.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 16 && shifted.basicChart.series[0].series.sourceRange.sources[0].endColumnIndex === 17);
+check('ずらす：データラベル（K列の重量）も +10列', shifted.basicChart.series[0].dataLabel.customLabelData.sourceRange.sources[0].startColumnIndex === 20);
+check('ずらす：縦軸の商品名（F列）は動かさない', shifted.basicChart.domains[0].domain.sourceRange.sources[0].startColumnIndex === 5);
+check('ずらす：色・凡例・積み上げ・軸はそのまま', eq(shifted.basicChart.series[2].colorStyle, spec1.basicChart.series[2].colorStyle) && shifted.basicChart.legendPosition === 'BOTTOM_LEGEND' && shifted.basicChart.stackedType === 'STACKED' && eq(shifted.basicChart.axis, spec1.basicChart.axis));
+check('ずらす：見本そのものは変えない', spec1.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 6);
+const other = makeSpec(6, '');
+other.basicChart.series[0].series.sourceRange.sources[0].sheetId = OTHER_ID;
+check('ずらす：ほかのタブ（集計表）を指す範囲は動かさない', ctx.kjShiftSpec_(other, SHEET_ID, 10).basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 6);
+
+check('タイトルの日付を置き換える', ctx.kjRetitle_('12/6 基準値との差', '11/23') === '11/23 基準値との差');
+check('タイトルに日付がなければそのまま', ctx.kjRetitle_('基準値との差', '11/23') === '基準値との差');
+
+// ---------- 並べ方 ----------
+// 列の幅：A 120、B〜E 60、F 180、G から右 100（1始まり）
+const widths = [null, 120, 60, 60, 60, 60, 180];
+for (let c = 7; c <= 600; c++) widths.push(100);
+const P = (col, offX) => ({ col, row: 31, offX, offY: 5, w: 460, h: 300 });
+
+// (1) 3列ごと・同じずらし量（グラフ幅 460 より間隔 300 が狭く、少しずつ重なる）
+const colPos = [];
+for (let i = 0; i < 10; i++) colPos.push(P(7 + 3 * i, 10));
+const lc = ctx.kjDetectLayout_(colPos, widths);
+check('並べ方：同じずらし量で3列ごと → 列の決まり', lc.mode === 'col' && lc.dc === 3 && lc.offX === 10 && lc.col0 === 7 && lc.row === 31 && lc.w === 460 && lc.h === 300, lc);
+const k12 = ctx.kjPosition_(lc, 12, widths);
+check('列の決まり：12個目は G＋33列（AN 列）・ずらし10px・31行目', k12.col === 40 && k12.offX === 10 && k12.row === 31 && k12.offY === 5, k12);
+
+// (2) 列はばらばらだが、左端が 350px ずつ
+const pxPos = [P(7, 0), P(10, 50), P(14, 0), P(17, 50)];
+const lp = ctx.kjDetectLayout_(pxPos, widths);
+check('並べ方：左端が 350px ずつ → ピクセルの決まり', lp.mode === 'px' && lp.dx === 350, lp);
+const left7 = 120 + 60 * 4 + 180; // G列の左端 540px
+check('ピクセルの決まり：1つ目の左端は G列の左端', lp.x0 === left7);
+const k5 = ctx.kjPosition_(lp, 5, widths);
+check('ピクセルの決まり：5個目は 540＋1400＝1940px → U列（左端1940px）の0px', k5.col === 21 && k5.offX === 0, k5);
+
+// (3) 決まりが読み取れない → 1つ目と2つ目のずれ
+const odd = [P(7, 0), P(10, 0), P(15, 30), P(16, 0)];
+const lo = ctx.kjDetectLayout_(odd, widths);
+check('並べ方：決まりが読み取れない → 1つ目と2つ目のずれ（300px）', lo.mode === 'px-first2' && lo.dx === 300, lo);
+
+// ---------- グラフを作る要求 ----------
+const reqs = ctx.kjBuildChartRequests_({
+  spec: spec1, tplBlockCol: 7, sheetId: SHEET_ID, layout: lc, widths,
+  labels: ['11/23', '11/24', '11/26'], deleteIds: [111, 222],
+});
+check('要求：先に今のグラフを全部消す（2個）', reqs.length === 5 && reqs[0].deleteEmbeddedObject.objectId === 111 && reqs[1].deleteEmbeddedObject.objectId === 222);
+const adds = reqs.slice(2).map((r) => r.addChart.chart);
+check('要求：古い日から順に作る（後から作るほど上に重なる）', eq(adds.map((c) => c.spec.title), ['11/23 基準値との差', '11/24 基準値との差', '11/26 基準値との差']));
+check('要求：k 番目はかたまり k（G・L・Q 列）を使う', eq(adds.map((c) => c.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex), [6, 11, 16]));
+check('要求：縦軸の商品名はどれも F列', adds.every((c) => c.spec.basicChart.domains[0].domain.sourceRange.sources[0].startColumnIndex === 5));
+const ov = adds.map((c) => c.position.overlayPosition);
+check('要求：置き場所は G・J・M 列、31行目、ずらし 10px・5px、大きさ 460×300', eq(ov.map((o) => o.anchorCell.columnIndex), [6, 9, 12]) && ov.every((o) => o.anchorCell.rowIndex === 30 && o.offsetXPixels === 10 && o.offsetYPixels === 5 && o.widthPixels === 460 && o.heightPixels === 300 && o.anchorCell.sheetId === SHEET_ID));
+// 見本が2つ目のかたまり（L列）を使っていた場合も、k 番目はかたまり k になる
+const reqs2 = ctx.kjBuildChartRequests_({ spec: makeSpec(11, ''), tplBlockCol: 12, sheetId: SHEET_ID, layout: lc, widths, labels: ['11/23'], deleteIds: [] });
+check('見本が L列のかたまりでも、1つ目は G列から', reqs2[0].addChart.chart.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 6);
+
+console.log(`\n${pass} OK / ${fail} NG`);
+process.exit(fail ? 1 : 0);
