@@ -3,6 +3,9 @@ function onOpen() {
   ui.createMenu('データベースにCSVインポート')
     .addItem('フォルダ内のCSVをインポートv2', 'importCSVFromFolderver2')
     .addToUi();
+  ui.createMenu('◆基準値グラフ')
+    .addItem('グラフを作り直す', 'rebuildKijunCharts')
+    .addToUi();
 }
 
 // フィルタを「すべて表示」にリセットする
