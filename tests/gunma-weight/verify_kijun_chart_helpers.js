@@ -27,31 +27,68 @@ const D = (y, m, d) => vm.runInContext(`new Date(${y},${m - 1},${d})`, ctx);
 const SHEET_ID = 478679182;
 const OTHER_ID = 725389326; // 集計表
 
-// ---------- 列の名前・日数 ----------
+// ---------- 列の名前 ----------
 check('列の名前：6→F、72→BT、27→AA、371→NG', eq([6, 72, 27, 371].map(ctx.kjColLetter_), ['F', 'BT', 'AA', 'NG']));
+check('スクリプトに日付を自動で並べる式（SEQUENCE・MAP）が残っていない', !/SEQUENCE|kjFormulaF1_|kjFormulaF2_|TODAY\(\)/.test(fs.readFileSync(SRC, 'utf8')));
 
-const p1215 = ctx.kjPlan_(D(2026, 12, 15));
-check('12/15：計測開始から23日目、式は 23＋14＝37 日分、右端は AP 列', p1215.days === 23 && p1215.nCols === 37 && ctx.kjColLetter_(p1215.lastCol) === 'AP', p1215);
-const p1123 = ctx.kjPlan_(D(2026, 11, 23));
-check('11/23（開始日）：1日目、式は15日分', p1123.days === 1 && p1123.nCols === 15, p1123);
-const p1130 = ctx.kjPlan_(D(2027, 11, 30));
-check('1年を超えたら 366 日で止まり、右端は NG 列', p1130.nCols === 366 && ctx.kjColLetter_(p1130.lastCol) === 'NG', p1130);
+// ---------- 範囲の右端（1行目は手入力） ----------
+// 1行目を F列から読んだ値。F〜AB に 11/23〜12/15 を手入力（実物と同じ）、その右は空
+const row1 = [];
+for (let i = 0; i < 23; i++) row1.push(D(2026, 11, 23 + i));
+for (let i = 0; i < 49; i++) row1.push(''); // AC〜BT は空
+const e1 = ctx.kjFindRightEdge_(row1, 6);
+check('手入力の 11/23〜12/15（F〜AB）→ 右端は AB 列・12/15', ctx.kjColLetter_(e1.lastCol) === 'AB' && e1.lastDate.getDate() === 15 && e1.ignored.length === 0, [e1.lastCol, e1.ignored]);
+
+// 途中に空いた列（AC〜AE）と、日付でない値（AF に「予備」・AG に数字 5）があり、AH に 12/20
+const row2 = row1.slice(0, 23).concat(['', '', '', '予備', 5, D(2026, 12, 20), '', '']);
+const e2 = ctx.kjFindRightEdge_(row2, 6);
+check('空いた列は飛ばし、いちばん右の日付（AH・12/20）が右端', ctx.kjColLetter_(e2.lastCol) === 'AH' && e2.lastDate.getDate() === 20, e2.lastCol);
+check('日付でない値（AF「予備」・AG 5）は右端に使わず、場所を返す', eq(e2.ignored.map((x) => ctx.kjColLetter_(x.col) + x.row + ':' + x.value), ['AF1:予備', 'AG1:5']));
+check('日付でない値の場所を画面用に並べる', ctx.kjPlaces_(e2.ignored) === 'AF1（予備）、AG1（5）', ctx.kjPlaces_(e2.ignored));
+
+// いちばん右が日付でない値でも、右端はその左の日付
+const e3 = ctx.kjFindRightEdge_(row1.slice(0, 23).concat(['メモ']), 6);
+check('いちばん右が「メモ」なら、右端は AB（12/15）', ctx.kjColLetter_(e3.lastCol) === 'AB');
+
+// BT より右（CB 列＝80列目）に日付がある
+const row4 = [];
+for (let c = 6; c <= 80; c++) row4.push(c === 6 ? D(2026, 11, 23) : (c === 80 ? D(2027, 2, 10) : ''));
+const e4 = ctx.kjFindRightEdge_(row4, 6);
+check('BT より右の CB 列に日付 → 右端は CB（決め打ちの BT で切らない）', ctx.kjColLetter_(e4.lastCol) === 'CB' && e4.lastDate.getMonth() === 1, e4.lastCol);
+
+check('1行目に日付が1つもない → 右端なし', ctx.kjFindRightEdge_(['', '見出し', ''], 6).lastCol === 0);
+
+// ---------- 3〜25行目：空いたセルにだけ式 ----------
+// G〜I の3列 × 3〜25行目。G はもう式がある、H は空（ただし H10 に手入力 98.2）、I は全部空
+const F5 = '=LET(h,MATCH("商品名(パック重量)",\'集計表\'!$A:$A,0),r,h+MATCH($A5,INDEX(\'集計表\'!$A:$A,h+1):INDEX(\'集計表\'!$A:$A,ROWS(\'集計表\'!$A:$A)),0),c,MATCH(G$1,INDEX(\'集計表\'!$1:$1000,h,0),0),v,INDEX(\'集計表\'!$1:$1000,r,c),IFERROR(IF(v="","",v),""))';
+const fF = [];
+const fV = [];
+for (let r = 0; r < 23; r++) {
+  fF.push([F5, '', '']);
+  fV.push([r === 2 ? 103.66 : '', r === 7 ? 98.2 : '', '']);
+}
+const plan = ctx.kjFillPlan_(fF, fV, 3, 7);
+check('式が入っている列（G）には何もしない', plan.segments.every((s) => s.col !== 7));
+check('H：手入力の H10 を避けて、H3〜H9・H11〜H25 の2つに分けて式を入れる', eq(plan.segments.filter((s) => s.col === 8).map((s) => [s.row, s.len]), [[3, 7], [11, 15]]), plan.segments);
+check('I：全部空いているので I3〜I25 にまとめて入れる', eq(plan.segments.filter((s) => s.col === 9).map((s) => [s.row, s.len]), [[3, 23]]));
+check('手で入れた値（H10 の 98.2）は上書きせず、場所を返す', plan.manual.length === 1 && ctx.kjPlaces_(plan.manual) === 'H10（98.2）', plan.manual);
+check('式の結果の値（G5 の 103.66）は手入力と数えない', !plan.manual.some((m) => m.col === 7));
+const many21 = [];
+for (let i = 0; i < 25; i++) many21.push({ row: 3 + (i % 23), col: 8, value: i });
+check('手入力の場所が多いときは20か所まで出して「ほか」', /ほか 5 か所$/.test(ctx.kjPlaces_(many21)));
 
 // ---------- 式 ----------
-const f1 = ctx.kjFormulaF1_(37);
-check('F1：11/23 から今日まで（37日で止める）の SEQUENCE', f1 === '=LET(s,DATE(2026,11,23),n,MAX(1,MIN(TODAY()-s+1,37)),SEQUENCE(1,n,s))', f1);
-const f2 = ctx.kjFormulaF2_('AP');
-check('F2：F1:AP1 の曜日（日〜土）', f2.includes('$F$1:$AP$1') && f2.includes('"日","月","火","水","木","金","土"'), f2);
-const g63 = ctx.kjFormulaG63_('AP', 100);
-check('G63：重さの範囲 F3:AP25 の列ごとに COUNT>0、日付 F1:AP1', g63.includes('BYCOL($F$3:$AP$25,LAMBDA(c,COUNT(c)>0))') && g63.includes('d,$F$1:$AP$1'), g63);
+const g63 = ctx.kjFormulaG63_('AB', 100);
+check('G63：日付 F1:AB1、重さ F3:AB25（右端は1行目から決めた列）', g63.includes('d,$F$1:$AB$1') && g63.includes('BYCOL($F$3:$AB$25,LAMBDA(c,COUNT(c)>0))'), g63);
+check('G63：1行目が数値（日付）の列だけ。空いた列・文字は落とす', g63.includes('FILTER(d,ISNUMBER(d),BYCOL('), g63);
 check('G63：5列おきに k 番目、上限100を超えたら古い日を飛ばす', g63.includes('(COLUMN()-COLUMN($G$63))/5+1+MAX(0,n-100)'), g63);
 
 // 実物の G65 の式（ユーザーが読んだもの）
 const G65 = '=ARRAYFORMULA(LET(w,IF(G$63="",IF(ROW($A$3:$A$25),""),INDEX($F$3:$BT$25,0,MATCH(G$63,$F$1:$BT$1,0))),s,$C$3:$C$25,g,(s="")+(w=""),IF(g,0,IF(w>=s,100,0))))';
-const g65new = ctx.kjRewriteRanges_(G65, 'AP');
-check('G65：$F$3:$BT$25 → $F$3:$AP$25、$F$1:$BT$1 → $F$1:$AP$1', g65new.includes('INDEX($F$3:$AP$25,0,') && g65new.includes('MATCH(G$63,$F$1:$AP$1,0)') && !g65new.includes('$BT$'), g65new);
+const g65new = ctx.kjRewriteRanges_(G65, 'AB');
+check('G65：$F$3:$BT$25 → $F$3:$AB$25、$F$1:$BT$1 → $F$1:$AB$1', g65new.includes('INDEX($F$3:$AB$25,0,') && g65new.includes('MATCH(G$63,$F$1:$AB$1,0)') && !g65new.includes('$BT$'), g65new);
 check('G65：$A$3:$A$25・$C$3:$C$25 は変えない', g65new.includes('ROW($A$3:$A$25)') && g65new.includes('s,$C$3:$C$25'), g65new);
-check('2回目（$AP$ → $AQ$）も直せる', ctx.kjRewriteRanges_(g65new, 'AQ').includes('INDEX($F$3:$AQ$25,0,'));
+check('2回目（右端が CB に広がった）も直せる', ctx.kjRewriteRanges_(g65new, 'CB').includes('INDEX($F$3:$CB$25,0,'));
 
 const G64 = '=IF(G$63="","",TEXT(G$63,"m/d"))&" 基準値まで(%)"';
 const block = ctx.kjRewriteBlock_(
@@ -59,22 +96,21 @@ const block = ctx.kjRewriteBlock_(
     [G64, '=IF(G$63="","",TEXT(G$63,"m/d"))&" 基準値未満(%)"', '', '', ''],
     [G65, '', '', '', '']],
   [['', '', '', '', 'メモ'], ['', '', '', '', ''], ['', '', '', '', '']],
-  'AP', 100);
+  'AB', 100);
 check('かたまり：G63 は新しい式に入れ替える', block[0][0] === g63, block[0][0]);
 check('かたまり：G64 の見出しの式はそのまま', block[1][0] === G64);
 check('かたまり：G65 は範囲だけ直す', block[2][0] === g65new);
 check('かたまり：式でない値（K63 のメモ）は消さない', block[0][4] === 'メモ');
 
 // ---------- グラフにする日 ----------
-// 1行目：11/23〜12/15 の日付、16列目以降は空（式は37列分）。3〜25行目の重さは数字か ''
-const dates = [];
-for (let i = 0; i < 37; i++) dates.push(i < 23 ? D(2026, 11, 23 + i) : '');
-const weights = [];
-for (let r = 0; r < 23; r++) {
-  const row = [];
-  for (let c = 0; c < 37; c++) row.push('');
-  weights.push(row);
-}
+// 1行目：F〜AB に手入力の 11/23〜12/15（右端 AB まで読む）。3〜25行目の重さは数字か ''
+const dates = row1.slice(0, 23);
+const blankW = (n) => {
+  const w = [];
+  for (let r = 0; r < 23; r++) { const row = []; for (let c = 0; c < n; c++) row.push(''); w.push(row); }
+  return w;
+};
+const weights = blankW(23);
 weights[2][0] = 83.41;   // 11/23 A3
 weights[5][1] = 103.66;  // 11/24 A5
 weights[0][3] = 132.2;   // 11/26 秀M8
@@ -82,7 +118,17 @@ weights[0][3] = 132.2;   // 11/26 秀M8
 weights[14][22] = 238.78; // 12/15 2L6-8
 const pk = ctx.kjPickDates_(dates, weights, 100);
 check('重さが1つでもある日だけ、古い日から順（11/23・11/24・11/26・12/15）', eq(pk.picked.map((p) => p.label), ['11/23', '11/24', '11/26', '12/15']), pk.picked.map((p) => p.label));
-check('重さのない日（11/25）と日付の空の列は入らない', pk.total === 4 && pk.dropped.length === 0);
+check('重さのない日（11/25）は入らない', pk.total === 4 && pk.dropped.length === 0);
+
+// 途中に空いた列・日付でない値がある1行目（row2：…AB 12/15、AC〜AE 空、AF「予備」、AG 5、AH 12/20）。
+// AF・AG の列に手で重さを入れていても、日付でないので使わない。AH（12/20）は手入力の重さ 210.5 だけでも入る
+const w2 = blankW(row2.length);
+w2[14][22] = 238.78;  // AB 12/15
+w2[3][26] = 99.9;     // AF（「予備」）に手入力
+w2[3][27] = 88.8;     // AG（5）に手入力
+w2[10][28] = 210.5;   // AH 12/20 に手入力
+const pk3 = ctx.kjPickDates_(row2, w2, 100);
+check('空いた列・日付でない列は飛ばし、12/15 の次は 12/20', eq(pk3.picked.map((p) => p.label).slice(-2), ['12/15', '12/20']) && pk3.total === 2, pk3.picked.map((p) => p.label));
 
 const many = [];
 const manyW = [[]];

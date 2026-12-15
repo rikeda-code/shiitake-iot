@@ -3,7 +3,9 @@
 // 1. 1回目だけ：基準値_考察 を複製して「基準値_考察_バックアップ_1215」を作り、値だけにして隠す
 // 2. 1回目だけ：今のグラフのうち、いちばん左のかたまりを使うものを見本として、隠しタブ「基準値_考察_ひな形」に置く。
 //    今のグラフの並べ方の決まり（置き場所・ずらし量・大きさ）もそこに残す。2回目からは、このタブの見本と決まりを使う
-// 3. F1 に 11/23 から今日までの日付、F2 に曜日の式を入れる。3〜25行目の重さの式を、日付の右端まで広げる
+// 3. 1行目・2行目（日付・曜日）は手入力のまま。スクリプトは書き込まない。
+//    範囲の右端＝1行目の F列から右で、いちばん右に日付が入っている列。日付でない値は無視、途中の空いた列は飛ばす
+//    3〜25行目：右端の列まで、式も値も入っていないセルにだけ F列の重さの式を入れる（手で入れた値・右端より右の式は残す）
 // 4. 63〜87行目：重さが1つでも入っている日を、古い日から順に k 番目のかたまりへ入れる（日の数だけかたまりを作る）
 // 5. 基準値_考察 のグラフを全部消し、日の数だけ、古い日から順に作る（後から作ったものが上に重なる）
 //
@@ -13,10 +15,8 @@ const KJ = {
   SHEET: '基準値_考察',
   TEMPLATE_SHEET: '基準値_考察_ひな形',
   BACKUP_SHEET: '基準値_考察_バックアップ_1215',
-  START: { y: 2026, m: 11, d: 23 }, // 計測開始日
-  MAX_DAYS: 366,     // 1行目に並べる日数の上限（1年分）
-  BUFFER_DAYS: 14,   // 重さの式は「今日まで＋この日数」だけ置く（計算を軽くするため）
   MAX_CHARTS: 100,   // グラフの数の上限。超えたら新しい日から100個
+  MAX_LIST: 20,      // 結果の画面に出す場所の数（手入力の値・日付でない値）
   DATE_COL: 6,       // F列：日付の並びの始まり
   WEIGHT_TOP: 3,     // 重さの行（3〜25行目）
   WEIGHT_BOTTOM: 25,
@@ -71,32 +71,35 @@ function kjRebuild_(now) {
   }
   sh.activate();
 
-  // 3. 日付・曜日・重さの式
-  const plan = kjPlan_(now);
-  const lastL = kjColLetter_(plan.lastCol);
+  // 3. 範囲の右端（1行目の手入力の日付から）と、重さの式
+  let maxCol = sh.getMaxColumns();
+  const edge = kjFindRightEdge_(sh.getRange(1, KJ.DATE_COL, 1, maxCol - KJ.DATE_COL + 1).getValues()[0], KJ.DATE_COL);
+  if (!edge.lastCol) throw new Error('1行目の F列から右に日付がありません。日付を入れてから押してください。');
+  const lastL = kjColLetter_(edge.lastCol);
   const block1 = sh.getRange(KJ.BLOCK_TOP, KJ.BLOCK_COL, KJ.BLOCK_FORMULA_BOTTOM - KJ.BLOCK_TOP + 1, KJ.BLOCK_W);
   const blockFormulas = block1.getFormulas();
   const blockValues = block1.getValues();
-  kjEnsureColumns_(sh, plan.lastCol);
-  let maxCol = sh.getMaxColumns();
-
-  sh.getRange(1, KJ.DATE_COL + 1, 2, maxCol - KJ.DATE_COL).clearContent(); // G1・G2 から右の手入力を消す
-  sh.getRange(1, KJ.DATE_COL).setFormula(kjFormulaF1_(plan.nCols));
-  sh.getRange(2, KJ.DATE_COL).setFormula(kjFormulaF2_(lastL));
-  sh.getRange(1, KJ.DATE_COL, 1, plan.nCols).setNumberFormat('m/d');
 
   const wRows = KJ.WEIGHT_BOTTOM - KJ.WEIGHT_TOP + 1;
-  if (maxCol > plan.lastCol) sh.getRange(KJ.WEIGHT_TOP, plan.lastCol + 1, wRows, maxCol - plan.lastCol).clearContent();
-  if (plan.lastCol > KJ.DATE_COL) {
+  let fill = { segments: [], manual: [] };
+  if (edge.lastCol > KJ.DATE_COL) {
+    const nRight = edge.lastCol - KJ.DATE_COL;
     const src = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, 1);
-    const dst = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL + 1, wRows, plan.lastCol - KJ.DATE_COL);
-    src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
-    dst.setNumberFormats(kjRepeatCols_(src.getNumberFormats(), plan.lastCol - KJ.DATE_COL));
+    const srcR1C1 = src.getFormulasR1C1();
+    const srcFmt = src.getNumberFormats();
+    const tgt = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL + 1, wRows, nRight);
+    fill = kjFillPlan_(tgt.getFormulas(), tgt.getValues(), KJ.WEIGHT_TOP, KJ.DATE_COL + 1);
+    fill.segments.forEach((s) => {
+      const i = s.row - KJ.WEIGHT_TOP;
+      const r = sh.getRange(s.row, s.col, s.len, 1);
+      r.setFormulasR1C1(srcR1C1.slice(i, i + s.len));
+      r.setNumberFormats(srcFmt.slice(i, i + s.len));
+    });
   }
   SpreadsheetApp.flush();
 
   // どの日をグラフにするか（63行目の式と同じ決め方）
-  const nCols = plan.lastCol - KJ.DATE_COL + 1;
+  const nCols = edge.lastCol - KJ.DATE_COL + 1;
   const dateRow = sh.getRange(1, KJ.DATE_COL, 1, nCols).getValues()[0];
   const weights = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, nCols).getValues();
   const pick = kjPickDates_(dateRow, weights, KJ.MAX_CHARTS);
@@ -132,7 +135,8 @@ function kjRebuild_(now) {
     });
   }
   if (mismatch.length) {
-    throw new Error('63行目の日付が、スクリプトの数えた日と合いません（' + mismatch.join('、') + '）。グラフは作っていません。');
+    throw new Error('63行目の日付が、スクリプトの数えた日と合いません（' + mismatch.join('、') + '）。グラフは作っていません。' +
+      (edge.ignored.length ? '\n1行目に日付でない値があります：' + kjPlaces_(edge.ignored) + '。数字の場合、その列に重さがあると式は日付として数えるので、消すか日付にしてください。' : ''));
   }
 
   // 5. グラフ
@@ -171,7 +175,16 @@ function kjRebuild_(now) {
       : '注意：グラフの並び順が日付の順になっていません。重なり方を画面で確かめてください。');
     if (after.length !== n) lines.push('注意：作るはずのグラフは ' + n + ' 個でしたが、' + after.length + ' 個あります。');
   }
-  lines.push('1行目の日付：' + kjLabel_(kjStartDate_()) + ' 〜（式は ' + plan.nCols + ' 日分、' + lastL + ' 列まで）');
+  lines.push('使った範囲の右端：' + lastL + ' 列（' + kjLabel_(edge.lastDate) + '）');
+  if (fill.segments.length) {
+    lines.push('3〜25行目の空いていたセル ' + fill.segments.reduce((s, x) => s + x.len, 0) + ' 個に、重さの式を入れました。');
+  }
+  if (fill.manual.length) {
+    lines.push('3〜25行目に手で入れた値があったので、上書きしていません：' + kjPlaces_(fill.manual) + '。');
+  }
+  if (edge.ignored.length) {
+    lines.push('1行目の日付でない値は使っていません：' + kjPlaces_(edge.ignored) + '。');
+  }
   lines.push('このタブのセル：' + sh.getMaxRows() + ' 行 × ' + sh.getMaxColumns() + ' 列 ＝ ' + (sh.getMaxRows() * sh.getMaxColumns()).toLocaleString() + ' セル');
   return lines.concat(notes).join('\n');
 }
@@ -251,16 +264,48 @@ function kjColumnWidths_(ssId, sheetName) {
 
 // ---------- ここから下は、シートに触らない関数（tests/gunma-weight で確かめる） ----------
 
-function kjStartDate_() {
-  return new Date(KJ.START.y, KJ.START.m - 1, KJ.START.d);
+// 範囲の右端：1行目の startCol から右（row1[0] が startCol）で、いちばん右に日付が入っている列。
+// 日付でない値（文字・数字）は右端にも日付にも使わず、場所を返す。空いた列はそのまま飛ばす
+function kjFindRightEdge_(row1, startCol) {
+  let lastCol = 0;
+  let lastDate = null;
+  const ignored = [];
+  row1.forEach((v, i) => {
+    if (v instanceof Date) { lastCol = startCol + i; lastDate = v; return; }
+    if (v !== '' && v !== null) ignored.push({ row: 1, col: startCol + i, value: v });
+  });
+  return { lastCol: lastCol, lastDate: lastDate, ignored: ignored };
 }
 
-// 今日までの日数と、式を置く右端の列
-function kjPlan_(now) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Math.round((today - kjStartDate_()) / 86400000) + 1;
-  const nCols = Math.min(KJ.MAX_DAYS, Math.max(1, days + KJ.BUFFER_DAYS));
-  return { days: days, nCols: nCols, lastCol: KJ.DATE_COL + nCols - 1 };
+// 3〜25行目：式も値も入っていないセルだけに式を入れる。列ごとに、続けて空いている行をまとめる。
+// 手で入れた値（式でない値）は上書きせず、場所を返す
+function kjFillPlan_(formulas, values, topRow, leftCol) {
+  const segments = [];
+  const manual = [];
+  const nRows = formulas.length;
+  const nCols = nRows ? formulas[0].length : 0;
+  for (let c = 0; c < nCols; c++) {
+    let start = -1;
+    for (let r = 0; r <= nRows; r++) {
+      const empty = r < nRows && !formulas[r][c] && (values[r][c] === '' || values[r][c] === null);
+      if (r < nRows && !formulas[r][c] && !empty) manual.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
+      if (empty && start < 0) start = r;
+      if (!empty && start >= 0) {
+        segments.push({ row: topRow + start, col: leftCol + c, len: r - start });
+        start = -1;
+      }
+    }
+  }
+  return { segments: segments, manual: manual };
+}
+
+// 「AB5（98.2）、AC7（…）」のように場所を並べる（多いときは先頭だけ）
+function kjPlaces_(list) {
+  const shown = list.slice(0, KJ.MAX_LIST).map((p) => {
+    const v = p.value instanceof Date ? kjLabel_(p.value) : String(p.value);
+    return kjColLetter_(p.col) + p.row + '（' + v + '）';
+  });
+  return shown.join('、') + (list.length > KJ.MAX_LIST ? ' ほか ' + (list.length - KJ.MAX_LIST) + ' か所' : '');
 }
 
 function kjColLetter_(n) {
@@ -273,21 +318,12 @@ function kjColLetter_(n) {
   return s;
 }
 
-// F1：11/23 から今日まで（式を置いた列の数まで）
-function kjFormulaF1_(nCols) {
-  const s = KJ.START;
-  return '=LET(s,DATE(' + s.y + ',' + s.m + ',' + s.d + '),n,MAX(1,MIN(TODAY()-s+1,' + nCols + ')),SEQUENCE(1,n,s))';
-}
-
-// F2：曜日
-function kjFormulaF2_(lastL) {
-  return '=MAP($F$1:$' + lastL + '$1,LAMBDA(d,IF(d="","",CHOOSE(WEEKDAY(d),"日","月","火","水","木","金","土"))))';
-}
-
-// G63：重さが1つでも入っている日のうち、k 番目（上限を超えたら新しい日から max 個）
+// G63：1行目が日付（数値）で、重さが1つでも入っている日のうち、k 番目（上限を超えたら新しい日から max 個）
+//   空いた列・文字の列は ISNUMBER で落ちる
 function kjFormulaG63_(lastL, max) {
-  return '=LET(d,$F$1:$' + lastL + '$1,ok,BYCOL($F$3:$' + lastL + '$25,LAMBDA(c,COUNT(c)>0))*(d<>""),' +
-    'ds,IFERROR(FILTER(d,ok),""),n,IF(INDEX(ds,1,1)="",0,COLUMNS(ds)),' +
+  return '=LET(d,$F$1:$' + lastL + '$1,' +
+    'ds,IFERROR(FILTER(d,ISNUMBER(d),BYCOL($F$3:$' + lastL + '$25,LAMBDA(c,COUNT(c)>0))),""),' +
+    'n,IF(INDEX(ds,1,1)="",0,COLUMNS(ds)),' +
     'k,(COLUMN()-COLUMN($G$63))/5+1+MAX(0,n-' + max + '),IF(k>n,"",INDEX(ds,1,k)))';
 }
 
