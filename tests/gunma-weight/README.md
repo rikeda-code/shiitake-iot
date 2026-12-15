@@ -6,6 +6,7 @@
 - clasp は PowerShell で動かします（Git Bash だと「Content directory is a symlink」で止まります）
 - `.clasp.json`・`.clasprc.json` はコミットしません（.gitignore に入っています）
 - deploy はいりません（シートに付いたスクリプトなので push で反映されます）
+- `基準値グラフ.js` はいなべ（`gas/inabe-weight/live/基準値グラフ.js`）と同じ中身です。直すときは両方を同じに直します（同じかどうかは `tests/inabe-weight/verify_kijun_chart_inabe.js` が確かめます）
 
 テストは Node で動かします。実際のスプレッドシートには読み書きしません。
 

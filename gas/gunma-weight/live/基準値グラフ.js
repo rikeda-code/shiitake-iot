@@ -1,6 +1,8 @@
-// 「基準値_考察」タブのグラフを作り直す（メニュー「基準値グラフ」→「グラフを作り直す」）
+// 「基準値_考察」タブのグラフを作り直す（メニュー「◆基準値グラフ」→「グラフを作り直す」）
+// 群馬（gas/gunma-weight/live/）といなべ（gas/inabe-weight/live/）で、同じ中身のファイルを使う。拠点ごとに変えるところは無い
 //
-// 1. 1回目だけ：基準値_考察 を複製して「基準値_考察_バックアップ_1215」を作り、値だけにして隠す
+// 1. 1回目だけ：基準値_考察 を複製して「基準値_考察_バックアップ_MMDD」（1回目に押した日）を作り、値だけにして隠す。
+//    「基準値_考察_バックアップ_」で始まるタブがもうあれば作らない（群馬は 2026-12-15 に作った「…_1215」がある）
 // 2. 1回目だけ：今のグラフのうち、いちばん左のかたまりを使うものを見本として、隠しタブ「基準値_考察_ひな形」に置く。
 //    今のグラフの並べ方の決まり（置き場所・ずらし量・大きさ）もそこに残す。2回目からは、このタブの見本と決まりを使う
 // 3. 1行目・2行目（日付・曜日）は手入力のまま。スクリプトは書き込まない。
@@ -17,7 +19,7 @@
 const KJ = {
   SHEET: '基準値_考察',
   TEMPLATE_SHEET: '基準値_考察_ひな形',
-  BACKUP_SHEET: '基準値_考察_バックアップ_1215',
+  BACKUP_PREFIX: '基準値_考察_バックアップ_', // 後ろに1回目に押した日（MMDD）を付ける
   MAX_CHARTS: 100,   // グラフの数の上限。超えたら新しい日から100個
   MAX_LIST: 20,      // 結果の画面に出す場所の数（手入力の値・日付でない値）
   DATE_COL: 6,       // F列：日付の並びの始まり
@@ -63,9 +65,10 @@ function kjRebuild_(now) {
   const notes = [];
 
   // 1. バックアップ（1回目だけ）
-  if (!ss.getSheetByName(KJ.BACKUP_SHEET)) {
-    kjMakeBackup_(ss, sh);
-    notes.push('元に戻す用に「' + KJ.BACKUP_SHEET + '」（値だけ・隠しタブ）を作りました。');
+  if (!kjFindBackup_(ss.getSheets().map((x) => x.getName()), KJ.BACKUP_PREFIX)) {
+    const name = kjBackupName_(KJ.BACKUP_PREFIX, now);
+    kjMakeBackup_(ss, sh, name);
+    notes.push('元に戻す用に「' + name + '」（値だけ・隠しタブ）を作りました。');
   }
 
   // 2. 見本（1回目だけ作る。今のグラフを消す前に読む）
@@ -222,9 +225,9 @@ function kjRebuild_(now) {
 
 // ---------- バックアップ・見本 ----------
 
-function kjMakeBackup_(ss, sh) {
+function kjMakeBackup_(ss, sh, name) {
   const copy = sh.copyTo(ss);
-  copy.setName(KJ.BACKUP_SHEET);
+  copy.setName(name);
   const r = copy.getDataRange();
   r.copyTo(r, { contentsOnly: true });
   copy.hideSheet();
@@ -294,6 +297,18 @@ function kjColumnWidths_(ssId, sheetName) {
 }
 
 // ---------- ここから下は、シートに触らない関数（tests/gunma-weight で確かめる） ----------
+
+// バックアップのタブ：prefix で始まるタブがあればその名前、なければ null
+function kjFindBackup_(names, prefix) {
+  return names.find((n) => String(n).indexOf(prefix) === 0) || null;
+}
+
+// 新しく作るバックアップのタブの名前：prefix＋月日（MMDD。1月3日なら 0103）
+function kjBackupName_(prefix, now) {
+  const mm = ('0' + (now.getMonth() + 1)).slice(-2);
+  const dd = ('0' + now.getDate()).slice(-2);
+  return prefix + mm + dd;
+}
 
 // 範囲の右端：1行目の startCol から右（row1[0] が startCol）で、いちばん右に日付が入っている列。
 // 日付でない値（文字・数字）は右端にも日付にも使わず、場所を返す。空いた列はそのまま飛ばす
