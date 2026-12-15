@@ -1,10 +1,10 @@
 // gas/gunma-weight/live/基準値グラフ.js（【群馬】出荷重量計測表 ＞ メニュー「基準値グラフ」→「グラフを作り直す」）の
 // シートに触らない関数を Node で確かめる。
 // 形は 2026-12-15 にユーザーが実物から読んだ「基準値_考察」タブ（gid 478679182）に合わせている：
-//   F1〜AB1 に手入力の日付（11/23〜12/15）、3〜25行目に商品ごとの重さ、C列が基準値
+//   F1〜AB1 に手入力の日付（11/23〜12/15）、3〜23行目に商品ごとの重さ（F3〜F23 に式。F24・F25 は空、25行目の A〜E は説明の文）、C列が基準値
 //   63行目：表示する日付（G63・L63…5列おき）、64行目：見出し、65〜87行目：値（G65〜K65 の ARRAYFORMULA が広がる）
 //   F64〜F87：商品名＋基準値のラベル（グラフの縦軸）
-//   グラフは10個。横向きの積み上げ棒。どれも 63〜87行目の5列のかたまり1つずつを使う。幅 460px、31行目あたりに横1行
+//   グラフは10個。横向きの積み上げ棒。どれも 63〜87行目の5列のかたまり1つずつを使う。大きさ 460×640px、31行目あたりに横1行
 // グラフの設定（spec）は Sheets API の EmbeddedChart の形（basicChart・domains・series・sourceRange.sources の GridRange）
 const fs = require('fs');
 const path = require('path');
@@ -182,13 +182,13 @@ check('タイトルに日付がなければそのまま', ctx.kjRetitle_('基準
 // 列の幅：A 120、B〜E 60、F 180、G から右 100（1始まり）
 const widths = [null, 120, 60, 60, 60, 60, 180];
 for (let c = 7; c <= 600; c++) widths.push(100);
-const P = (col, offX) => ({ col, row: 31, offX, offY: 5, w: 460, h: 300 });
+const P = (col, offX) => ({ col, row: 31, offX, offY: 5, w: 460, h: 640 });
 
 // (1) 3列ごと・同じずらし量（グラフ幅 460 より間隔 300 が狭く、少しずつ重なる）
 const colPos = [];
 for (let i = 0; i < 10; i++) colPos.push(P(7 + 3 * i, 10));
 const lc = ctx.kjDetectLayout_(colPos, widths);
-check('並べ方：同じずらし量で3列ごと → 列の決まり', lc.mode === 'col' && lc.dc === 3 && lc.offX === 10 && lc.col0 === 7 && lc.row === 31 && lc.w === 460 && lc.h === 300, lc);
+check('並べ方：同じずらし量で3列ごと → 列の決まり', lc.mode === 'col' && lc.dc === 3 && lc.offX === 10 && lc.col0 === 7 && lc.row === 31 && lc.w === 460 && lc.h === 640, lc);
 const k12 = ctx.kjPosition_(lc, 12, widths);
 check('列の決まり：12個目は G＋33列（AN 列）・ずらし10px・31行目', k12.col === 40 && k12.offX === 10 && k12.row === 31 && k12.offY === 5, k12);
 
@@ -217,7 +217,7 @@ check('要求：古い日から順に作る（後から作るほど上に重な�
 check('要求：k 番目はかたまり k（G・L・Q 列）を使う', eq(adds.map((c) => c.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex), [6, 11, 16]));
 check('要求：縦軸の商品名はどれも F列', adds.every((c) => c.spec.basicChart.domains[0].domain.sourceRange.sources[0].startColumnIndex === 5));
 const ov = adds.map((c) => c.position.overlayPosition);
-check('要求：置き場所は G・J・M 列、31行目、ずらし 10px・5px、大きさ 460×300', eq(ov.map((o) => o.anchorCell.columnIndex), [6, 9, 12]) && ov.every((o) => o.anchorCell.rowIndex === 30 && o.offsetXPixels === 10 && o.offsetYPixels === 5 && o.widthPixels === 460 && o.heightPixels === 300 && o.anchorCell.sheetId === SHEET_ID));
+check('要求：置き場所は G・J・M 列、31行目、ずらし 10px・5px、大きさ 460×640', eq(ov.map((o) => o.anchorCell.columnIndex), [6, 9, 12]) && ov.every((o) => o.anchorCell.rowIndex === 30 && o.offsetXPixels === 10 && o.offsetYPixels === 5 && o.widthPixels === 460 && o.heightPixels === 640 && o.anchorCell.sheetId === SHEET_ID));
 // 見本が2つ目のかたまり（L列）を使っていた場合も、k 番目はかたまり k になる
 const reqs2 = ctx.kjBuildChartRequests_({ spec: makeSpec(11, ''), tplBlockCol: 12, sheetId: SHEET_ID, layout: lc, widths, labels: ['11/23'], deleteIds: [] });
 check('見本が L列のかたまりでも、1つ目は G列から', reqs2[0].addChart.chart.spec.basicChart.series[0].series.sourceRange.sources[0].startColumnIndex === 6);
@@ -237,7 +237,7 @@ const old13Right = ctx.kjLeftPx_(wBS, old13.col) + old13.offX + old13.w;
 check('前の版の原因：13個目を付けるセルは BS より左（列は足されない）が、グラフの右端は BS の外にはみ出す', old13.col <= 71 && old13Right > sheetPxBS, [ctx.kjColLetter_(old13.col), old13Right, sheetPxBS]);
 
 const sp = ctx.kjSpacedLayout_(lcOld, 10);
-check('重ならない並べ方：1つ目の左端・31行目・大きさ 460×300 は見本のまま、間隔は 460＋10＝470px', sp.mode === 'px' && sp.x0 === lcOld.x0 && sp.dx === 470 && sp.row === 31 && sp.offY === 5 && sp.w === 460 && sp.h === 300, sp);
+check('重ならない並べ方：1つ目の左端・31行目・大きさ 460×640 は見本のまま、間隔は 460＋10＝470px', sp.mode === 'px' && sp.x0 === lcOld.x0 && sp.dx === 470 && sp.row === 31 && sp.offY === 5 && sp.w === 460 && sp.h === 640, sp);
 const right13 = ctx.kjChartsRightPx_(sp, 13);
 check('13個並べたときの右端：550＋12×470＋460＝6650px', right13 === 6650, right13);
 check('グラフがない日は右端 0', ctx.kjChartsRightPx_(sp, 0) === 0);
@@ -273,17 +273,46 @@ check('確かめ：12/14 が予定と違う列にあれば知らせる', ng13.pr
 check('確かめ：12/14 が左隣（12/10）と重なっていれば知らせる', ng13.problems.some((s) => /^12\/14：左隣（12\/10）と 410px 重なっています$/.test(s)), ng13.problems);
 check('確かめ：グラフの数が違えば知らせる', ctx.kjCheckPlacement_(plan13, plan13.slice(0, 12), wCE, labels13).problems[0] === 'グラフの数：予定 13 個、実際 12 個');
 
-// (C) 24・25行目の #ERROR!（F列の式の LET の名前 r・c が R1C1 形式で写すと壊れる）
+// (C) #ERROR!（F列の式の LET の名前 r・c が R1C1 形式で写すと壊れる）。前の版が壊した式は、F列に式がある行（ここでは 22・23行目）で入れ直す
 check('3〜25行目の式は R1C1 形式で写さない（コピー＆貼り付けで写す）', !/FormulasR1C1/.test(fs.readFileSync(SRC, 'utf8')) && /copyTo\(r, SpreadsheetApp\.CopyPasteType\.PASTE_FORMULA/.test(fs.readFileSync(SRC, 'utf8')));
+// F列：3〜23行目に式、24・25行目は空（実物と同じ）
+const srcF = [];
+for (let r = 3; r <= 25; r++) srcF.push(r <= 23 ? F5 : '');
 const eF = [];
 const eV = [];
 for (let r = 0; r < 23; r++) {
-  eF.push([F5, r >= 21 ? '=LET(h,1,R,2,C,3,R)' : F5]);
-  eV.push(['', r >= 21 ? '#ERROR!' : (r === 4 ? '#N/A' : '')]);
+  eF.push([F5, r === 19 || r === 20 ? '=LET(h,1,R,2,C,3,R)' : F5]);
+  eV.push(['', r === 19 || r === 20 ? '#ERROR!' : (r === 4 ? '#N/A' : '')]);
 }
-const ePlan = ctx.kjFillPlan_(eF, eV, 3, 28); // AB・AC 列
-check('#ERROR! になっている式（AC24・AC25）だけを入れ直す', eq(ePlan.segments, [{ row: 24, col: 29, len: 2 }]) && eq(ePlan.repaired.map((x) => ctx.kjColLetter_(x.col) + x.row), ['AC24', 'AC25']), ePlan);
+const ePlan = ctx.kjFillPlan_(eF, eV, 3, 28, srcF); // AB・AC 列
+check('#ERROR! になっている式（AC22・AC23）だけを入れ直す', eq(ePlan.segments, [{ row: 22, col: 29, len: 2 }]) && eq(ePlan.repaired.map((x) => ctx.kjColLetter_(x.col) + x.row), ['AC22', 'AC23']), ePlan);
 check('#ERROR! 以外（#N/A などの式の結果・正しい式）はそのまま', ePlan.manual.length === 0 && !ePlan.segments.some((s) => s.col === 28));
+
+// (D) 式を写すのは F列に式がある行だけ（実物：重さの式は 3〜23行目。F24・F25 は空、25行目の A〜E は説明の文）
+const dF = [];
+const dV = [];
+for (let r = 3; r <= 25; r++) {
+  // AC・AD の2列。AC は全部空。AD は AD10 が #ERROR!、AD24 にも #ERROR!（F列が空の行）、AD25 に文字
+  dF.push(['', r === 10 || r === 24 ? '=LET(h,1,R,2,C,3,R)' : '']);
+  dV.push(['', r === 10 || r === 24 ? '#ERROR!' : (r === 25 ? '一致＝名前がそのまま見つかった' : '')]);
+}
+const dPlan = ctx.kjFillPlan_(dF, dV, 3, 29, srcF);
+check('F列に式がある 3〜23行目だけに式を入れる（AC3〜AC23）', eq(dPlan.segments.filter((s) => s.col === 29).map((s) => [s.row, s.len]), [[3, 21]]), dPlan.segments);
+check('F列が空の行（24・25行目）には何も入れない', dPlan.segments.every((s) => s.row + s.len - 1 <= 23), dPlan.segments);
+check('#ERROR! の入れ直しも F列に式がある行だけ（AD10 は入れ直す、AD24 はしない）', eq(dPlan.repaired.map((x) => ctx.kjColLetter_(x.col) + x.row), ['AD10']) && eq(dPlan.segments.filter((s) => s.col === 30).map((s) => [s.row, s.len]), [[3, 21]]), [dPlan.repaired, dPlan.segments]);
+check('F列が空の行の値（AD25 の文字）は手入力の値として知らせない', dPlan.manual.length === 0, dPlan.manual);
+check('3〜25行目の式をコピーするとき、F列の式を読んで行を決めている', /srcFormulas = srcRange\.getFormulas\(\)/.test(fs.readFileSync(SRC, 'utf8')) && /kjFillPlan_\(tgt\.getFormulas\(\), tgt\.getValues\(\), KJ\.WEIGHT_TOP, KJ\.DATE_COL \+ 1, srcFormulas\)/.test(fs.readFileSync(SRC, 'utf8')));
+
+// (E) グラフの大きさは見本（ひな形タブのグラフ）と同じ。実物は 460×640
+const tplChart = { chartId: 9, spec: spec1, position: { overlayPosition: { anchorCell: { sheetId: 1, rowIndex: 3, columnIndex: 0 }, widthPixels: 460, heightPixels: 640 } } };
+const savedLayout = Object.assign({}, lcOld, { w: 460, h: 300 }); // 記録の数字（460×300）が見本と違っていても
+const sized = ctx.kjLayoutWithSize_(savedLayout, tplChart);
+check('大きさ：見本のグラフの 460×640 を使う（並べ方の記録の数字より優先）', sized.w === 460 && sized.h === 640 && sized.x0 === savedLayout.x0 && sized.row === savedLayout.row, sized);
+const sp640 = ctx.kjSpacedLayout_(sized, 10);
+const reqs640 = ctx.kjBuildChartRequests_({ spec: spec1, tplBlockCol: 7, sheetId: SHEET_ID, layout: sp640, widths: wCE, labels: labels13, deleteIds: [] });
+check('大きさ：作る13個とも 460×640', reqs640.every((r) => r.addChart.chart.position.overlayPosition.widthPixels === 460 && r.addChart.chart.position.overlayPosition.heightPixels === 640));
+check('大きさ：見本の幅が変われば間隔も変わる（幅 500 → 510px ごと）', ctx.kjSpacedLayout_(ctx.kjLayoutWithSize_(savedLayout, { position: { overlayPosition: { widthPixels: 500, heightPixels: 640 } } }), 10).dx === 510);
+check('見本を読むとき、大きさは見本のグラフから取る', /layout: kjLayoutWithSize_\(saved\.layout, charts\[0\]\)/.test(fs.readFileSync(SRC, 'utf8')));
 
 console.log(`\n${pass} OK / ${fail} NG`);
 process.exit(fail ? 1 : 0);

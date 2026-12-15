@@ -5,7 +5,8 @@
 //    今のグラフの並べ方の決まり（置き場所・ずらし量・大きさ）もそこに残す。2回目からは、このタブの見本と決まりを使う
 // 3. 1行目・2行目（日付・曜日）は手入力のまま。スクリプトは書き込まない。
 //    範囲の右端＝1行目の F列から右で、いちばん右に日付が入っている列。日付でない値は無視、途中の空いた列は飛ばす
-//    3〜25行目：右端の列まで、式も値も入っていないセルにだけ F列の重さの式を入れる（手で入れた値・右端より右の式は残す）
+//    3〜25行目のうち F列に式がある行（今は 3〜23行目。24・25行目は商品の行ではない）：右端の列まで、
+//    式も値も入っていないセルにだけ F列の重さの式を入れる（手で入れた値・右端より右の式は残す。F列が空・値だけの行には何も入れない）
 // 4. 63〜87行目：重さが1つでも入っている日を、古い日から順に k 番目のかたまりへ入れる（日の数だけかたまりを作る）
 // 5. 基準値_考察 のグラフを全部消し、日の数だけ、古い日から順に作る。
 //    グラフは重ならないように「グラフの幅＋すき間」ごとに横に並べる（重なる順は Sheets API で決められないため）。
@@ -20,7 +21,7 @@ const KJ = {
   MAX_CHARTS: 100,   // グラフの数の上限。超えたら新しい日から100個
   MAX_LIST: 20,      // 結果の画面に出す場所の数（手入力の値・日付でない値）
   DATE_COL: 6,       // F列：日付の並びの始まり
-  WEIGHT_TOP: 3,     // 重さの行（3〜25行目）
+  WEIGHT_TOP: 3,     // 重さの行を探す範囲（3〜25行目）。式を写すのは、このうち F列に式がある行だけ（今は 3〜23行目）
   WEIGHT_BOTTOM: 25,
   BLOCK_COL: 7,      // G列：グラフ用データの1つ目のかたまりの始まり
   BLOCK_W: 5,        // 1日につき5列
@@ -88,9 +89,11 @@ function kjRebuild_(now) {
   let fill = { segments: [], manual: [], repaired: [] };
   if (edge.lastCol > KJ.DATE_COL) {
     const nRight = edge.lastCol - KJ.DATE_COL;
-    const srcFmt = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, 1).getNumberFormats();
+    const srcRange = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL, wRows, 1);
+    const srcFormulas = srcRange.getFormulas().map((r) => r[0]);
+    const srcFmt = srcRange.getNumberFormats();
     const tgt = sh.getRange(KJ.WEIGHT_TOP, KJ.DATE_COL + 1, wRows, nRight);
-    fill = kjFillPlan_(tgt.getFormulas(), tgt.getValues(), KJ.WEIGHT_TOP, KJ.DATE_COL + 1);
+    fill = kjFillPlan_(tgt.getFormulas(), tgt.getValues(), KJ.WEIGHT_TOP, KJ.DATE_COL + 1, srcFormulas);
     // F列の式を「コピー＆貼り付け（式だけ）」で写す。F$1 は貼った列の 1行目に、$A5 はそのままになる。
     // （前は R1C1 形式で写していたが、F列の式の LET の名前 r・c が R1C1 では「行」「列」と読まれて #ERROR! になると考えられる）
     fill.segments.forEach((s) => {
@@ -269,7 +272,7 @@ function kjLoadTemplate_(ss, ssId) {
   }
   const charts = kjReadCharts_(ssId, t.getSheetId());
   if (!charts.length) throw new Error('「' + KJ.TEMPLATE_SHEET + '」に見本のグラフがありません。');
-  return { spec: charts[0].spec, layout: saved.layout, blockCol: saved.blockCol };
+  return { spec: charts[0].spec, layout: kjLayoutWithSize_(saved.layout, charts[0]), blockCol: saved.blockCol };
 }
 
 // ---------- Sheets API ----------
@@ -308,7 +311,8 @@ function kjFindRightEdge_(row1, startCol) {
 // 3〜25行目：式も値も入っていないセルだけに式を入れる。列ごとに、続けて空いている行をまとめる。
 // 手で入れた値（式でない値）は上書きせず、場所を返す。
 // 式が #ERROR!（式の書き方の誤り）になっているセルは、前の版が壊した式なので入れ直す（repaired に場所を返す）
-function kjFillPlan_(formulas, values, topRow, leftCol) {
+// srcFormulas（F列の式。行ごと）が空の行は商品の行ではないので、何もしない（入れない・入れ直さない・知らせない）
+function kjFillPlan_(formulas, values, topRow, leftCol, srcFormulas) {
   const segments = [];
   const manual = [];
   const repaired = [];
@@ -317,10 +321,11 @@ function kjFillPlan_(formulas, values, topRow, leftCol) {
   for (let c = 0; c < nCols; c++) {
     let start = -1;
     for (let r = 0; r <= nRows; r++) {
-      const broken = r < nRows && !!formulas[r][c] && values[r][c] === '#ERROR!';
+      const target = r < nRows && (!srcFormulas || !!srcFormulas[r]);
+      const broken = target && !!formulas[r][c] && values[r][c] === '#ERROR!';
       if (broken) repaired.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
-      const empty = broken || (r < nRows && !formulas[r][c] && (values[r][c] === '' || values[r][c] === null));
-      if (r < nRows && !formulas[r][c] && !empty) manual.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
+      const empty = broken || (target && !formulas[r][c] && (values[r][c] === '' || values[r][c] === null));
+      if (target && !formulas[r][c] && !empty) manual.push({ row: topRow + r, col: leftCol + c, value: values[r][c] });
       if (empty && start < 0) start = r;
       if (!empty && start >= 0) {
         segments.push({ row: topRow + start, col: leftCol + c, len: r - start });
@@ -445,6 +450,12 @@ function kjPosFromChart_(chart) {
     w: o.widthPixels || 600,
     h: o.heightPixels || 371,
   };
+}
+
+// 大きさ（幅・高さ）は、ひな形タブに置いた見本のグラフと同じにする（記録した並べ方の数字より、見本のグラフを優先）
+function kjLayoutWithSize_(layout, chart) {
+  const p = kjPosFromChart_(chart);
+  return Object.assign({}, layout, { w: p.w, h: p.h });
 }
 
 function kjLeftPx_(widths, col) {
