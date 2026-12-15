@@ -243,6 +243,10 @@ const allSame = a => a.every(v => v === a[0]);
       return {
         counts: ids.map(id => Array.from(document.getElementById(id).rows).map(r => r.cells.length)),
         colSpans: ids.map(id => document.querySelector('#' + id + ' col.day-col').span),
+        // 左の列（製品在庫・生在庫など）と日付の列の幅（colgroup の指定）と、実際の位置
+        colWidths: ids.map(id => Array.from(document.querySelectorAll('#' + id + ' colgroup col')).slice(1).map(c => c.style.width)),
+        cellWidths: ids.map(id => { const r = document.querySelector('#' + id + ' tbody tr').cells; return [r[1].getBoundingClientRect().width, r[2].getBoundingClientRect().width, r[3].getBoundingClientRect().width].map(Math.round); }),
+        dayLeft: ids.map(id => document.querySelector('#' + id + ' tbody tr').cells[3].offsetLeft),
         labels: cells('#table1 thead tr:first-child th'),
         t1dates: cells('#table1 thead tr.weekday th.dcol'),
         otherDates: ['table2', 'table2detail', 'table3', 'table3detail'].map(id => cells('#' + id + ' thead th.dcol')),
@@ -264,6 +268,10 @@ const allSame = a => a.every(v => v === a[0]);
     });
     check('5つの表のすべての行が 22マス（サイズ・左の2列・19日）', info.counts.every(t => t.every(n => n === 22)), info.counts);
     check('5つの表の日付の列（colgroup）の span が 19', info.colSpans.every(n => n === 19), info.colSpans);
+    // 生在庫（収穫比率・在庫比率）の列は日付の列と同じ 74px（以前は 64px）。製品在庫（収穫実績・在庫実績）は 78px のまま
+    check('5つの表の列の幅（colgroup）：製品在庫など 78px・生在庫など 74px・日付 74px', info.colWidths.every(w => JSON.stringify(w) === JSON.stringify(['78px', '74px', '74px'])), info.colWidths);
+    check('5つの表の実際のマスの幅も 78・74・74px', info.cellWidths.every(w => JSON.stringify(w) === JSON.stringify([78, 74, 74])), info.cellWidths);
+    check('5つの表とも、基準日の列は左から同じ位置（左の3列＝74＋78＋74＝226px）', info.dayLeft.every(x => x === 226), info.dayLeft);
     const expLabels = ['サイズ', '製品在庫', '生在庫', '基準日', '翌日'].concat(Array.from({ length: 17 }, (_, i) => (i + 2) + '日後'));
     check('在庫・出荷予定の見出しは 基準日・翌日・2日後…18日後', JSON.stringify(info.labels) === JSON.stringify(expLabels), info.labels);
     const exp1 = [addDays(today, -1), addDays(today, -1)].concat(Array.from({ length: 19 }, (_, i) => addDays(today, i))).map(expectDateText);
