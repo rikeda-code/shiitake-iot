@@ -220,8 +220,8 @@
   /* 横スクロール：5つの表は JS で同じ位置にそろえる。表ごとのスクロールバーは出さず、
      在庫・出荷予定の表のすぐ上のバー（.hscroll-bar）1本だけで動かす */
   /* scroll-padding-left：セル・入力欄を画面に入れるとき（Tab で入力欄へ移るときなど）、左に固定した
-     3列（74＋78＋64px）の下に隠れないようにする */
-  .table-scroll{ overflow-x:auto; scrollbar-width:none; -ms-overflow-style:none; scroll-padding-left:216px; }
+     3列（74＋78＋74px）の下に隠れないようにする */
+  .table-scroll{ overflow-x:auto; scrollbar-width:none; -ms-overflow-style:none; scroll-padding-left:226px; }
   .table-scroll::-webkit-scrollbar{ display:none; }
 
   /* 在庫・出荷予定のパネルは、見出しの部分と表の部分の2つに分け、その間に横スクロールのバーを
@@ -391,7 +391,7 @@
   #harvestDetailSaveStatus{ margin-left:8px; }
   #harvestDetailSaveStatus.error{ color:var(--red); }
   /* 収穫予測の詳細：収穫比率（M・L・2L・袋）の手入力 */
-  /* 列の幅（64px）は他の表とそろえたまま、元の比率（例 15.21%）が欄に入りきるよう余白を詰める */
+  /* 列の幅（74px）は他の表とそろえたまま、元の比率（例 15.21%）が欄に入りきるよう余白を詰める */
   #table2detail td.ratio-input-col{ padding-left:2px; padding-right:2px; }
   #table2detail .ratio-input{ min-width:0; padding:2px 2px; font-size:12.5px; font-variant-numeric:tabular-nums; }
   #table2detail td.ratio-sum-bad{ color:var(--red); font-weight:700; background:#fdecea; }
@@ -521,7 +521,7 @@
         <colgroup>
           <col class="size-col">
           <col style="width:78px;">
-          <col style="width:64px;">
+          <col style="width:74px;">
           <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
@@ -603,7 +603,7 @@
         <colgroup>
           <col class="size-col">
           <col style="width:78px;">
-          <col style="width:64px;">
+          <col style="width:74px;">
           <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
@@ -660,7 +660,7 @@
           <colgroup>
             <col class="size-col">
             <col style="width:78px;">
-            <col style="width:64px;">
+            <col style="width:74px;">
             <col class="day-col" style="width:74px;">
           </colgroup>
           <thead>
@@ -729,7 +729,7 @@
         <colgroup>
           <col class="size-col">
           <col style="width:78px;">
-          <col style="width:64px;">
+          <col style="width:74px;">
           <col class="day-col" style="width:74px;">
         </colgroup>
         <thead>
@@ -786,7 +786,7 @@
           <colgroup>
             <col class="size-col">
             <col style="width:78px;">
-            <col style="width:64px;">
+            <col style="width:74px;">
             <col class="day-col" style="width:74px;">
           </colgroup>
           <thead>
@@ -1039,7 +1039,7 @@ window.ShipmentStockFaint = {
 // のホイール）のどれで動かしても、5つの表とバーのつまみが同じ位置になる。閉じている「詳細」の
 // 表は、開いたときに同じ位置にする。バーは画面の上の見出し（タイトル・拠点）のすぐ下に貼り付く
 (function(){
-  var FIXED_WIDTH_FALLBACK = 216; // 左の3列の幅（74＋78＋64px）
+  var FIXED_WIDTH_FALLBACK = 226; // 左の3列の幅（74＋78＋74px）
   var bar = document.getElementById('hscrollBar');
   var track = document.getElementById('hscrollTrack');
   var thumb = document.getElementById('hscrollThumb');
@@ -2491,13 +2491,15 @@ window.ShipmentStockFaint = {
     el.textContent = '単位：kg　/　基準日〜' + (PLAN_DAY_COUNT - 1) + '日後の出荷予定'
       + (source === 'revised' ? '（MRP修正。秀・優は「－」）' : '');
   }
-  // 切り替えたら、基準日の変更と同じ流れ（出荷予定→在庫予測→詳細）で描き直す
+  // 切り替えたら、基準日の変更と同じ流れ（出荷予定→在庫予測→詳細）で描き直す。
+  // 基準日の入力欄に change を出すと、横スクロールが「基準日を変えた」とみなして左端に戻るため、
+  // 拠点の切り替えと同じく描き直し（window.__rerenderShipmentPlan）を直接呼び、横の位置はそのまま保つ
+  // （URL の ship= は、このボタンのクリックで別に書き込む）
   document.querySelectorAll('#shipSourceToggle button').forEach(function(btn){
     btn.addEventListener('click', function(){
       if (btn.classList.contains('active')) return;
       document.querySelectorAll('#shipSourceToggle button').forEach(function(b){ b.classList.toggle('active', b === btn); });
-      var input = document.getElementById('refDateInput');
-      if (input) input.dispatchEvent(new Event('change'));
+      if (typeof window.__rerenderShipmentPlan === 'function') window.__rerenderShipmentPlan();
     });
   });
 

@@ -186,6 +186,55 @@ function isDash(v) { return v !== null && DASH.test(v); }
     check('受注に戻すと URL から ship が消える', !/[?&]ship=/.test(page.url()), page.url());
     await page.close();
   }
+  console.log('=== ②右へスクロールした状態で 受注 → MRP修正 → 受注 と切り替えても横の位置は変わらない。基準日を変えたら左端に戻る ===');
+  {
+    const page = await setupPage(browser, '?site=' + encodeURIComponent('群馬'), GUNMA_OCT, GUNMA_NOV, 28);
+    await waitShipment(page);
+    await page.evaluate(() => { document.getElementById('harvestDetailSection').open = true; document.getElementById('stockDetailSection').open = true; });
+    // 5つの表（在庫・出荷予定、収穫予測とその詳細、在庫予測とその詳細）の横の位置と、共通の位置
+    const lefts = () => page.evaluate(() => ({
+      shared: Math.round(window.__test.getSharedScrollLeft()),
+      tables: ['table1', 'table2', 'table2detail', 'table3', 'table3detail'].map(id => Math.round(document.getElementById(id).parentNode.scrollLeft)),
+    }));
+    const same = (r, x) => r.shared === x && r.tables.every(v => v === x);
+    // 横スクロールのバーのつまみをドラッグして右へ動かす（人が動かすのと同じ操作）
+    const thumb = await page.locator('#hscrollThumb').boundingBox();
+    await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(thumb.x + thumb.width / 2 + 200, thumb.y + thumb.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    const r0 = await lefts();
+    const x = r0.shared;
+    check('つまみのドラッグで右へスクロールした（5つの表が同じ位置）', x > 100 && same(r0, x), r0);
+
+    await page.click('#shipSourceToggle button[data-ship-source="revised"]');
+    await waitFor(page, 0, '1.0');
+    const r1 = await lefts();
+    check('MRP修正に切り替えても横の位置はそのまま（5つの表とも）', same(r1, x), [x, r1]);
+    check('MRP修正の値で描き直されている（10/28 M＝1.0）', (await shipment(page, 'M', 0)) === '1.0');
+    await page.waitForTimeout(200);
+    check('URL に ship=mrp が付く（今までどおり）', /[?&]ship=mrp/.test(decodeURIComponent(page.url())), page.url());
+
+    await page.click('#shipSourceToggle button[data-ship-source="order"]');
+    await waitFor(page, 0, '15.0');
+    const r2 = await lefts();
+    check('受注に戻しても横の位置はそのまま（5つの表とも）', same(r2, x), [x, r2]);
+    await page.waitForTimeout(200);
+    check('受注に戻すと URL から ship が消える（今までどおり）', !/[?&]ship=/.test(page.url()), page.url());
+
+    // 基準日を変えたら左端に戻す動きは残す（› ボタン・日付の入力欄）
+    await page.click('#nextDay');
+    await page.waitForTimeout(300);
+    check('基準日を › で変えると左端に戻る', same(await lefts(), 0), await lefts());
+    await page.evaluate(() => window.__test.setSharedScrollLeft(300));
+    check('（もう一度右へ動かす）', (await lefts()).shared === 300);
+    await page.fill('#refDateInput', '2026-10-27');
+    await page.dispatchEvent('#refDateInput', 'change');
+    await page.waitForTimeout(300);
+    check('基準日を日付の入力欄で変えると左端に戻る', same(await lefts(), 0), await lefts());
+    await page.close();
+  }
   await browser.close();
   const ng = results.filter(r => !r.ok).length;
   console.log(ng === 0 ? 'すべてOK' : `NGあり（${ng}件）`);
