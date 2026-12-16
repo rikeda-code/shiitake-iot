@@ -1,0 +1,85 @@
+/* ツールの仕様書（dashboard/specs/*.html）の共通の見た目。
+   色はダッシュボード（直近工数計画など）と同じ茶色・クリーム色。表は狭い画面では横にスクロールして読む */
+:root{
+  --ink:#2b2420;
+  --ink-soft:#5c5248;
+  --paper:#f7f2e7;
+  --panel:#fffdf8;
+  --line:#ddd0b6;
+  --line-soft:#ece2c9;
+  --brown:#7a4a26;
+  --brown-deep:#5a341a;
+  --amber:#f6d98a;
+  --amber-soft:#fbecc2;
+  --green:#3f6b4c;
+  --green-soft:#e3ede2;
+  --red:#b3402f;
+  --red-soft:#f8e1dc;
+}
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family: Meiryo, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  font-size:14px;
+  line-height:1.7;
+  -webkit-font-smoothing:antialiased;
+  padding:16px 18px 40px;
+}
+.wrap{ max-width:1180px; margin:0 auto; }
+a{ color:var(--brown); }
+code{ font-family: Consolas, "Courier New", monospace; font-size:.92em; background:var(--line-soft); border-radius:4px; padding:0 4px; word-break:break-all; }
+
+/* 先頭：ツール名・種類・ソース・書いた日・目的 */
+.spec-head{ border-bottom:2px solid var(--brown); padding-bottom:12px; margin-bottom:18px; }
+.spec-head .kicker{ font-size:12px; color:var(--ink-soft); letter-spacing:.05em; }
+.spec-head h1{ margin:2px 0 10px; font-size:24px; color:var(--brown-deep); }
+.kind{ display:inline-block; font-size:12px; font-weight:700; border-radius:4px; padding:1px 8px; margin-left:8px; vertical-align:middle; }
+.kind.screen{ background:var(--amber-soft); color:var(--brown-deep); border:1px solid var(--amber); }
+.kind.batch{ background:var(--green-soft); color:var(--green); border:1px solid #b9d0bd; }
+dl.meta{ display:grid; grid-template-columns:160px 1fr; gap:4px 14px; margin:0; font-size:13px; }
+dl.meta dt{ color:var(--ink-soft); }
+dl.meta dd{ margin:0; word-break:break-word; }
+.purpose{ margin:12px 0 0; padding:10px 14px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--brown); border-radius:6px; }
+
+/* 目次 */
+nav.toc{ background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 14px; margin-bottom:18px; font-size:13px; }
+nav.toc ol{ margin:4px 0 0; padding-left:20px; }
+
+/* 節 */
+section{ margin:0 0 26px; }
+h2{ font-size:18px; color:var(--brown-deep); border-left:6px solid var(--brown); padding:2px 0 2px 10px; margin:0 0 10px; }
+h3{ font-size:15px; color:var(--brown-deep); margin:16px 0 6px; }
+p{ margin:6px 0; }
+ul.points{ margin:6px 0; padding-left:20px; }
+ul.points li{ margin:3px 0; }
+.note{ font-size:12px; color:var(--ink-soft); }
+
+/* 表：横に長いときは枠の中だけ横にスクロールする */
+.tbl{ overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line); border-radius:8px; background:var(--panel); margin:6px 0 10px; }
+table{ border-collapse:collapse; width:100%; min-width:900px; font-size:13px; }
+th,td{ border-bottom:1px solid var(--line-soft); border-right:1px solid var(--line-soft); padding:7px 10px; vertical-align:top; text-align:left; }
+th:last-child,td:last-child{ border-right:0; }
+tbody tr:last-child td{ border-bottom:0; }
+thead th{ background:var(--amber-soft); color:var(--brown-deep); font-weight:700; white-space:nowrap; }
+tbody th{ background:#fbf6ea; font-weight:700; color:var(--brown-deep); min-width:120px; }
+td ul{ margin:0; padding-left:18px; }
+td ul li{ margin:1px 0; }
+/* 列の幅のめやす（項目｜IN｜処理｜OUT｜注意） */
+table.io col.c-item{ width:13%; }
+table.io col.c-in{ width:22%; }
+table.io col.c-proc{ width:29%; }
+table.io col.c-out{ width:18%; }
+table.io col.c-note{ width:18%; }
+.warn{ color:var(--red); font-weight:700; }
+.tag{ display:inline-block; font-size:11px; border-radius:4px; padding:0 6px; background:var(--line-soft); color:var(--ink-soft); white-space:nowrap; }
+
+footer{ margin-top:30px; border-top:1px solid var(--line); padding-top:10px; font-size:12px; color:var(--ink-soft); }
+
+@media (max-width:560px){
+  body{ padding:12px 10px 30px; }
+  .spec-head h1{ font-size:20px; }
+  dl.meta{ grid-template-columns:1fr; gap:0 0; }
+  dl.meta dt{ margin-top:6px; }
+}
