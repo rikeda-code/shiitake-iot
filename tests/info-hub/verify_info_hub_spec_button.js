@@ -1,0 +1,204 @@
+// K_情報管理（dashboard/info-hub.html）の「仕様を見る」ボタンと、仕様書のページ（dashboard/specs/）の検証。Playwright。
+// 確かめること：
+//  - ソースの場所 → 仕様書のページの名前の決まり（dashboard/xxx.html → xxx.html、gas/〇〇/live/… → gas-〇〇.html、gas/〇〇.gs → gas-〇〇.html）
+//  - 仕様書があるツール（specs/specs.json に載っている）だけ、詳細の「ツール」タブの枠に「仕様を見る」を出す。押すと新しいタブで仕様書が開く
+//  - 仕様書が無いツール・ソースの場所が空のツールには出さない。specs.json が読めないときは、どのツールにも出さない（ほかは今までどおり）
+//  - 見るだけの人にも出る。ボタンの並び（開く → 仕様を見る → 変更 → 削除）・高さ（24px／マウスの無い機械は 30px）
+//  - specs.json に載っているページは全部あり、共通の spec.css を読む。スマホの幅でもページが横にはみ出さない（表は枠の中で横にずらす）
+//  - 仕様書に、キー・長い ID・テストで使う偽の名前が入っていない
+// 偽物の GAS の返事は、本番の形（業務「工数・勤怠締め」に 直近工数計画ダッシュボード・DB共有_勤怠実績_データ が出ている）に合わせた
+// 実行：node tests/info-hub/verify_info_hub_spec_button.js （dashboard の配信はこのテストが自分で行う。ポート 8815）
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const PORT = 8815;
+const DASH = path.join(__dirname, '..', '..', 'dashboard');
+const GAS_URL = 'https://script.google.com/macros/s/TEST_INFO_HUB_SPEC/exec';
+const results = [];
+function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
+
+function baseData(canEdit) {
+  const T = (id, type, name, url, source) => ({ id, businessId: 'b3', type, name, url, source, order: 0, updatedAt: '', updatedBy: '' });
+  const tools = [
+    T('t08', 'ダッシュボード', '直近工数計画ダッシュボード', 'https://shiitake-iot.web.app/work-hours-forecast.html', 'dashboard/work-hours-forecast.html'),
+    T('t09', 'ダッシュボード', '勤務時間ダッシュボード', 'https://shiitake-iot.web.app/work-hours.html', 'dashboard/work-hours.html'),
+    T('t30', 'スプレッドシート', 'DB共有_勤怠実績_データ', 'https://docs.google.com/spreadsheets/d/TEST/edit', 'gas/kintai-actual/live/コード.js'),
+    T('t13', 'GAS', '要員計画 Webアプリ', '', 'gas/staffing-plan-webapp.gs'),
+    T('t40', 'その他', 'ソースの無いツール', 'https://example.com/', ''),
+  ];
+  tools.forEach((t, i) => { t.order = i + 1; });
+  return {
+    status: 'ok',
+    me: { email: canEdit ? 'editor@10-ff.com' : 'staff@10-ff.com', canEdit, canReorder: canEdit },
+    repo: 'rikeda-code/shiitake-iot', githubImported: '2026-12-16 05:00',
+    toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'],
+    businesses: [['b1', '収穫管理'], ['b3', '工数・勤怠締め']].map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '', updatedBy: '' })),
+    tools, specs: [], history: [], memos: [],
+    links: tools.map(t => ({ toolId: t.id, businessId: 'b3', order: t.order })), linkTab: true, multiPanel: true, toolList: true,
+  };
+}
+const FAKE_FIREBASE = `
+window.firebase = (function () {
+  const user = window.__FAKE_USER ? { email: window.__FAKE_USER, getIdToken: async () => 'tok' } : null;
+  const auth = { currentUser: user, onAuthStateChanged(cb) { setTimeout(() => cb(user), 0); }, signInWithPopup: async () => {}, signInWithRedirect() {}, signOut: async () => {} };
+  function GoogleAuthProvider() { this.setCustomParameters = () => {}; }
+  const f = { initializeApp() {}, auth: () => auth };
+  f.auth.GoogleAuthProvider = GoogleAuthProvider;
+  return f;
+})();`;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8' };
+function serve() {
+  return new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      const p = path.join(DASH, decodeURIComponent(req.url.split('?')[0]));
+      if (!p.startsWith(DASH) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
+      res.end(fs.readFileSync(p));
+    }).listen(PORT, () => resolve(srv));
+  });
+}
+// opt.specs：'missing'（specs.json が 404）・配列（specs.json の pages を差し替える）
+async function open(ctx, opt) {
+  const page = await ctx.newPage();
+  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.canEdit ? 'editor@10-ff.com' : 'staff@10-ff.com', GAS_URL]);
+  await page.route('https://www.gstatic.com/**', r => r.fulfill({ contentType: 'text/javascript', body: r.request().url().includes('firebase-app') ? FAKE_FIREBASE : '' }));
+  await page.route(GAS_URL, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(baseData(!!opt.canEdit)) }));
+  if (opt.specs === 'missing') await page.route('**/specs/specs.json', r => r.fulfill({ status: 404, body: '' }));
+  else if (Array.isArray(opt.specs)) await page.route('**/specs/specs.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ pages: opt.specs }) }));
+  await page.goto(`http://localhost:${PORT}/info-hub.html`);
+  await page.waitForSelector('article.card');
+  await page.click('article.card[data-biz="b3"] h2');
+  await page.waitForSelector('#detail .tbox');
+  await page.waitForTimeout(300); // specs.json を読み終わるのを待つ
+  return page;
+}
+const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const a = b.querySelector('a.open.spec'); return [b.dataset.tool, a ? a.getAttribute('href') : '']; }));
+
+(async () => {
+  const srv = await serve();
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+
+    /* ---- 名前の決まり ---- */
+    {
+      const page = await open(ctx, { canEdit: true });
+      const r = await page.evaluate(() => [
+        'dashboard/work-hours-forecast.html', 'gas/kintai-actual/live/コード.js', 'gas/staffing-plan-webapp.gs', 'gas/data-platform/50_温度集計表.gs',
+        './dashboard/stock-check.html', ' dashboard\\info-hub.html ', '', 'https://shiitake-iot.web.app/x.html', 'dashboard/sub/x.html', 'gas/a/live/b/c.js', 'README.md',
+      ].map(specPageOf));
+      check('名前の決まり（dashboard → 同じ名前、gas/〇〇/live → gas-〇〇、gas の .gs → gas-…、それ以外は無し）', JSON.stringify(r) === JSON.stringify([
+        'work-hours-forecast.html', 'gas-kintai-actual.html', 'gas-staffing-plan-webapp.html', 'gas-data-platform-50_温度集計表.html',
+        'stock-check.html', 'info-hub.html', '', '', '', 'gas-a-live-b-c.html', '',
+      ]), r);
+
+      /* ---- 編集できる人 ---- */
+      const b = await specBtns(page);
+      check('「仕様を見る」は仕様書があるツールだけ（直近工数計画・勤怠実績の取込）', JSON.stringify(b) === JSON.stringify([
+        ['t08', 'specs/work-hours-forecast.html'], ['t09', ''], ['t30', 'specs/gas-kintai-actual.html'], ['t13', ''], ['t40', ''],
+      ]), b);
+      const attrs = await page.$eval('#detail .tbox[data-tool="t08"] a.open.spec', a => [a.textContent.trim(), a.target, a.rel]);
+      check('ボタンの文字と、新しいタブで開く（noopener）', JSON.stringify(attrs) === JSON.stringify(['仕様を見る ↗', '_blank', 'noopener']), attrs);
+      const order = await page.$$eval('#detail .tbox[data-tool="t08"] .row:last-child > *', es => es.map(e => e.textContent.trim()));
+      check('並び：開く → 仕様を見る → 変更 → 削除', JSON.stringify(order) === JSON.stringify(['開く ↗', '仕様を見る ↗', '変更', '削除']), order);
+      const h = await page.$eval('#detail .tbox[data-tool="t08"] a.open.spec', a => Math.round(a.getBoundingClientRect().height));
+      const hOpen = await page.$eval('#detail .tbox[data-tool="t08"] a.open.big', a => Math.round(a.getBoundingClientRect().height));
+      check('高さは「開く」と同じ 24px', h === 24 && hOpen === 24, [h, hOpen]);
+      const oneLine = await page.$eval('#detail .tbox[data-tool="t08"] a.open.spec', a => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().height < 30);
+      check('文字が切れず1行', oneLine);
+
+      const [pop] = await Promise.all([page.waitForEvent('popup'), page.click('#detail .tbox[data-tool="t30"] a.open.spec')]);
+      await pop.waitForLoadState();
+      check('押すと新しいタブで勤怠実績の取込の仕様書が開く', pop.url().endsWith('/specs/gas-kintai-actual.html') && (await pop.title()).includes('仕様書'), [pop.url(), await pop.title()]);
+      check('元の画面はそのまま（詳細のツールのタブ）', page.url().endsWith('/info-hub.html') && await page.isVisible('#detail .tbox[data-tool="t30"]'));
+      await pop.close();
+
+      // ほかのタブ（仕様）は今までどおり：入力欄の3つと、ボタンは出さない
+      await page.click('.tab[data-tab="spec"]');
+      const dts = await page.$$eval('#detail dl.spec dt', es => es.map(e => e.textContent));
+      check('「仕様」タブの項目は今までどおり（ボタンは足していない）', JSON.stringify(dts) === JSON.stringify(['種類', '目的', '読むデータ・書くデータ', '使い方・注意点', '開く先', 'ソース', '仕様の更新']) && !(await page.$('#detail a.open.spec')), dts);
+      await page.click('.tab[data-tab="tools"]');
+      await page.click('#detail [data-tool-edit="t08"]');
+      const fields = await page.$$eval('#toolForm [name]', es => es.map(e => e.name).filter(n => n !== 'pickBiz'));
+      check('変更の窓の入力欄は今までどおり', JSON.stringify(fields) === JSON.stringify(['type', 'name', 'url', 'source', 'purpose', 'data', 'usage', 'reason']), fields);
+      await page.close();
+    }
+
+    /* ---- 見るだけの人 ---- */
+    {
+      const page = await open(ctx, { canEdit: false });
+      const b = await specBtns(page);
+      check('見るだけの人にも「仕様を見る」が出る', b.filter(x => x[1]).length === 2, b);
+      const order = await page.$$eval('#detail .tbox[data-tool="t08"] .row:last-child > *', es => es.map(e => e.textContent.trim()));
+      check('見るだけの人：開く → 仕様を見る（変更・削除は出ない）', JSON.stringify(order) === JSON.stringify(['開く ↗', '仕様を見る ↗']), order);
+      await page.close();
+    }
+
+    /* ---- specs.json が読めない・載っていない ---- */
+    {
+      const page = await open(ctx, { canEdit: true, specs: 'missing' });
+      check('specs.json が読めないときは、どのツールにも出さない（画面はふつうに出る）', (await page.$$('#detail a.open.spec')).length === 0 && (await page.$$('#detail .tbox')).length === 5);
+      await page.close();
+      const page2 = await open(ctx, { canEdit: true, specs: ['work-hours-forecast.html'] });
+      const b = await specBtns(page2);
+      check('一覧に載っていないページのツールには出さない', JSON.stringify(b.filter(x => x[1])) === JSON.stringify([['t08', 'specs/work-hours-forecast.html']]), b);
+      await page2.close();
+    }
+
+    /* ---- マウスの無い機械（スマホ） ---- */
+    {
+      const m = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const page = await open(m, { canEdit: true });
+      const h = await page.$eval('#detail .tbox[data-tool="t08"] a.open.spec', a => Math.round(a.getBoundingClientRect().height));
+      check('マウスの無い機械では 30px（「開く」と同じ）', h === 30, h);
+      await page.close();
+      await m.close();
+    }
+
+    /* ---- 仕様書のページ ---- */
+    {
+      const list = JSON.parse(fs.readFileSync(path.join(DASH, 'specs', 'specs.json'), 'utf8')).pages;
+      check('specs.json の一覧に2つのページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html']), list);
+      const { PEOPLE, STAFF_ROWS } = require('../kintai-actual/mock');
+      const fakeNames = new Set();
+      PEOPLE.forEach(p => { fakeNames.add(p.name); fakeNames.add(p.name.replace(/\s/g, '')); });
+      STAFF_ROWS.slice(3).forEach(r => { if (r[7]) fakeNames.add(String(r[7])); });
+      fakeNames.delete('');
+      const m = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      for (const name of list) {
+        const file = path.join(DASH, 'specs', name);
+        check(`${name}：ファイルがある`, fs.existsSync(file));
+        if (!fs.existsSync(file)) continue;
+        const html = fs.readFileSync(file, 'utf8');
+        check(`${name}：共通の spec.css を読む・スクリプトは無い`, html.includes('<link rel="stylesheet" href="spec.css">') && !/<script/i.test(html));
+        const longId = html.match(/[A-Za-z0-9_-]{25,}/);
+        check(`${name}：キー・長い ID（25文字以上の英数字）が無い`, !longId && !/AIza|script\.google\.com\/macros\/s\//.test(html), longId && longId[0]);
+        const names = [...fakeNames].filter(n => html.includes(n));
+        check(`${name}：テストの偽の名前が入っていない`, names.length === 0, names);
+        check(`${name}：先頭にツール名・種類・ソースの場所・書いた日・目的`, /<h1>[^<]+<span class="kind (screen|batch)">/.test(html) && html.includes('<dt>ソースの場所</dt>') && html.includes('<dt>この仕様書を書いた日</dt>') && html.includes('class="purpose"'));
+        check(`${name}：「反映・動くタイミング」「全体の注意点」がある`, html.includes('反映・動くタイミング') && html.includes('全体の注意点'));
+        const page = await m.newPage();
+        await page.goto(`http://localhost:${PORT}/specs/${name}`);
+        const r = await page.evaluate(() => ({
+          bg: getComputedStyle(document.body).backgroundColor,
+          over: document.documentElement.scrollWidth - window.innerWidth,
+          tbls: [...document.querySelectorAll('.tbl')].map(t => [getComputedStyle(t).overflowX, t.scrollWidth > t.clientWidth]),
+          bare: [...document.querySelectorAll('table')].filter(t => !t.closest('.tbl')).length,
+        }));
+        check(`${name}：spec.css が効いている（地の色）`, r.bg === 'rgb(247, 242, 231)', r.bg);
+        check(`${name}：スマホの幅でもページが横にはみ出さない`, r.over <= 0, r.over);
+        check(`${name}：表は全部、枠（.tbl）の中で横にずらして読める`, r.bare === 0 && r.tbls.length > 0 && r.tbls.every(x => x[0] === 'auto') && r.tbls.some(x => x[1]), r);
+        await page.close();
+      }
+      await m.close();
+    }
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+  const ng = results.filter(x => !x).length;
+  console.log(`\n${results.length - ng} OK / ${ng} NG`);
+  process.exit(ng ? 1 : 0);
+})();

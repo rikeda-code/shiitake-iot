@@ -147,10 +147,12 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 /* ツールの枠のボタン（開く・変更・削除・↑ ↓）は 24px にして枠を低くする（文字は 12px のまま）。マウスの無い機械では今までどおり 30px（↑ ↓ は 26px） */
 .tbox .btn.small { height: 24px; padding: 0 8px; }
 .tbox a.open.big { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 10px; }
+/* 「仕様を見る」：仕様書（specs/〇〇.html）を新しいタブで開く。白地に青の文字（「開く」と見分ける） */
+.tbox a.open.spec { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 10px; background: #fff; }
 .tbox .mv button { height: 24px; }
 @media (hover: none) {
   .tbox .btn.small { height: 30px; padding: 0 10px; }
-  .tbox a.open.big { height: 30px; padding: 0 12px; }
+  .tbox a.open.big, .tbox a.open.spec { height: 30px; padding: 0 12px; }
   .tbox .mv button { height: 26px; }
 }
 dl.spec { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 13px; line-height: 1.7; }
@@ -400,6 +402,36 @@ const openLink = (t, big) => safeUrl(t.url)
   ? `<a class="open${big ? ' big' : ''}" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">開く ↗</a>`
   : '<span class="nourl">URL 未登録</span>';
 const badge = type => `<span class="badge b-${esc(type)}">${esc(TYPE_LABEL[type] || type)}</span>`;
+
+/* ---------- 仕様書（specs/〇〇.html）---------- */
+// ツールと仕様書は、登録されている「ソースの場所」から結び付ける（GAS・シートは変えない）：
+//   dashboard/xxx.html        → specs/xxx.html
+//   gas/〇〇/live/…（clasp で取り込んだ Apps Script） → specs/gas-〇〇.html
+//   gas/〇〇.gs・gas/a/b.gs    → specs/gas-〇〇.html・specs/gas-a-b.html（/ は - に、拡張子は取る）
+// 仕様書があるかは specs/specs.json（ページの一覧）で決める。一覧に無い・読めないときはボタンを出さない
+const SPEC_DIR = 'specs/';
+let specPages = new Set();
+function specPageOf(source) {
+  const s = String(source || '').trim().replace(/\\/g, '/').replace(/^\.?\//, '');
+  let m = s.match(/^dashboard\/([^/]+\.html)$/);
+  if (m) return m[1];
+  m = s.match(/^gas\/([^/]+)\/live\/[^/]+$/);
+  if (m) return 'gas-' + m[1] + '.html';
+  m = s.match(/^gas\/(.+)\.(gs|js)$/);
+  if (m) return 'gas-' + m[1].replace(/\//g, '-') + '.html';
+  return '';
+}
+const specUrlOf = t => { const p = specPageOf(t.source); return p && specPages.has(p) ? SPEC_DIR + p : ''; };
+async function loadSpecPages() {
+  try {
+    const res = await fetch(SPEC_DIR + 'specs.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    specPages = new Set((Array.isArray(j.pages) ? j.pages : []).map(String));
+    if (D) renderDetail();
+  } catch (e) { /* 一覧が読めないときはボタンを出さないだけ */ }
+}
+const specLink = t => { const u = specUrlOf(t); return u ? `<a class="open spec" href="${esc(u)}" target="_blank" rel="noopener" data-spec-tool="${esc(t.id)}">仕様を見る ↗</a>` : ''; };
 // 並べ替えのボタンを出すか：編集できる人で、GAS が並べ替えに対応していて（再デプロイ済み）、絞り込み・検索をしていないとき
 const canReorder = () => canEdit() && !!D.me.canReorder && S.filter === 'すべて' && !S.q;
 // 並べ替えのボタン（kind：'biz' は ← →、'tool' は ↑ ↓。i 番目／全 n 件。先頭・最後の向きは押せない。保存中も押せる）
@@ -483,7 +515,7 @@ function paneTools(b) {
   return '<div class="pane">' + ts.map((t, i) => `<div class="tbox${t.id === S.moved ? ' moved' : ''}" data-tool="${esc(t.id)}">
       <div class="row">${badge(t.type)}<strong style="flex:1;font-size:14px">${esc(t.name)}</strong>${mv ? mvBtns('tool', t.id, i, ts.length, b.id) : ''}</div>
       ${(o => o.length ? `<div class="shown-in">ほかにも出ているパネル：${o.map(x => esc(bizName(x))).join('・')}</div>` : '')(panelsOf(t.id).filter(x => x !== b.id))}
-      <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${canEdit() ? `
+      <div class="row" style="flex-wrap:wrap">${openLink(t, true)}${specLink(t)}${canEdit() ? `
         <button class="btn small" data-tool-edit="${esc(t.id)}">変更</button>
         <button class="btn small danger" data-tool-delete="${esc(t.id)}">削除</button>` : ''}</div>
     </div>`).join('') + '</div>';
@@ -1072,7 +1104,7 @@ auth.onAuthStateChanged(user => {
   if (!user) { $('login').hidden = false; $('status').textContent = ''; return; }
   $('login').hidden = true;
   $('who').textContent = user.email;
-  if (!started) { started = true; load(); }
+  if (!started) { started = true; loadSpecPages(); load(); }
 });
 </script>
 </body>
