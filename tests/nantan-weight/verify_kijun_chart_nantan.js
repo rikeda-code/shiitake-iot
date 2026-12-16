@@ -31,7 +31,7 @@ check('南丹の 基準値グラフ.js はいなべと同じ中身', src === nor
 // ---------- メニューと追加サービス ----------
 const csv = norm(fs.readFileSync(path.join(LIVE, 'CSVHHHHMMDD.js'), 'utf8'));
 const onOpen = csv.slice(csv.indexOf('function onOpen()'), csv.indexOf('\n}\n', csv.indexOf('function onOpen()')) + 2);
-check('onOpen：今のメニュー「データベースにCSVインポート」はそのまま', onOpen.includes("ui.createMenu('データベースにCSVインポート')\n    .addItem('フォルダ内のCSVをインポートv2', 'importCSVFromFolderver2')"), onOpen);
+check('onOpen：メニュー「データベースにCSVインポート」は出さない（いなべ のファイルに書き込むため南丹では止めた。verify_nantan_inabe_disabled.js）', !onOpen.includes('データベースにCSVインポート') && !onOpen.includes('importCSVFromFolderver2'), onOpen);
 check('onOpen：「◆基準値グラフ」→「グラフを作り直す」を足した', onOpen.includes("ui.createMenu('◆基準値グラフ')\n    .addItem('グラフを作り直す', 'rebuildKijunCharts')"), onOpen);
 const onOpenCount = fs.readdirSync(LIVE).filter((f) => f.endsWith('.js')).reduce((n, f) => n + (norm(fs.readFileSync(path.join(LIVE, f), 'utf8')).match(/^function onOpen\(/gm) || []).length, 0);
 check('onOpen はプロジェクトに1つだけ', onOpenCount === 1, onOpenCount);
