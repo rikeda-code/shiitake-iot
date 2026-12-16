@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：椎茸栽培標準化プロジェクト</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>椎茸栽培標準化プロジェクト<span class="kind screen">画面</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>画面（ダッシュボード）</dd>
+    <dt>開く先</dt><dd><a href="../shiitake-project.html" target="_blank" rel="noopener">shiitake-project.html</a></dd>
+    <dt>ソースの場所</dt><dd><code>dashboard/shiitake-project.html</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main a39f57e）</dd>
+  </dl>
+  <p class="purpose">椎茸栽培の標準づくりを進めるための管理画面です。「項目」（取り組むテーマ）の下に、タスク・資料・仮説・知識を登録して紐付け、進み具合と更新の履歴を見ます。<strong>データはこの画面を開いたブラウザの中だけに保存</strong>され、スプレッドシートやサーバーには読み書きしません。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#data">データの保存先と中身</a></li>
+  <li><a href="#common">画面の上の操作（共通）</a></li>
+  <li><a href="#dash">ダッシュボード</a></li>
+  <li><a href="#items">項目</a></li>
+  <li><a href="#tasks">タスク</a></li>
+  <li><a href="#materials">資料</a></li>
+  <li><a href="#hyps">仮説</a></li>
+  <li><a href="#know">知識</a></li>
+  <li><a href="#history">履歴</a></li>
+  <li><a href="#search">横断検索</a></li>
+  <li><a href="#datamgmt">データ管理（書き出し・読み込み）</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<!-- ============================================================ -->
+<section id="data"><h2>1. データの保存先と中身</h2>
+<p>スプレッドシート・Firebase・Apps Script は使いません。全部のデータを1つのまとまり（キー <code>shiitakeProjectDB_v1</code>）として、ブラウザの中に保存します。</p>
+<div class="tbl"><table><thead><tr><th>保存先</th><th>いつ使うか</th></tr></thead>
+<tbody>
+<tr><th>ブラウザの IndexedDB（データベース名 <code>ShiitakeProjectStore</code>）</th><td>ふだんの保存先。</td></tr>
+<tr><th>ブラウザの localStorage（キー <code>shiitakeProjectDB_v1</code>）</th><td>① 以前の版で localStorage に保存していたデータがあり、IndexedDB にまだ無いときは、IndexedDB へ移して localStorage からは消す。② IndexedDB が使えない・保存に失敗したときの予備の保存先。</td></tr>
+<tr><th>初めて開いたとき（どちらにも無い）</th><td>プロジェクト情報と初期の項目10件（目標設定・栽培原則の決定・暗黙知の収集・菌床状態の定義・菌床分類・最初の20日仮説検証・栽培戦略・標準化・現場検証・継続改善）を作って保存する。</td></tr>
+</tbody></table></div>
+<p><strong>データの種類と、選べる値</strong></p>
+<div class="tbl"><table><thead><tr><th>種類</th><th>主な中身</th><th>選べる値</th></tr></thead>
+<tbody>
+<tr><th>プロジェクト情報</th><td>プロジェクト名・目的・現在のフェーズ・現在の重点テーマ・現在の課題</td><td>—（自由入力）</td></tr>
+<tr><th>項目</th><td>項目名・一言・目的・説明・ステータス・進捗・優先度・担当者・メモ</td><td>ステータス：未着手／調査中／仮説形成／検証中／暫定／標準化／継続改善／保留<br>進捗：0・25・50・75・100%<br>優先度：高／中／低</td></tr>
+<tr><th>タスク</th><td>タスク名・紐付く項目（1つ以上）・説明・ステータス・優先度・担当者・締切日・関連資料・関連仮説・メモ</td><td>ステータス・優先度は項目と同じ</td></tr>
+<tr><th>資料</th><td>資料名・種別・説明・URL・本文メモ・関連項目・関連タスク・関連仮説</td><td>種別：Googleスプレッドシート／Googleスライド／Googleドキュメント／PDF／写真／Excel／文章メモ／その他</td></tr>
+<tr><th>仮説</th><td>仮説名・紐付く項目・仮説内容・立てた理由・ステータス・標準への反映状況・検証方法・結果・結論・関連資料・関連タスク・メモ</td><td>ステータス：仮説／検証中／支持／棄却／保留／標準反映済<br>反映状況：未反映／検討中／一部反映／標準反映済み</td></tr>
+<tr><th>知識</th><td>タイトル・関連項目・知識内容・発見の経緯・根拠・標準への反映状況・関連仮説・関連資料</td><td>反映状況は仮説と同じ</td></tr>
+<tr><th>履歴</th><td>日時・種類（追加／更新／ステータス変更／削除）・対象・文章</td><td>新しい順に最大3000件。それより古いものは消える</td></tr>
+</tbody></table></div>
+<p class="note">ファイルは添付できません。資料は URL（リンク）か本文メモとして登録します。</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="common"><h2>2. 画面の上の操作（共通）</h2>
+<p>タイトル・検索欄と、その下のタブは、下にスクロールしても上に固定されます。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>タイトル</th><td>押す</td><td>ダッシュボードへ移る</td><td>—</td><td></td></tr>
+<tr><th>検索欄・「検索」</th><td>文字を入れて Enter か「検索」</td><td>横断検索の画面（<a href="#search">10章</a>）へ移り、その言葉で探す</td><td>検索の結果</td><td></td></tr>
+<tr><th>タブ（ダッシュボード／項目／タスク／資料／仮説／知識／履歴／データ管理）</th><td>押す</td><td>その画面に切り替える。今の画面は URL の <code>#/…</code> で決まる（例：<code>#/items</code>、詳細は <code>#/items/ID</code>）</td><td>選んだタブに下線</td><td>URL を保存しておけば、その画面を直接開ける。知らない <code>#/…</code> はダッシュボードになる。</td></tr>
+<tr><th>追加・編集の小窓</th><td>各画面の「＋ ○○を追加」「編集」</td><td>入力欄の小窓を出す。「保存」で保存して小窓を閉じ、画面を描き直す。「キャンセル」か小窓の外を押すと閉じる（保存しない）</td><td>小窓</td><td>名前（タイトル）が空だと「○○名は必須です」。関連の欄はチェックで選び、「絞り込み…」に文字を入れると候補をしぼれる。</td></tr>
+<tr><th>削除</th><td>詳細画面の「削除」</td><td>確認のあと消して、ほかのデータからの紐付けを外し、一覧に戻る</td><td>—</td><td>元に戻す操作は無い。外す紐付けは種類ごとに違う（<a href="#notes">13章</a>）。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dash"><h2>3. ダッシュボード</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>プロジェクト名・目的</th><td>プロジェクト情報</td><td>目的は改行ごとに段落にする</td><td>名前・目的の文章</td><td></td></tr>
+<tr><th>現在のフェーズ・現在の重点テーマ</th><td>プロジェクト情報</td><td>—</td><td>大きな札。空なら「-」</td><td></td></tr>
+<tr><th>項目数</th><td>項目</td><td>全部の数</td><td>件数</td><td></td></tr>
+<tr><th>対応待ちタスク</th><td>タスク</td><td>ステータスが未着手・調査中・仮説形成・検証中のタスクを数える</td><td>件数</td><td><span class="warn">「次にやるタスク」と同じ8件までに切ったあとの数を出しているため、9件以上あっても「8」と出る。</span></td></tr>
+<tr><th>現在の課題</th><td>プロジェクト情報</td><td>—</td><td>文章。空なら「未設定（「プロジェクト情報を編集」から入力できます）」</td><td></td></tr>
+<tr><th>プロジェクト情報を編集</th><td>小窓：プロジェクト名・目的・現在のフェーズ・現在の重点テーマ・現在の課題</td><td>保存して履歴に「プロジェクト情報を更新しました」</td><td>—</td><td>プロジェクト名を空にすると、元の名前のまま。</td></tr>
+<tr><th>全体状況（項目）</th><td>項目</td><td>登録順に全部</td><td>項目名・ステータス・進捗（棒）・優先度。行を押すと項目の詳細</td><td></td></tr>
+<tr><th>次にやるタスク</th><td>タスク</td><td>対応待ちのタスクを、更新の新しい順に8件まで</td><td>タスク名・紐付く項目・ステータス・優先度。行を押すとタスクの詳細</td><td>無ければ「対応待ちのタスクはありません」。</td></tr>
+<tr><th>最近の更新履歴</th><td>履歴</td><td>新しい順に10件</td><td>日時・文章</td><td></td></tr>
+<tr><th>最近更新された資料／知識</th><td>資料／知識</td><td>更新の新しい順に5件ずつ</td><td>更新日・名前（資料は種別も）</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="items"><h2>4. 項目</h2>
+<h3>項目一覧（#/items）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>一覧の行</th><td>項目・タスク・資料</td><td>登録順に全部。タスク数＝紐付くタスク、未完了＝そのうち対応待ち（未着手〜検証中）、関連資料＝紐付く資料の数</td><td>項目名・一言・ステータス・進捗・優先度・タスク数・未完了・関連資料・最終更新日</td><td>行を押すと詳細。</td></tr>
+<tr><th>▶／▼（項目名の左）</th><td>押す</td><td>その項目のタスクを下に開く／閉じる</td><td>タスク名・ステータス・優先度・担当者・最終更新日の行</td><td>タスクが無い項目は「・」で、開くと「タスクがありません」。開いた状態はページを開いているあいだだけ覚える。</td></tr>
+<tr><th>＋ 項目を追加</th><td>小窓：項目名（必須）・一言・目的・説明・ステータス・進捗・優先度・担当者・メモ</td><td>保存して履歴に「項目「…」を追加しました」</td><td>—</td><td></td></tr>
+</tbody></table></div>
+<h3>項目の詳細（#/items/ID）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>基本情報</th><td>その項目</td><td>—</td><td>名前・一言・ステータス・優先度・目的・説明・担当者・作成日・最終更新日</td><td>空の欄は「未設定」。</td></tr>
+<tr><th>ステータス・進捗（クイック変更）</th><td>選ぶ欄</td><td>選んだ時点で保存。ステータスが変わると履歴に「ステータスを「旧」→「新」に変更しました」、それ以外は「更新しました」</td><td>—</td><td></td></tr>
+<tr><th>基本情報を編集・削除</th><td>ボタン</td><td>小窓で編集／確認のあと削除</td><td>—</td><td>削除の確認：「タスク・資料・仮説・知識との紐付けも解除されます」。</td></tr>
+<tr><th>タスク・資料・仮説・知識</th><td>その項目に紐付くもの</td><td>種類ごとに並べる。「＋ ○○を追加」は、この項目をはじめから選んだ状態で小窓を開く</td><td>件数つきの一覧（仮説はステータス、知識は反映状況、資料は種別も）</td><td></td></tr>
+<tr><th>メモ</th><td>入力欄</td><td>「メモを保存」で保存</td><td>—</td><td></td></tr>
+<tr><th>更新履歴</th><td>履歴</td><td>この項目自身の履歴と、この項目に紐付くタスクなどの履歴を、新しい順に30件まで</td><td>日時・文章</td><td>紐付けは書いた時点のものを履歴に残している。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tasks"><h2>5. タスク</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>しぼり込み（項目・ステータス・優先度・担当者）</th><td>選ぶ欄</td><td>全部に合うタスクだけにする。担当者の候補は、タスクに入っている担当者の名前から作る</td><td>何か選んでいると「フィルターをクリア」が出る</td><td>しぼり込みはページを開いているあいだだけ覚える。</td></tr>
+<tr><th>タスク一覧</th><td>タスク</td><td>更新の新しい順</td><td>タスク名・紐付く項目・ステータス・優先度・担当者・最終更新日</td><td>行を押すと詳細。</td></tr>
+<tr><th>＋ タスクを追加・編集</th><td>小窓：タスク名（必須）・紐付く項目（1つ以上必須）・説明・ステータス・優先度・担当者・締切日（任意）・関連資料・関連仮説・メモ</td><td>保存して履歴に残す</td><td>—</td><td>項目を選ばないと「タスクは1つ以上の項目に紐付けてください」。</td></tr>
+<tr><th>タスクの詳細</th><td>そのタスク</td><td>—</td><td>紐付く項目・説明・担当者・締切日・作成日・最終更新日・関連資料・関連仮説・メモ・更新履歴（このタスク自身のもの全部）</td><td>締切日は表示だけで、近づいても知らせない。</td></tr>
+<tr><th>ステータス（クイック変更）</th><td>選ぶ欄</td><td>選んだ時点で保存</td><td>—</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="materials"><h2>6. 資料</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>しぼり込み（種別・検索）</th><td>種別を選ぶ／「資料名・説明・本文で検索」に入力</td><td>種別が同じもの、資料名・説明・本文メモに言葉を含むもの（大文字小文字を区別しない）</td><td>—</td><td><span class="warn">検索欄は1文字打つたびに画面全体を描き直すため、入力欄から文字カーソルが外れる（続けて打てない）ことがある。</span></td></tr>
+<tr><th>資料一覧</th><td>資料</td><td>更新の新しい順</td><td>資料名・種別・リンク（URL があれば「開く ↗」、無くて本文があれば「文章メモ」）・関連項目・登録日</td><td>「開く ↗」は新しいタブで外のページを開く。</td></tr>
+<tr><th>＋ 資料・メモを追加・編集</th><td>小窓：資料名（必須）・種別・説明・URL・本文メモ・関連項目・関連タスク・関連仮説</td><td>保存して履歴に残す</td><td>—</td><td>URL の中身は確かめない。</td></tr>
+<tr><th>資料の詳細</th><td>その資料</td><td>—</td><td>説明・URL・本文メモ・関連項目・関連タスク・関連仮説・登録日・最終更新日・更新履歴</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hyps"><h2>7. 仮説</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>しぼり込み（項目・ステータス）</th><td>選ぶ欄</td><td>合うものだけにする</td><td>—</td><td></td></tr>
+<tr><th>仮説一覧</th><td>仮説</td><td>更新の新しい順</td><td>仮説名・紐付く項目・ステータス・標準反映・最終更新日</td><td></td></tr>
+<tr><th>＋ 仮説を追加・編集</th><td>小窓：仮説名（必須）・紐付く項目・仮説内容・理由・ステータス・標準への反映状況・検証方法・結果・結論・関連資料・関連タスク・メモ</td><td>保存して履歴に残す（ステータスが変わったときは変更の文章）</td><td>—</td><td>項目は選ばなくても保存できる（タスクと違う）。</td></tr>
+<tr><th>仮説の詳細</th><td>その仮説と知識</td><td>「この仮説から得られた知識」は、関連仮説にこの仮説を選んだ知識を集める</td><td>各欄・関連資料・関連タスク・得られた知識・メモ・更新履歴</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="know"><h2>8. 知識</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>しぼり込み（項目・反映状況）</th><td>選ぶ欄</td><td>合うものだけにする</td><td>—</td><td></td></tr>
+<tr><th>知識一覧</th><td>知識</td><td>更新の新しい順</td><td>タイトル・関連項目・標準への反映・最終更新日</td><td></td></tr>
+<tr><th>＋ 知識を追加・編集</th><td>小窓：タイトル（必須）・関連項目・知識内容・発見の経緯・根拠・標準への反映状況・関連仮説・関連資料</td><td>保存して履歴に残す</td><td>—</td><td></td></tr>
+<tr><th>知識の詳細</th><td>その知識</td><td>—</td><td>各欄・関連項目・関連仮説・関連資料・作成日・最終更新日・更新履歴</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="history"><h2>9. 履歴</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>種類の選択（すべて／項目／タスク／資料／仮説／知識／プロジェクト）</th><td>選ぶ欄</td><td>その種類の履歴だけにする</td><td>—</td><td></td></tr>
+<tr><th>更新履歴</th><td>履歴</td><td>新しい順に全部（最大3000件）</td><td>日時（年/月/日 時:分）・文章</td><td>誰が変えたかは残らない（ブラウザごとのデータのため）。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="search"><h2>10. 横断検索（#/search）</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>キーワード欄</th><td>入力（1文字ごとに探し直す）。上の検索欄から来たときはその言葉が入っている</td><td>大文字小文字を区別せず、次の欄に言葉を含むものを探す：<br>項目＝名前・一言・目的・説明・メモ／タスク＝名前・説明・メモ・担当者／資料＝名前・説明・本文・URL／仮説＝名前・内容・理由・結果・結論・メモ／知識＝タイトル・内容・経緯・根拠</td><td>種類ごとに件数と結果。名前と、本文の一致した所の前後を少し見せ、一致した所を黄色で強調する</td><td>空なら「検索キーワードを入力してください」、無ければ「「…」に一致する情報は見つかりませんでした」。タブには出ない画面。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="datamgmt"><h2>11. データ管理（書き出し・読み込み）</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>このアプリのデータ量</th><td>全部のデータ</td><td>文字にしたときの大きさ</td><td>約○KB</td><td></td></tr>
+<tr><th>ブラウザ全体の使用量</th><td>ブラウザの容量の見積もり</td><td>使用量 ÷ 上限の目安</td><td>約○MB ／ 約○MB（○%）と棒。70%以上は黄、90%以上は赤で「念のためエクスポートでバックアップしてください」</td><td>このページだけでなく、同じサイトのほかのダッシュボードの分も入った数。ブラウザが見積もりに対応していなければ何も出ない。</td></tr>
+<tr><th>種別ごとの件数・データ量</th><td>全部のデータ</td><td>項目・タスク・資料・仮説・知識・履歴ごとに数える</td><td>件数・約○KB</td><td></td></tr>
+<tr><th>データを書き出す（JSON）</th><td>ボタン</td><td>全部のデータを1つのファイルにする</td><td>「shiitake-project-backup-」＋書き出した日（YYYYMMDD）＋「.json」の名前でダウンロード</td><td></td></tr>
+<tr><th>インポート（ファイルを選ぶ）</th><td>書き出した JSON ファイル</td><td>形を確かめ（項目の一覧があるか）、確認のあと<strong>今のデータを全部置きかえる</strong>。履歴に「バックアップファイルからデータをインポートしました」</td><td>「データを読み込みました」</td><td>混ぜる（足す）ことはできない。形が違うと「読み込みに失敗しました: 形式が正しくありません」。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing"><h2>12. 反映・動くタイミング</h2>
+<ul class="points">
+  <li>開いたときに、ブラウザの中の保存先から1回読みます。</li>
+  <li>保存・クイック変更・削除・インポートのたびに、全部のデータをすぐブラウザの中に書き、画面を描き直します。</li>
+  <li><strong>ほかの人・ほかのパソコンやスマートフォン・ほかのブラウザには反映されません</strong>。同じブラウザで別のタブを開いているときも、そのタブはページを読み込み直すまで古いままです（そのタブで保存すると、新しい方を上書きします）。</li>
+  <li>ほかの人とデータを合わせるには、書き出したファイルを渡して読み込んでもらうしかありません（読み込むと相手のデータは置きかわります）。</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="notes"><h2>13. 全体の注意点</h2>
+<ul class="points">
+  <li><strong>データはブラウザの中だけ</strong>：ブラウザの履歴やサイトのデータを消すと、データも消えます。定期的に「データを書き出す」で保存してください（画面にも同じ案内があります）。</li>
+  <li><strong>保存の失敗</strong>：IndexedDB に保存できないときは localStorage に保存し、それもできないと「データの保存に失敗しました…」と出ます。</li>
+  <li><strong>削除したときに外す紐付け</strong>：
+    <ul>
+      <li>項目を消す：タスク・資料・仮説・知識から、その項目への紐付けを外す（タスクの項目が0件になることがある）。</li>
+      <li>タスクを消す：資料・仮説から外す。</li>
+      <li>資料を消す：知識からだけ外す。タスク・仮説の「関連資料」には消した資料の印が残る（画面では表示されない）。</li>
+      <li>仮説を消す：タスク・資料・知識から外す。</li>
+      <li>知識を消す：ほかからは紐付いていないので、知識だけ消える。</li>
+    </ul></li>
+  <li><strong>画面に出ている言葉の決まり</strong>：ステータス・優先度・資料の種別・反映状況の選び方はコードに直接書かれています。増やすにはコードを直す必要があります。</li>
+  <li><strong>読み込むファイル</strong>：インポートは中身を細かく確かめません。プロジェクト情報が無いファイルなどを読み込むと、画面が正しく出ない可能性があります。</li>
+  <li><strong>使われ方</strong>：実際にどのパソコンのどのブラウザにデータがあるか、誰が使っているかは、<strong>このコードからは分からない</strong>。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

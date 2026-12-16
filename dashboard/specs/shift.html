@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：配送シフト管理</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>配送シフト管理<span class="kind screen">画面</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>画面（ダッシュボード）</dd>
+    <dt>開く先</dt><dd><a href="../shift.html" target="_blank" rel="noopener">shift.html</a></dd>
+    <dt>ソースの場所</dt><dd><code>dashboard/shift.html</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main a39f57e）</dd>
+  </dl>
+  <p class="purpose">配送の行き先（志摩・いなべ・南丹のあいだの6便）ごとに、月の日ごとの担当者を選んで決めるための画面です。決めた内容は Firebase（インターネット上のデータベース）に保存され、同じ画面を開いている人みんなにすぐ反映されます。月ごとに「保存」の印を付けて、閲覧用の画面や PDF にできます。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#data">保存先（読むもの・書くもの）</a></li>
+  <li><a href="#ops">画面の上の操作</a></li>
+  <li><a href="#summary">行き先別 担当回数</a></li>
+  <li><a href="#table">シフト表</a></li>
+  <li><a href="#saved">保存済みシフト一覧</a></li>
+  <li><a href="#view">閲覧モード（?month=）</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<!-- ============================================================ -->
+<section id="data"><h2>1. 保存先（読むもの・書くもの）</h2>
+<p>スプレッドシートは読みません。読み書きするのは Firebase の Realtime Database（プロジェクト shiitake-iot）だけです。ログインの処理はコードにありません。</p>
+<div class="tbl"><table><thead><tr><th>場所（データベースの中の道すじ）</th><th>中身</th><th>読む／書く</th></tr></thead>
+<tbody>
+<tr><th><code>shift_store/YYYY-MM/日/行き先</code></th><td>その月・その日・その行き先の担当者の名前、または休日の印 <code>holiday</code>。担当が決まっていないところは何も無い。行き先の名前は、使えない文字があるため「%」を「_」に置きかえた URL 形式に直して使う。</td><td>開いたときから全部の月をまとめて読み続ける。担当を選ぶ・休日を切り替えると書く</td></tr>
+<tr><th><code>saved_months/YYYY-MM</code></th><td>「保存」を押した月に <code>true</code></td><td>開いたときから読み続ける。「保存」で書き、カードの「✕」で消す</td></tr>
+</tbody></table></div>
+<p><strong>決まっている値（コードに直接書かれている）</strong></p>
+<ul class="points">
+  <li>担当者：3人（名前はコードに直接書かれている。人ごとに色が決まっている）。</li>
+  <li>行き先：志摩⇔いなべ①・②、志摩⇔南丹①・②、いなべ⇔南丹①・② の6便。</li>
+  <li>最初の月：2026年6月（これより前の月には戻れない）。</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="ops"><h2>2. 画面の上の操作</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>読み込み中…</th><td>Firebase の <code>shift_store</code></td><td>最初のデータが届くまで画面を隠しておく</td><td>「読み込み中…」</td><td>Firebase につながらないときのエラー表示は無く、「読み込み中…」のままになる。</td></tr>
+<tr><th>月の表示</th><td>今見ている月</td><td>—</td><td>「YYYY年M月」</td><td>開いたときはいつも 2026年6月（URL に <code>?month=</code> があればその月）。今の月には合わせない。</td></tr>
+<tr><th>◀　▶</th><td>ボタンを押す</td><td>1か月前／1か月後にして描き直す</td><td>同上</td><td>◀ は 2026年6月では押せない。▶ は上限なし。見ている月はブラウザにも URL にも残らない。</td></tr>
+<tr><th>保存</th><td>ボタンを押す</td><td>Firebase の <code>saved_months/YYYY-MM</code> に印を付ける</td><td>「YYYY年M月 を保存しました」と下に出る。ボタンは灰色の「✓ 保存済み」になる</td><td>担当の中身はボタンを押さなくても選んだ時点で保存されている。「保存」は一覧に載せるための印だけ。保存済みの月でももう一度押せる。</td></tr>
+<tr><th>PDF出力</th><td>ボタンを押す</td><td>画面全体（月の表示・ボタン・担当回数・シフト表・保存済みシフト一覧）を画像にして、A4横の PDF 1ページに縮めて入れる</td><td>「配送シフト_YYYY年M月.pdf」を書き出す。作っている間はボタンが「出力中…」</td><td>画面に見えている形のまま画像になる（ボタンや一覧も写る）。失敗すると「PDF出力に失敗しました: …」。閲覧モードではボタンが出ない。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="summary"><h2>3. 行き先別 担当回数</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>行（志摩⇔いなべ／志摩⇔南丹／いなべ⇔南丹）</th><td><code>shift_store</code> の今見ている月</td><td>①と②の2便をまとめて1行にする</td><td>3行</td><td></td></tr>
+<tr><th>担当者ごとの列（3人）</th><td>同上</td><td>その月の1日〜月末で、その人が選ばれているセルを数える</td><td>回数</td><td>休日の日は数えない。</td></tr>
+<tr><th>未割当</th><td>同上</td><td>休日でない日で、担当が空（または3人以外の値）のセルを数える</td><td>回数（灰色）</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="table"><h2>4. シフト表</h2>
+<p>横に日（1日〜月末）、縦に行き先6便が並ぶ表です。横に長いときは表の中だけ横にスクロールします。行き先の列と日付の行は、スクロールしても固定されます。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>日付の見出し</th><td>今見ている月</td><td>日にちと曜日を出す</td><td>日にち・曜日（土曜は青、日曜は赤）</td><td>祝日は判定しない。</td></tr>
+<tr><th>日付の見出しをクリック（休日の切り替え）</th><td>見出しを押す</td><td>その日の6便が全部 <code>holiday</code> なら全部消す（空にする）。そうでなければ6便全部を <code>holiday</code> にする。Firebase にまとめて書く</td><td>休日の日は6便とも灰色の「－」、下の担当の行は「休」</td><td><span class="warn">休日にすると、その日に選んであった担当は消える。休日を外しても元の担当には戻らない（空になる）。</span>閲覧モードでは押せない。</td></tr>
+<tr><th>担当のセル（選ぶ欄）</th><td>欄で「－」か担当者3人のどれかを選ぶ</td><td>選んだ時点で Firebase の <code>shift_store/YYYY-MM/日/行き先</code> に書く。「－」を選ぶとその値を消す</td><td>選んだ人の色でセルを塗る</td><td>保存ボタンは要らない（すぐ保存）。同じ人を同じ日の複数の便に選んでもチェックしない。閲覧モードでは選べない。</td></tr>
+<tr><th>担当（いちばん下の行）</th><td>その日の6便の値</td><td>空と休日以外の値を、便の順に並べる</td><td>担当者の名前を縦に並べる（人の色の文字）</td><td>同じ人が2便あると2回出る。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="saved"><h2>5. 保存済みシフト一覧</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>カード</th><td>Firebase の <code>saved_months</code></td><td>保存の印がある月を古い順に並べる</td><td>「YYYY年M月」「タップして開く」のカード。無ければ「保存済みのシフトはありません」</td><td></td></tr>
+<tr><th>カードを押す</th><td>カードを押す</td><td>新しいタブで <code>shift.html?month=YYYY-MM</code> を開く（閲覧モード）</td><td>新しいタブ</td><td></td></tr>
+<tr><th>✕（カードの右上）</th><td>ボタンを押す</td><td>Firebase の <code>saved_months/YYYY-MM</code> を消す</td><td>カードが消える</td><td>確認は出ない。消えるのは保存の印だけで、シフトの中身（<code>shift_store</code>）は消えない。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="view"><h2>6. 閲覧モード（?month=）</h2>
+<p>URL に <code>?month=YYYY-MM</code>（年が2001以上、月が1〜12）を付けて開くと、その月だけを見る画面になります。正しくない値なら普通の画面（2026年6月）で開きます。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>画面の項目</th><th>IN（どこから）</th><th>処理</th><th>OUT（表示）</th><th>注意</th></tr></thead>
+<tbody>
+<tr><th>閲覧モードの印</th><td>URL の <code>?month=</code></td><td>—</td><td>「閲覧モード」の黄色い札</td><td></td></tr>
+<tr><th>← 戻る</th><td>ボタンを押す</td><td>ブラウザの「戻る」と同じ</td><td>前のページ</td><td>カードから新しいタブで開いたときは、戻る先が無いので何も起きない。</td></tr>
+<tr><th>◀　▶・保存・PDF出力・一覧</th><td>—</td><td>出さない</td><td>—</td><td>ほかの月には動けない。</td></tr>
+<tr><th>担当回数・シフト表</th><td><code>shift_store</code> のその月</td><td>普通の画面と同じ</td><td>同じ表</td><td>担当の欄は選べない、日付の見出しは押せない。2026年6月より前の月も開ける。</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing"><h2>7. 反映・動くタイミング</h2>
+<ul class="points">
+  <li>担当を選ぶ・休日を切り替える・「保存」・「✕」は、押した時点ですぐ Firebase に書きます（まとめて保存するボタンはありません）。</li>
+  <li>Firebase の内容が変わると、開いているすべての画面（ほかの人の画面・閲覧モードの画面も）に自動で届き、描き直されます。読み込み直す必要はありません。</li>
+  <li>描き直しのたびに、表は全部作り直されます。</li>
+  <li>閲覧モードも Firebase の今の内容を見ているので、「保存」したあとに担当を変えると、閲覧モードの表も変わります（保存した時点の内容を残すしくみはありません）。</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="notes"><h2>8. 全体の注意点</h2>
+<ul class="points">
+  <li><strong>誰が書きかえられるか</strong>：画面にはログインもパスワードも無く、開ける人は誰でも担当を書きかえられます。Firebase 側でどう制限しているか（データベースのルール）は、<strong>このコードからは分からない</strong>。</li>
+  <li><strong>担当者・行き先の変更</strong>：担当者3人と行き先6便はコードに直接書かれています。人や便を変えるときはコードを直す必要があります。担当者は、名前の一覧のほかに、回数を数える所（2か所）と色を決める所にも名前が書かれているので、全部を直す必要があります。</li>
+  <li><strong>休日の切り替えで担当が消える</strong>：<a href="#table">4章</a>のとおり、休日にした日の担当は消え、戻せません。</li>
+  <li><strong>全部の月を読む</strong>：開いたときや変更があるたびに、<code>shift_store</code> の全部の月をまとめて読みます。月が増えるほど読む量が増えます。</li>
+  <li><strong>「保存」の意味</strong>：「保存」は一覧に載せるための印です。シフトの中身は選んだ時点で保存されています。</li>
+  <li><strong>PDF</strong>：画面をそのまま画像にするため、ボタンや保存済みシフト一覧も PDF に写ります。表が横に長い（スクロールしている）ときに見えていない部分がどう写るかは、<strong>このコードからは分からない</strong>。</li>
+  <li><strong>外から読むもの</strong>：PDF を作る部品（html2canvas・jsPDF）と Firebase の部品は、インターネット上の配布元から読みます。つながらないと動きません。</li>
+  <li><strong>他の画面とのつながり</strong>：この画面のデータを、ほかのダッシュボードや Apps Script が読んでいるかは、<strong>このコードからは分からない</strong>。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>
