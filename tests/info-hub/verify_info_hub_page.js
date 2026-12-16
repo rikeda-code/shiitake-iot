@@ -392,8 +392,8 @@ async function open(browser, opt) {
       await page.click('article.card[data-biz="b1"] .nm.nolink >> nth=0');
       await page.waitForTimeout(200);
       check('URL 未登録：名前を押すと何も開かず、詳細が切り替わる', await detailName() === '収穫管理' && page.context().pages().length === pagesBefore);
-      const nb = await page.$eval('#detail .tbox[data-tool="t03"]', e => ({ nourl: (e.querySelector('.nourl') || {}).textContent, open: e.querySelectorAll('a.open').length, where: e.querySelectorAll('.where').length }));
-      check('詳細の欄：URL の無いツールは「開く」の代わりに「URL 未登録」（URL の行は無い）', nb.nourl === 'URL 未登録' && nb.open === 0 && nb.where === 0, nb);
+      const nb = await page.$eval('#detail .tbox[data-tool="t03"]', e => ({ nourl: (e.querySelector('.nourl') || {}).textContent, open: e.querySelectorAll('a.open:not(.spec)').length, spec: [...e.querySelectorAll('a.open.spec')].map(a => a.textContent.trim()), where: e.querySelectorAll('.where').length }));
+      check('詳細の欄：URL の無いツールは「開く」の代わりに「URL 未登録」（URL の行は無い。仕様書があれば「仕様を見る」は出る）', nb.nourl === 'URL 未登録' && nb.open === 0 && JSON.stringify(nb.spec) === JSON.stringify(['仕様を見る ↗']) && nb.where === 0, nb);
 
       // 長い名前
       const ln = await page.$eval('article.card[data-biz="b2"] .trow:nth-child(3) .nm', e => ({ title: e.title, cut: e.scrollWidth > e.clientWidth }));
