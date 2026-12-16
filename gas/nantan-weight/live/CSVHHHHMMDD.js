@@ -1,11 +1,25 @@
+// 南丹では、いなべ用のまま残っている処理（CSV の取込み・「入力用」の送り出し）を動かさない。
+// importCSVFromFolderver2・appendDataToDB・autoImport は、いなべ のフォルダとスプレッドシート（データベース・入力用）を
+// 開いて書き込むため、南丹のシートで押すと いなべ のデータを書き換えてしまう。南丹は重さを手入力していて、この取込みは使っていない。
+// 中身（フォルダ ID・取り込み先など）は、将来 南丹用に直すときのために消さずに残し、それぞれの最初で止めている。
+// そのため onOpen にはメニュー「データベースにCSVインポート」を出さない。
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
-  ui.createMenu('データベースにCSVインポート')
-    .addItem('フォルダ内のCSVをインポートv2', 'importCSVFromFolderver2')
-    .addToUi();
   ui.createMenu('◆基準値グラフ')
     .addItem('グラフを作り直す', 'rebuildKijunCharts')
     .addToUi();
+}
+
+// いなべ用のまま残っている処理を止めるときに呼ぶ。画面から押されたときはメッセージを出し、
+// 画面が無いとき（トリガーなど。getUi が使えない）はログに書くだけにする。どちらもログには残す。
+function nantanStopInabeOnly_(name) {
+  const msg = '南丹のシートでは、この処理は使いません（いなべのファイルに書き込んでしまうため止めています）';
+  console.log(name + '：' + msg);
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {
+    console.log(name + '：画面が無いので、メッセージは出さずに止めました（' + e.message + '）');
+  }
 }
 
 // フィルタを「すべて表示」にリセットする
@@ -56,6 +70,10 @@ function formatDateToYMD(dateString) {
 }
 
 function importCSVFromFolderver2() {
+  // 南丹では止める（CSV のフォルダと取り込み先が いなべ のまま。上の onOpen のコメントを参照）。下の中身は残しておく
+  nantanStopInabeOnly_('importCSVFromFolderver2');
+  return;
+
   const folderId = '1_J29iA7tmDdqJ0O8As2D1eQbFn4hDMD_';
   const spreadsheetId = '1LNUYA5wcr21H_EwqCg5SeIT2JMRCxC-SCHio1tQgkYs';
 

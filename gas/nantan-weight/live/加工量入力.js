@@ -1,4 +1,10 @@
 function appendDataToDB() {
+  // 南丹では止める：送り先が いなべ のスプレッドシートのまま。押すと いなべ の「入力用」を いなべ のデータベースに送り、
+  // いなべ の「入力用」を空にしてしまう。「入力用」タブのボタンはシートに残っていてよい（押すとメッセージが出て止まる）。
+  // 下の中身は、将来 南丹用に直すときのために残しておく（止める関数 nantanStopInabeOnly_ は CSVHHHHMMDD.js にある）
+  nantanStopInabeOnly_('appendDataToDB');
+  return;
+
   const spreadsheet = SpreadsheetApp.openById("1LNUYA5wcr21H_EwqCg5SeIT2JMRCxC-SCHio1tQgkYs");
   
   // "入力用"シートと"DB"シートを取得
