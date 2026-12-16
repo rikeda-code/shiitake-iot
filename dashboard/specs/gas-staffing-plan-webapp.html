@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：要員計画 Webアプリ</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>要員計画 Webアプリ<span class="kind batch">Webアプリ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>Webアプリ（Apps Script の <code>doPost</code>）</dd>
+    <dt>動く場所</dt><dd>単独の Apps Script プロジェクト（コードの説明書きでは、「26/生産計画」「ファーム勤務時間」のどちらのスプレッドシートにも付いていない新しいプロジェクト）</dd>
+    <dt>ソースの場所</dt><dd><code>gas/staffing-plan-webapp.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="purpose">要員計画の画面と Apps Script がつながるかを確かめるための、試しの Webアプリです（コードの説明書きでは「Stage 1：疎通確認のみ」）。送られた中身は使わず、決まった返事を返します。</p>
+  <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#func">受け付ける操作</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="func">
+<h2>1. 受け付ける操作</h2>
+<p>POST だけを受け付けます。GET（doGet）はありません。パラメータで処理を分けることはしません。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>POST（本文は JSON の文字）</th><td>送られた本文（Content-Type は text/plain で、中身は JSON）</td><td>
+<ul><li>本文を JSON として読む（読んだ中身は使わない）</li>
+<li>決まった返事を作る</li></ul></td><td>JSON：<code>status</code>＝"ok"、<code>message</code>＝「GAS Webアプリ疎通確認：テスト応答です」、<code>receivedAt</code>＝受け取った日時（ISO 形式、UTC）</td><td>
+<ul><li>シートは読まない・書かない</li>
+<li>見る人の確認（権限のチェック）はコードには無い。コードの説明書きでは「次のユーザーとして実行：自分」「アクセスできるユーザー：全員」でデプロイする手順になっている。実際の設定はコードからは分からない</li>
+<li>本文が空・JSON でないときは読むところでエラーになり、JSON ではない画面が返る</li>
+<li>text/plain で送るのは、application/json だとブラウザが前もって確認の通信（OPTIONS）を送り、Apps Script が答えられずに失敗するため（コードの説明書きより）</li></ul></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="timing">
+<h2>2. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th><th>ダッシュボードへの反映</th></tr></thead><tbody>
+<tr><th>POST が届いたとき</th><td>そのたびに決まった返事を返す</td><td>「勤務時間ダッシュボード」（dashboard/work-hours.html）に、この Webアプリへ送って <code>message</code> を表示する関数が残っている。ただし、その関数を動かすボタンは今の画面には見つからない（コードからは、今この Webアプリが呼ばれているかは分からない）</td></tr>
+</tbody></table></div>
+<p class="note">時刻などで動く仕掛け（トリガー）はコードでは作らない。画面で登録したトリガーはコードからは分からない。</p>
+<p class="note">コードを直したら、Apps Script に貼り直し、「デプロイを管理」から新しい版として再デプロイしないと URL の動きは変わらない。リポジトリの main にマージしただけでは本番に反映されない。</p>
+</section>
+
+<section id="notes">
+<h2>3. 全体の注意点</h2>
+<ul class="points">
+<li>試しの段階のコード。コンテナ数の計算や「整理済み_計画_更新」シートへの書き込みは、まだ入っていない（コードの説明書きでは「後続の Stage で実装」）。</li>
+<li>コンテナ数の計算の試しは、別のコード（要員計画 コンテナ数：<code>gas/staffing-plan-<wbr>container-count.gs</code>）にある。この Webアプリからは呼んでいない。</li>
+<li>デプロイしてできた URL は、dashboard/work-hours.html の中の決まった場所に書いて使う（コードの説明書きより）。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

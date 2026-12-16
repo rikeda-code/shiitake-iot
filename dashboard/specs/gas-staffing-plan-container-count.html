@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：要員計画 コンテナ数</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>要員計画 コンテナ数<span class="kind batch">バッチ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>バッチ（Apps Script のエディタから手で動かす）</dd>
+    <dt>動く場所</dt><dd>Apps Script のエディタで <code>calcInabeContainerCounts<wbr>_Stage2</code> を選んで実行。メニューは無い。どのプロジェクトに貼られているかはコードからは分からない</dd>
+    <dt>ソースの場所</dt><dd><code>gas/staffing-plan-<wbr>container-count.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="purpose">「26/生産計画」のいなべ(700g) タブから、60日の栽培の流れに当てはめて、2026年7月の工程ごとの量（菌床入れ・芽かき・収穫・注水・廃棄・稼働コンテナ数）を計算し、実行ログに出します（コードの説明書きでは「Stage 2」の試し）。</p>
+  <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#func">機能の一覧</a></li>
+  <li><a href="#sheets">読むシートの形・60日の流れ</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="func">
+<h2>1. 機能の一覧</h2>
+
+<h3>1-1. いなべ(700g) 2026年7月の集計（calcInabeContainerCounts<wbr>_Stage2）</h3>
+<p>中で <code>stage2_<wbr>calcInabeContainerCounts(2026, 7)</code> を呼びます。下の表は処理の順番です。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>シートを開く</th><td>26/生産計画「いなべ(700g)」<span class="note">ID 1WSCF2…</span></td><td>ファイルを番号で開き、タブを名前で探す。4行目からいちばん下の行まで、全部の列の「値」と「表示の文字」を読む</td><td>—</td><td>タブが無い・4行目より下に行が無いときは、ログに「❌」を出して止める</td></tr>
+<tr><th>コンテナの行を選ぶ</th><td>A列＝投入月（日付）、D列＝床数</td><td>
+<ul><li>A列が日付でない行は、コンテナの行ではないとして飛ばす（数だけ数える）</li>
+<li>D列が 0 より大きい数でない行は飛ばし、注意に「床数が数値として読み取れません」と残す</li></ul></td><td>飛ばした行の数</td><td>D列が数字に見える文字のときも飛ばす</td></tr>
+<tr><th>1日目の列を探す</th><td>E列から右の各セル</td><td>E列から右へ見て、最初に「▼」がある列をサイクルの1日目の列とする（表示の文字が「▼」、または値が「▼」）</td><td>1日目の列</td><td>「▼」が無い行は飛ばし、注意に残す</td></tr>
+<tr><th>重みを付ける</th><td>D列の床数</td><td>重み＝床数 ÷ 2520（2520 床で1コンテナ）</td><td>—</td><td></td></tr>
+<tr><th>7月の日を数える</th><td>A列の日付</td><td>
+<ul><li>A列の日付を1日目として1〜60日目の日付を出し、2026年7月に入る日だけを見る</li>
+<li>見る日ごとに、稼働コンテナ数に重みを足す</li>
+<li>その日が何日目かで工程を決め（2-2）、菌床入れ・芽かき・注水・廃棄に重みを足す</li>
+<li>収穫の日は、「▼」の列から数えたその日の列に収穫量（kg）の数があれば、kg × 重み を足す。無ければ注意に残す</li></ul></td><td>工程ごとの合計</td><td>日付は A列から、収穫量の列は「▼」の列から数える（2つの基準が違う）。散水はいなべ(700g)では数えない</td></tr>
+<tr><th>ログに出す</th><td>—</td><td>結果をログに出す</td><td>実行ログ：菌床入れ・芽かき・注水・廃棄・稼働コンテナ数（小数2けた）、収穫（kg、小数1けた）、散水は「対象外」、対象の行数と飛ばした行数、注意（30件まで。超えたら「ほか N件」）</td><td>シートには何も書かない（「整理済み_計画_更新」への書き込みはまだ入っていない）</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sheets">
+<h2>2. 読むシートの形・60日の流れ</h2>
+
+<h3>2-1. 26/生産計画「いなべ(700g)」（読むだけ）</h3>
+<div class="tbl"><table><thead><tr><th>場所</th><th>中身</th></tr></thead><tbody>
+<tr><th>1行目</th><td>タイトル（使わない）</td></tr>
+<tr><th>3行目</th><td>見出し（使わない）</td></tr>
+<tr><th>4行目から</th><td>1行＝1コンテナ</td></tr>
+<tr><th>A列</th><td>投入月（日付の値。表示は月だけでも、中身の日付を使う）</td></tr>
+<tr><th>D列</th><td>床数（基準 2520）</td></tr>
+<tr><th>E列から右</th><td>日ごとのセル。サイクルの1日目に「▼」。収穫の日には収穫量（kg）の数</td></tr>
+</tbody></table></div>
+
+<h3>2-2. 60日の流れ（何日目にどの工程か）</h3>
+<div class="tbl"><table><thead><tr><th>日目</th><th>工程</th></tr></thead><tbody>
+<tr><th>1</th><td>菌床入れ</td></tr>
+<tr><th>2・4</th><td>工程なし（稼働だけ）</td></tr>
+<tr><th>3・5</th><td>芽かき</td></tr>
+<tr><th>6〜14・16〜29</th><td>収穫（1回目）</td></tr>
+<tr><th>15・40</th><td>注水</td></tr>
+<tr><th>30〜39・41〜45</th><td>培養（工程なし。稼働だけ）</td></tr>
+<tr><th>46〜59</th><td>収穫（2回目。1回目と同じに数える）</td></tr>
+<tr><th>60</th><td>廃棄</td></tr>
+</tbody></table></div>
+<p class="note">どの日も「稼働コンテナ数」には数える。</p>
+</section>
+
+<section id="timing">
+<h2>3. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th><th>ダッシュボードへの反映</th></tr></thead><tbody>
+<tr><th>エディタで calcInabeContainerCounts<wbr>_Stage2 を実行</th><td>人が動かしたときだけ。結果は実行ログに出る</td><td>なし（シートにもダッシュボードにも出ない）</td></tr>
+</tbody></table></div>
+<p class="note">時刻などで動く仕掛け（トリガー）はコードでは作らない。画面で登録したトリガーはコードからは分からない。</p>
+<p class="note">コードを直したら、Apps Script に貼り直す必要がある。リポジトリの main にマージしただけでは反映されない。Webアプリではないのでデプロイはいらない。</p>
+</section>
+
+<section id="notes">
+<h2>4. 全体の注意点</h2>
+<ul class="points">
+<li>試しの段階のコード。対象は いなべ(700g) の 2026年7月だけ（年月がコードに書いてある）。ほかの月・拠点を見るにはコードを直す必要がある。</li>
+<li>シートには何も書かない。結果は実行ログで見る。</li>
+<li>重みは床数 ÷ 2520 なので、床数の少ないコンテナは1より小さく数える。</li>
+<li>収穫は、シートに収穫量（kg）が入っている日だけ足す。まだ入っていない日（先の日など）は足さず、注意に残る。</li>
+<li>行と列の位置（4行目から・A・D・E列）は決め打ち。タブの形が変わると、違う値を読む。</li>
+<li>動かす人が 26/生産計画 を開ける必要がある（ファイルを番号で開くため）。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

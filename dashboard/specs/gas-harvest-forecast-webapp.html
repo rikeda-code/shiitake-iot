@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：収穫見込（手入力）Webアプリ</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>収穫見込（手入力）Webアプリ<span class="kind batch">Webアプリ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>Webアプリ（スタンドアロンの Apps Script。画面は持たず、ダッシュボードから呼ばれて読み書きする）</dd>
+    <dt>呼び出す画面</dt><dd>直近工数計画（<code>dashboard/work-hours-forecast.html</code>）、椎茸 日々の過不足確認シート（<code>dashboard/shiitake-shipment-plan.html</code>）</dd>
+    <dt>ソースの場所</dt><dd><code>gas/harvest-forecast-webapp.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+  <p class="purpose">ダッシュボードで手入力した「収穫見込kg」（日付×拠点）と「収穫比率」（M・L・2L・袋。拠点ごとに1組）を、スプレッドシート「収穫見込_手入力」に保存し、読み出します。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#func">受け付ける操作</a></li>
+  <li><a href="#setup">準備（setup）</a></li>
+  <li><a href="#sheets">書くシートの形</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="func">
+<h2>1. 受け付ける操作</h2>
+<p>読むときは GET（URL の後ろに <code>?action=…</code>）、書くときは POST（本文は JSON。種類は text/plain で送る）。答えはいつも JSON で、うまくいけば <code>status: "ok"</code>、だめなら <code>status: "error"</code> と <code>message</code>（理由）が付きます。</p>
+
+<h3>1-1. 収穫見込</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>読む<br><span class="tag">GET action=load</span></th><td>
+<ul><li>site：いなべ・群馬・南丹</li>
+<li>from・to：YYYY-MM-DD</li>
+<li>収穫見込_手入力「収穫見込」タブの 2行目から（日付・拠点・収穫見込kg を表示の文字で読む）</li></ul></td><td>拠点が同じで、日付が from〜to（両端を含む）の行を集める。kg は数字に直す（カンマは取る）。数字にできない行は飛ばす</td><td><code>{ values: { "2026-10-21": 130, … }, status: "ok" }</code></td><td>
+<ul><li>確かめること：拠点が3つのどれか・日付が YYYY-MM-DD の形。違えばエラー</li>
+<li>日付は文字のまま比べる</li>
+<li>同じ日・拠点の行が2つあると、下の行の値になる</li></ul></td></tr>
+<tr><th>保存・消す<br><span class="tag">POST action=save</span></th><td>
+<ul><li>site・date（YYYY-MM-DD）・kg</li>
+<li>「収穫見込」タブ</li></ul></td><td>
+<ul><li>同じ日付・拠点の行を上から探す（最初に見つかった1行）</li>
+<li>kg が null・空・無し → その行を消す（無ければ何もしない）</li>
+<li>kg が数字 → 行があれば書き直し、無ければいちばん下に足す。書くのは 日付・拠点・kg・更新日時（今の日時）</li></ul></td><td><code>{ date, kg, status: "ok" }</code>（消したときは kg が null）。「収穫見込」タブの1行</td><td>
+<ul><li>確かめること：拠点・日付の形・kg が数字で 0 以上。違えばエラー</li>
+<li>同時に書かないよう、スクリプト全体の鍵をかける（20秒まで待つ）</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>1-2. 収穫比率（椎茸 日々の過不足確認シートの詳細で使う）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>読む<br><span class="tag">GET action=loadRatio</span></th><td>
+<ul><li>site</li>
+<li>収穫見込_手入力「収穫比率」タブの 2行目から（拠点・M・L・2L・袋 を表示の文字で読む）</li></ul></td><td>拠点が同じ最初の行を探し、4つを数字に直す。4つとも 0〜999 の整数の形で 100 以下なら比率を返す</td><td><code>{ ratio: { M: 30, L: 40, "2L": 20, "袋": 10 }, status: "ok" }</code>。行が無い・形がおかしいときは <code>{ ratio: null }</code></td><td>
+<ul><li>確かめること：拠点が3つのどれか</li>
+<li>「収穫比率」タブが無ければ、ここで見出し付きで作る</li>
+<li>読むときは合計が100かどうかは見ない</li></ul></td></tr>
+<tr><th>保存・消す<br><span class="tag">POST action=saveRatio</span></th><td>
+<ul><li>site・ratio（M・L・2L・袋）</li>
+<li>「収穫比率」タブ</li></ul></td><td>
+<ul><li>ratio が null・無し → その拠点の行を消す（元の比率＝前日の収穫実績の比率に戻す、とコードのコメントにある）</li>
+<li>ratio がある → 4つとも 0〜100 の整数で、合計がちょうど100のときだけ、行を書き直す（無ければ下に足す）。書くのは 拠点・M・L・2L・袋・更新日時</li></ul></td><td><code>{ ratio, status: "ok" }</code>。「収穫比率」タブの1行</td><td>
+<ul><li>確かめること：拠点、4つの値（整数・0〜100）、合計＝100。違えば理由付きのエラー（例：「収穫比率の合計が 100 になっていません（今 95）」）</li>
+<li>「save」と同じ鍵をかける</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>1-3. そのほか</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>知らない action</th><td>GET・POST の上記以外の action</td><td>何もしない</td><td><code>{ status: "error", message: "不明なactionです" }</code></td><td>—</td></tr>
+<tr><th>権限の確かめ</th><td>—</td><td><span class="warn">呼んだ人が誰かは確かめない。</span>URL を知っていれば誰でも読み書きできる</td><td>—</td><td>コードのコメントでは「実行ユーザー：自分／アクセスできるユーザー：全員」でデプロイする。確かめるのは拠点名・日付の形・値の範囲だけ</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="setup">
+<h2>2. 準備（setup）</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>setup（Apps Script のエディタで1回だけ手で動かす）</th><td>スクリプトのプロパティに入っている保存先の ID</td><td>
+<ul><li>ID が無ければ、スプレッドシート「収穫見込_手入力」を新しく作り、その ID をプロパティに入れる</li>
+<li>「収穫見込」タブが無ければ、最初のタブの名前を「収穫見込」に変える</li>
+<li>1行目に見出しを書き（太字・固定）、A列（日付）を文字の書式にする</li></ul></td><td>スプレッドシート「収穫見込_手入力」（作った人のマイドライブ）。実行ログにその URL</td><td>
+<ul><li>何度動かしても、すでにある保存先を使う</li>
+<li>setup をしていないと、どの操作も「保存先が未作成です。setupを実行してください」のエラーになる</li></ul></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sheets">
+<h2>3. 書くシートの形</h2>
+
+<h3>3-1. 収穫見込_手入力「収穫見込」（1行＝1日・1拠点）</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th><th>書き方</th></tr></thead><tbody>
+<tr><th>日付</th><td>見込の日</td><td>文字（YYYY-MM-DD）。setup で A列を文字の書式にしている</td></tr>
+<tr><th>拠点</th><td>いなべ・群馬・南丹</td><td></td></tr>
+<tr><th>収穫見込kg</th><td>手入力した kg</td><td>数（0 以上）</td></tr>
+<tr><th>更新日時</th><td>保存した日時</td><td>日時の値</td></tr>
+</tbody></table></div>
+<p class="note">1行目が見出し（固定）。kg を空にして保存すると行ごと消える。並びは保存した順（並べ替えはしない）。</p>
+
+<h3>3-2. 収穫見込_手入力「収穫比率」（1行＝1拠点）</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th></tr></thead><tbody>
+<tr><th>拠点</th><td>いなべ・群馬・南丹</td></tr>
+<tr><th>M・L・2L・袋</th><td>それぞれの比率（0〜100 の整数。4つの合計は100）</td></tr>
+<tr><th>更新日時</th><td>保存した日時</td></tr>
+</tbody></table></div>
+<p class="note">はじめて読み書きしたときに見出し付きで自動で作る（setup の再実行はいらない）。比率は拠点ごとに1組で、日ごとには持たない。保存先のスプレッドシートの ID はスクリプトのプロパティに入っていて、コードには書かれていない。</p>
+</section>
+
+<section id="timing">
+<h2>4. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th><th>反映</th></tr></thead><tbody>
+<tr><th>画面で収穫見込を入力・消す</th><td>画面から POST（save）が届いたとき、すぐ書く</td><td rowspan="2">ほかの画面・ほかの人の画面には、その画面が次に読み込む（GET）ときに出る。直近工数計画と椎茸 日々の過不足確認シートは同じ収穫見込を読み書きする</td></tr>
+<tr><th>画面で収穫比率を保存・消す</th><td>画面から POST（saveRatio）が届いたとき、すぐ書く</td></tr>
+<tr><th>画面を開く・切り替える</th><td>GET（load・loadRatio）で読む</td><td>そのときの保存先の値が出る</td></tr>
+</tbody></table></div>
+<ul class="points">
+<li>時刻で動かす仕掛け（トリガー）はコードでは作らない。画面で登録したトリガーはコードからは分からない（呼ばれたときだけ動く作りなので、いらないはず）。</li>
+<li>コードを直したときは、Apps Script のエディタに貼り直して保存し、「デプロイを管理」から今のデプロイを編集して「新バージョン」で<span class="warn">再デプロイ</span>する必要がある。新しいデプロイを作ると URL が変わり、画面から呼べなくなる。リポジトリの main にマージしただけでは本番に反映されない。</li>
+</ul>
+</section>
+
+<section id="notes">
+<h2>5. 全体の注意点</h2>
+<ul class="points">
+<li>拠点シフト表の Apps Script とは別のプロジェクト（シフト表の運用に影響を出さないため。コードのコメントより）。</li>
+<li>URL を知っていれば誰でも読み書きできる。値の形（拠点・日付・kg・比率）しか確かめない。</li>
+<li>直近工数計画は、収穫見込が入っている日は見込kg、空の日は収穫計画kg で収穫の工数を計算する（コードのコメントより）。直近工数計画は収穫比率を使わない。</li>
+<li>書き込み（save・saveRatio）は鍵をかけて1つずつ順に行う。20秒待っても鍵が取れないときの答えの形はコードからは分からない（JSON でなく Apps Script のエラーになるとみられる）。</li>
+<li>日付は文字のまま保存・比較する（日付の値に変わると時差でずれるため、とコードのコメントにある）。</li>
+<li>保存先のスプレッドシートは setup を動かした人のマイドライブにできる。Webアプリはその人（デプロイした人）の権限で読み書きする。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

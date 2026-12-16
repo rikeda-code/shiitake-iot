@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：要員計画 日次コンテナ数</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>要員計画 日次コンテナ数<span class="kind batch">バッチ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>バッチ（Apps Script。メニューは作らない。Apps Script の画面で関数を選んで「実行」する）</dd>
+    <dt>動く場所</dt><dd>どの Apps Script のプロジェクト（どのファイルに付いたものか、単独のものか）に貼ってあるかはコードからは分からない。読み書きするファイルはどちらも番号（ID）で開く</dd>
+    <dt>ソースの場所</dt><dd><code>gas/staffing-<wbr>plan-<wbr>daily-<wbr>container-<wbr>count.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="purpose">いなべ(700g)・群馬(700g)・南丹(700g) の3拠点について、生産計画のガントシートにあるコンテナ（投入日・床数）から「60日サイクル」で日ごとの工程別のコンテナ数（菌床入れ・芽かき・収穫・注水・廃棄・稼働コンテナ数）を計算し、ガントシートの集計行に書きます。あわせて月ごとに合計して、ファーム勤務時間「整理済み_計画_更新」の月の列に書きます。</p>
+</header>
+
+<p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+
+<nav class="toc">目次<ol>
+  <li><a href="#func">機能の一覧</a></li>
+  <li><a href="#sheets">読む・書くシートの形</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="func">
+<h2>1. 機能の一覧</h2>
+<p>メニュー（onOpen）は作りません。下の関数を Apps Script の画面で選んで実行します。結果はすべて実行ログ（Logger）に出ます。画面に案内は出ません。</p>
+
+<h3>1-1. 共通の計算（どの関数でも同じ）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>拠点を決める</th><td>拠点キー（inabe・gunma・nantan）</td><td>拠点ごとの設定（タブ名・集計行・整理済み_計画_更新の行）を選ぶ（2-3）</td><td>拠点の設定</td><td>ほかのキーを渡すと「未知の拠点キーです」でエラーにして止める</td></tr>
+<tr><th>コンテナを読む</th><td>26/生産計画「いなべ(700g)」「群馬(700g)」「南丹(700g)」のA〜D列（5行目〜集計行の1つ上まで）<span class="note">ID 1WSCF2…</span></td><td>
+<ul><li>B列（No.）が空の行は区切りの行とみなして飛ばし、その下も読み続ける</li>
+<li>A列（投入月）に年月があれば、その年を覚えておく（C列が「M/D」の文字のときの年に使う）</li>
+<li>D列（床数）が数として読めない・0以下の行は飛ばす</li>
+<li>C列（投入日）は日付の値、または「M/D」の文字を読む。読めない行は飛ばす</li></ul></td><td>コンテナの一覧（行番号・投入日・床数）と、飛ばした行の警告</td><td>
+<ul><li>日付の値は、スプレッドシートのタイムゾーンで年月日を取り出す（1日ずれないように）</li>
+<li>飛ばした行は集計から外れる。警告はログにだけ出る</li>
+<li>E列から右の収穫量のガントは読まない</li></ul></td></tr>
+<tr><th>列と日付を対応させる</th><td>同じタブの3行目（月ラベル）・4行目（日にち 1〜31）。C列から右端まで</td><td>左から右へ見て、3行目に年月があれば「今の年月」とし、4行目の日にちと合わせて、その列の日付を決める</td><td>列 → 日付の対応</td><td>
+<ul><li>月ラベルは日付の値、「2026/7」「2026/7/1」「2026年7月」の文字を読む。全角の数字・スラッシュも読む</li>
+<li>月ラベルより左にある日にちは日付にできず、警告になる</li>
+<li>書きたい日の列が無いときは、列を足さずに書くのをやめる</li></ul></td></tr>
+<tr><th>60日サイクルで数える</th><td>コンテナの一覧・数える日</td><td>
+<ul><li>サイクル日目 ＝ 数える日 − 投入日 ＋ 1。1〜60日目のコンテナだけを数える</li>
+<li>1日目：菌床入れ／3・5日目：芽かき／6〜14・16〜29・46〜59日目：収穫／15・40日目：注水／60日目：廃棄／それ以外（2・4日目、30〜39・41〜45日目）：工程なし</li>
+<li>工程ごとの数は「床数 ÷ 2520」を足す（床数 2520 で 1）</li>
+<li>稼働コンテナ数は床数に関係なく1つにつき 1 を足す</li></ul></td><td>その日の工程別の数（小数1けたに丸める）</td><td>散水は数えない</td></tr>
+</tbody></table></div>
+
+<h3>1-2. 書き込み（よく使う関数）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>まとめて書く（速い版）<br><code>stage2b_<wbr>writeSiteAndSeiri<wbr>RangeFast</code></th><td>拠点キー・開始日・終了日。26/生産計画の拠点のタブ</td><td>
+<ul><li>コンテナと列の日付を1回だけ読む</li>
+<li>期間の毎日について 1-1 の計算をする。列が見つからない日は飛ばし、ログに数と最初の10件を出す。ある月がほぼ丸ごと（その月の日数−1日以上）見つからないときは、月ラベルの書き方を疑うよう強く警告する</li>
+<li>見つかった列の範囲の集計行を読み、書く日の列だけ値を入れ替えて書き戻す（ほかの列はそのまま）</li>
+<li>書いた日を暦の月ごとに合計して、整理済み_計画_更新に書く（1-2 の下の行）</li></ul></td><td>拠点のタブの集計行（菌床入れ・芽かき・収穫・注水・廃棄・稼働コンテナ数）、整理済み_計画_更新、ログ（かかった秒数）</td><td>
+<ul><li>散水の行は書かない（菌床入れ〜注水の4行と、廃棄・稼働の2行に分けて書く）</li>
+<li>列が1つも見つからなければ何も書かない</li>
+<li>月の途中の日だけを書いたときも、その月の合計として整理済み_計画_更新の列を上書きする（ログに「部分集計」と出る）</li></ul></td></tr>
+<tr><th>整理済み_計画_更新に書く<br><code>stage2b_<wbr>writeSeiriAggregate<wbr>FromTotals</code></th><td>上で計算した日ごとの値（シートから読み戻さない）</td><td>
+<ul><li>暦の月ごとに、日ごとの値（小数1けたに丸めた値）を足して小数1けたに丸める</li>
+<li>書く列 ＝ M列（2026/7）からの月の差で決める（2026/6 → L列、2026/8 → N列…）</li>
+<li>菌床入れ・芽かきが0なのに0でない日があるときは「矛盾検出」とログに出す</li></ul></td><td>ファーム勤務時間「整理済み_計画_更新」の拠点の6行（2-3）× 月の列<span class="note">ID 1LtYb1…</span></td><td>
+<ul><li>散水の行は書かない</li>
+<li>書いた日数とその月の日数をログに出す（足りなければ「⚠ 部分集計」）</li>
+<li>タブが無ければログに出して止める</li></ul></td></tr>
+<tr><th>1か月分を書く<br><code>stage2b_<wbr>writeSiteAndSeiri<wbr>ForMonthFast</code></th><td>拠点キー・年・月</td><td>その月の1日〜末日で「まとめて書く（速い版）」を動かす</td><td>同上</td><td></td></tr>
+<tr><th>拠点ごとの入口（2026年6〜12月）</th><td>—</td><td>
+<ul><li><code>writeInabeDaily<wbr>Counts_<wbr>FullRange_<wbr>2026H2_<wbr>fast</code>・<code>writeGunmaDaily<wbr>Counts_<wbr>FullRange_<wbr>2026H2_<wbr>fast</code>・<code>writeNantan<wbr>DailyCounts_<wbr>FullRange_<wbr>2026H2_<wbr>fast</code>：2026/6/1〜12/31 をまとめて書く</li>
+<li><code>write〇〇DailyCounts_<wbr>Month_<wbr>2026_<wbr>06</code>〜<code>_12</code>（〇〇＝Inabe・Gunma・Nantan）：1か月ずつ書く（まとめて書くと時間切れになるときの代わり）</li></ul></td><td>同上</td><td>年と月はコードに固定。2027年以降の入口は無い</td></tr>
+</tbody></table></div>
+
+<h3>1-3. 1日ずつ書く（前からある遅い版）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>1日分を書く<br><code>stage2b_writeDailyCounts</code></th><td>拠点キー・年・月・日。拠点のタブ</td><td>コンテナと列の日付を読み、その日の工程別の数を計算して、その日の列の集計行6つに1つずつ書く。書く前に、列の日付が本当にその日か確かめ直す</td><td>拠点のタブの集計行（1列）</td><td>列が無い・確かめ直しで違ったときは書かない。整理済み_計画_更新には書かない</td></tr>
+<tr><th>期間を1日ずつ書く<br><code>stage2b_<wbr>writeDaily<wbr>CountsRange</code></th><td>拠点キー・開始日・終了日</td><td>毎日「1日分を書く」を繰り返す（毎回シートを読み直す）</td><td>拠点のタブの集計行、書いた日の一覧</td><td>日数が多いと実行の時間切れ（約6分）になるおそれがあるとコードのコメントにある</td></tr>
+<tr><th>シートから読み戻して月の合計を書く<br><code>stage2b_<wbr>writeSeiriAggregate</code></th><td>拠点の設定・日の一覧。拠点のタブの集計行（書いた後の値）</td><td>日を暦の月ごとに分け、各日の列の集計行を読み戻して合計し、小数1けたに丸めて整理済み_計画_更新に書く</td><td>整理済み_計画_更新の拠点の6行 × 月の列</td><td>その月の中で列が見つからない日が1日でもあれば、その月は書かない（ほかの月は書く）</td></tr>
+<tr><th>試しの入口（いなべ）</th><td>—</td><td>
+<ul><li><code>writeInabeDaily<wbr>Counts_<wbr>Step1</code>：2026/7/1 を書く</li>
+<li><code>writeInabeDaily<wbr>Counts_<wbr>Step2</code>：2026/7/2 を書き、7/1＋7/2 の合計を整理済み_計画_更新の M列に書く</li>
+<li><code>writeInabeDaily<wbr>Counts_<wbr>Range_<wbr>test</code>：2026/6/30〜8/1 を1日ずつ書き、6・7・8月の合計を L・M・N列に書く</li></ul></td><td>拠点のタブ、整理済み_計画_更新</td><td>月の一部の日だけの合計で、その月の列を上書きする（ログに「部分集計」と出る）</td></tr>
+</tbody></table></div>
+
+<h3>1-4. 取り消し</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>ある日の列を空にする<br><code>stage2b_<wbr>clearColumnForDate</code></th><td>拠点キー・年・月・日</td><td>書き込みと同じ方法でその日の列を探し、消す前の値をログに出してから、集計行6つ（散水以外）を空にする</td><td>拠点のタブの集計行（1列）</td><td>列が無ければ何もしない。整理済み_計画_更新は直さない</td></tr>
+<tr><th><code>clearMistakenWrite_<wbr>20260630</code></th><td>—</td><td>いなべの 2026/6/30 の列を空にする（間違えて書いた値を消すためのもの）</td><td>同上</td><td>日付はコードに固定</td></tr>
+</tbody></table></div>
+
+<h3>1-5. 調べる（ログに出すだけ。シートには書かない）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>コンテナの一覧<br><code>stage2b_listContainers</code>（<code>stage2b_<wbr>listInabeContainers</code>・<code>…Gunma…</code>・<code>…Nantan…</code>）</th><td>拠点のタブのコンテナ</td><td>読めたコンテナの行・投入日・床数・菌床入れの日・芽かきの日（投入日の2日後・4日後）、投入月ごとの数、読めずに外した行を出す</td><td>ログ</td><td></td></tr>
+<tr><th>菌床入れ・芽かきの確認<br><code>stage2b_<wbr>verifyKikodoMekaki</code>（入口 <code>verifyKikodoMekaki_<wbr>Aug_<wbr>Sep_<wbr>test</code>：いなべ 2026/8/1〜9/30）</th><td>拠点のタブのコンテナと集計行（今の値）</td><td>期間の中の投入日のコンテナごとに、投入日の列の菌床入れが「床数÷2520（小数1けた）」と同じか、2日後・4日後の列の芽かきが0・空でないかを見る</td><td>ログ（合わない・要確認の件数と中身）</td><td>同じ日に投入したコンテナが2つ以上あると、菌床入れも「合わない」と出る</td></tr>
+<tr><th>収穫の内訳<br><code>stage2b_<wbr>dumpHarvestDetail</code>（入口 <code>dumpHarvestDetail_<wbr>Aug_<wbr>test</code>：いなべ 2026/8）</th><td>拠点のタブのコンテナ</td><td>期間の毎日、収穫に数えたコンテナ（行・投入日・サイクル日目）と重み付きの合計を出す</td><td>ログ</td><td>シートの集計行は読まない（計算し直した値）</td></tr>
+<tr><th>投入日の生の値<br><code>stage2b_<wbr>dumpContainer<wbr>RawValues</code>（<code>stage2b_<wbr>dumpGunmaContainer<wbr>RawValues</code>・<code>…Nantan…</code>）</th><td>拠点のタブのA〜D列</td><td>行ごとに、C列の値の種類・日付として読めたか・読んだ結果を出す</td><td>ログ</td><td>拠点キーを渡さないといなべ</td></tr>
+<tr><th>月ラベルの生の値<br><code>stage2b_dumpMonthLabels</code>（<code>stage2b_<wbr>dumpGunmaMonth<wbr>Labels</code>・<code>…Nantan…</code>）</th><td>拠点のタブの3行目</td><td>空でないセルごとに、値・種類・年月として読めたかを出す</td><td>ログ</td><td>拠点キーを渡さないといなべ</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sheets">
+<h2>2. 読む・書くシートの形</h2>
+
+<h3>2-1. 26/生産計画「いなべ(700g)」「群馬(700g)」「南丹(700g)」（読む＋集計行に書く）</h3>
+<div class="tbl"><table><thead><tr><th>場所</th><th>中身</th><th>使い方</th></tr></thead><tbody>
+<tr><th>3行目</th><td>A〜D列の見出し（投入月・No.・投入日・床数）と、月ごとのかたまりの最初の列だけにある月ラベル（例 2026/7）</td><td>読む</td></tr>
+<tr><th>4行目</th><td>その月の日にち（1〜31 の数。月ごとに 1 に戻る）</td><td>読む</td></tr>
+<tr><th>5行目〜集計行の1つ上</th><td>A列：投入月（月の最初の行だけ）／B列：No.／C列：投入日（日付の値か「M/D」の文字）／D列：床数（基準 2520）</td><td>読む</td></tr>
+<tr><th>集計行（拠点ごとの行は 2-3）</th><td>菌床入れ・芽かき・収穫・注水・（散水）・廃棄・稼働コンテナ数。列は日ごと</td><td>散水以外の6行に書く（小数1けた）</td></tr>
+</tbody></table></div>
+<p class="note">ファイル名「26/生産計画」はコードのコメントによる。ID 1WSCF2…</p>
+
+<h3>2-2. ファーム勤務時間「整理済み_計画_更新」（書く）</h3>
+<div class="tbl"><table><thead><tr><th>場所</th><th>中身</th></tr></thead><tbody>
+<tr><th>行</th><td>拠点ごとに 菌床入れ・芽かき・収穫・注水・（散水）・廃棄・稼働コンテナ数 の7行（2-3）。散水の行は書かない</td></tr>
+<tr><th>列</th><td>暦の月ごと。2026/7 が M列で、1か月ごとに1列右（2026/6 → L列、2026/8 → N列）</td></tr>
+<tr><th>値</th><td>その月の日ごとの値の合計（小数1けた）。稼働コンテナ数も日ごとの数の合計（延べ）</td></tr>
+</tbody></table></div>
+<p class="note">タブは名前で探す。ID 1LtYb1…</p>
+
+<h3>2-3. 拠点ごとの行</h3>
+<div class="tbl"><table><thead><tr><th>拠点</th><th>生産計画のタブの集計行（菌床入れ／芽かき／収穫／注水／廃棄／稼働）</th><th>整理済み_計画_更新の行（同じ順）</th></tr></thead><tbody>
+<tr><th>いなべ(700g)</th><td>140／141／142／143／145／146</td><td>5／6／7／8／10／11</td></tr>
+<tr><th>群馬(700g)</th><td>116／117／118／119／121／122</td><td>23／24／25／26／28／29</td></tr>
+<tr><th>南丹(700g)</th><td>84／85／86／87／89／90</td><td>41／42／43／44／46／47</td></tr>
+</tbody></table></div>
+<p class="note">行の番号はコードに固定。散水は菌床入れ＋4の行（書かない）。コンテナは5行目から、菌床入れの行の1つ上まで読む。シートの行を足し引きしたら、コードの番号も直す必要がある。</p>
+</section>
+
+<section id="timing">
+<h2>3. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th><th>ダッシュボードへの反映</th></tr></thead><tbody>
+<tr><th>Apps Script の画面で関数を実行</th><td>人が関数を選んで実行したときだけ動く。コードは時刻などの仕掛け（トリガー）を作らない。画面で登録したトリガーはコードからは分からない</td><td>勤務時間のダッシュボード（dashboard/work-hours.html）が整理済み_計画_更新を読む。ダッシュボードは最初に開いたときに1回だけ読むので、書いたあとに開き直すと反映される（「↻ 更新」では読み直さない）</td></tr>
+</tbody></table></div>
+<p class="note">このコードを直したときは、Apps Script に手で貼り直す必要がある（リポジトリの main にマージしただけでは本番に反映されない）。メニューもウェブアプリも無いので「デプロイ」はいらない。</p>
+</section>
+
+<section id="notes">
+<h2>4. 全体の注意点</h2>
+<ul class="points">
+<li>3拠点とも同じ60日サイクルで計算する。散水は数えない。</li>
+<li>計画のコンテナ（投入日・床数）だけから計算する。ガントの収穫量（E列から右）は使わない。</li>
+<li>書きたい日の列がガントに無いときは、列を足さずにその日を飛ばす（または書くのをやめる）。先にガントに日の列を作っておく必要がある。</li>
+<li>整理済み_計画_更新の月の列は、書いた日の合計で毎回上書きされる。月の一部の日だけを書くと、その月の列は一部の日の合計になる（ログに「部分集計」と出るだけで止まらない）。</li>
+<li>日付の比較は年・月・日だけで行い、時刻は見ない。セルの日付の値はスプレッドシートのタイムゾーンで年月日にする。</li>
+<li>入口の関数の年月（2026年6〜12月）と、拠点の行番号はコードに固定。</li>
+<li>結果はすべて実行ログに出る。うまく書けたかはログで確かめる。</li>
+<li>動かす人は、26/生産計画とファーム勤務時間の両方を編集できる必要がある（ファイルを番号で開くため）。</li>
+<li>リポジトリには、前の段階のコード <code>gas/staffing-<wbr>plan-<wbr>container-<wbr>count.gs</code>（いなべ 2026/7 の数をログに出すだけで、シートには書かない）もある。両方が同じ Apps Script に貼ってあるかはコードからは分からない。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

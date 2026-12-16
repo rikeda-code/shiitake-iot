@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：拠点シフト表 Webアプリ</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>拠点シフト表 Webアプリ<span class="kind batch">Webアプリ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>Webアプリ（Apps Script のウェブアプリ。<code>doGet</code>・<code>doPost</code> でリクエストを受ける）。ほかに、Apps Script のエディタから手で動かす関数がある</dd>
+    <dt>動く場所</dt><dd>単独の Apps Script のプロジェクト（コードのコメントより）。デプロイは「実行ユーザー：自分」「アクセスできるユーザー：全員」（コードのコメントより）。呼ぶ側は拠点シフト表の画面（<a href="site-shift.html">拠点シフト表の仕様書</a>）</dd>
+    <dt>ソースの場所</dt><dd><code>gas/shift-webapp.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+  <p class="purpose">拠点シフト表の画面の裏側です。整理済み_M（従業員の名簿）からメンバーを返し、画面で入れたシフトを DB共有_拠点シフト_データの期間ごとのタブ（SD_YYYYMM）に書き写します。新しい人の登録・退職・組織内の変更などを整理済み_M に直接書き込み、旧シフト表の読み込みも受け持ちます。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#access">権限の確かめ方（すべてのリクエストに共通）</a></li>
+  <li><a href="#get">受け付ける操作：GET（読むだけ）</a></li>
+  <li><a href="#post">受け付ける操作：POST（書き込み）</a></li>
+  <li><a href="#manual">エディタから手で動かす関数</a></li>
+  <li><a href="#sheets">読む・書くシートの形</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<!-- ============================================================ -->
+<section id="access">
+<h2>1. 権限の確かめ方（すべてのリクエストに共通）</h2>
+<p>画面の操作の内容は<a href="site-shift.html">拠点シフト表の仕様書</a>にあります。ここでは Apps Script 側で何をしているかを書きます。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>ログインの証明</th><td>リクエストの <code>idToken</code>（画面でログインした人の Firebase の証明）</td><td>無ければ止める</td><td>「ログインの確認ができませんでした。ページを読み込み直してください」</td><td>GET・POST とも必要</td></tr>
+<tr><th>拠点ごとの権限</th><td>Firestore <code>shiftAcl/{拠点}</code>（管理者・編集・閲覧の名簿）</td><td>
+<ul><li>その人の証明を付けて名簿を読みに行く</li>
+<li>名簿が無い（404）→ 編集できる</li>
+<li>読めない（403。ルールで断られた）→ 見られない</li>
+<li>読めた（200）→ 証明に書かれたメールが管理者・編集にあれば編集、閲覧にあれば閲覧だけ、どこにも無ければ見られない</li>
+<li>401 → 「ログインの期限が切れました。ページを読み込み直してください」</li>
+<li>それ以外 → 「閲覧・編集できる人の名簿を読めませんでした（番号）」</li></ul></td><td>見られない・（書き込みで）編集できないときは「◯◯のシフトを見る（変える）権限がありません」</td><td>
+<ul><li>結果は拠点と証明の組ごとに10分間覚えておく（その間に名簿を変えても、すぐには効かない）</li>
+<li>GET は「見る」、POST は「変える」の権限を確かめる</li></ul></td></tr>
+<tr><th>POST で確かめる拠点</th><td>リクエストの <code>site</code>・<code>key</code></td><td>
+<ul><li><code>site</code> の拠点</li>
+<li>人（<code>key</code>）で指定する操作（retire・undoRetire・changeDept・setJoinDate・changeOrg・cancelJoin）は、整理済み_M でその人がいる拠点もすべて（<code>site</code> があればその拠点の行だけ）</li>
+<li>mirrorLegacyAll は いなべ</li></ul></td><td>拠点が1つも無ければ「拠点を指定してください」</td><td></td></tr>
+<tr><th>順番待ち（POST だけ）</th><td>—</td><td>スクリプト単位の鍵をかける（20秒まで待つ）。終わったらシートへの書き込みを確定させてから鍵を外す</td><td>確定に失敗したときは、成功として返すはずだったときだけエラーとして返す</td><td>次の人が書き込み前の内容を読んで行が重なるのを防ぐため（コードのコメントより）</td></tr>
+<tr><th>返す形</th><td>—</td><td>JSON。成功なら <code>status: "ok"</code>、失敗なら <code>status: "error"</code> と <code>message</code></td><td>JSON</td><td>知らない action は「不明なactionです」</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="get">
+<h2>2. 受け付ける操作：GET（読むだけ）</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT（返すもの）</th><th>注意</th></tr></thead><tbody>
+<tr><th>action=load<br><span class="tag">site・month・fresh</span></th><td>整理済み_M（ファーム勤務時間）、DB共有_拠点シフト_データの SD タブ、ファーム勤務時間「シフト_固定」</td><td>
+<ul><li>その拠点のメンバー（B列8＝他所属を除く）</li>
+<li>暦の月（month＝yyyy-MM）の1日〜末日のシフト。かかる2つの期間の SD タブを読み、その拠点の行だけ</li>
+<li>その拠点の固定シフト（月〜日の7つ。空は「休」）</li></ul></td><td><code>members</code>・<code>shifts</code>（人・日付・値）・<code>fixed</code>（人ごとの7つ）</td><td>
+<ul><li>権限：その拠点を見られる人</li>
+<li>fresh=1 ならメンバーを整理済み_M から読み直す（それ以外は5分間覚えた内容）</li>
+<li>「シフト_固定」タブが無ければ、読むときに作る</li></ul></td></tr>
+<tr><th>action=members<br><span class="tag">site・fresh</span></th><td>整理済み_M</td><td>その拠点のメンバー（B列8を除く）を返す</td><td><code>members</code></td><td>権限：見られる人。画面の「メンバー更新」などで使う</td></tr>
+<tr><th>action=legacy<br><span class="tag">site・from・to</span></th><td>旧シフト表（いなべ：gid 872290181 のタブ。<span class="note">ID 12xrXy…</span>／群馬：名前に期間の始まりの日（例 10/11）と「収穫班」か「出荷場」を含むタブすべて。<span class="note">ID 1eqN5k…</span>）。ファイル名・タブ名はコードからは分からない</td><td>
+<ul><li>上から12行以内で日付がいちばん多い行を日付の行にする（日付・「M/D」・日だけ のどれでも読む。日だけのときは期間の始まりから月をたどる）</li>
+<li>A列の名前を、その拠点の整理済み_M の人に照らす：氏名 → コードの呼び名の対応表 → 名字（在職中・入社の人で1人に決まるとき）。名前の後ろの数字は外す</li>
+<li>from〜to の列の値を読む。「1」→8:00-17:00、「0.5」「半」→8:00-12:00、「入社」→空欄</li>
+<li>群馬の社員・技能実習生は、空欄を 8:00-17:00 とみなす</li>
+<li>同じ人が何枚かのタブにいるときは、時間 → 休み → 空欄の決まり の順に優先</li></ul></td><td><code>cells</code>（人・日付・値）・<code>keys</code>・<code>unmatched</code>（照らせなかった人と理由）・<code>skipped</code>（読めなかったセル。50件まで）・<code>from</code>・<code>to</code>・<code>sheets</code>（読んだタブ名）</td><td>
+<ul><li>権限：見られる人</li>
+<li>登録があるのは いなべ・群馬 だけ。ほかの拠点は「◯◯の旧シフト表は登録されていません」</li>
+<li>タブが無ければ「◯◯の旧シフト表に、M/Dから始まる期間のタブが見つかりません」</li>
+<li>書き込みはしない（画面が受け取って保存する）。南丹は画面がブラウザから直接読むので、ここは通らない</li></ul></td></tr>
+<tr><th>action=hours<br><span class="tag">site・from・to</span></th><td>SD タブ、整理済み_M</td><td>from〜to（yyyy-MM-dd）の、その拠点の人別・日別の実働h を集める。部門は整理済み_M の今の部門（無ければ SD タブの部門）</td><td><code>persons</code>（氏名・部門・日ごとの実働h）</td><td>
+<ul><li>権限：見られる人</li>
+<li>コードのコメントでは直近工数計画（work-hours-forecast.html）の標準労働時間用。そちらの呼び方は直近工数計画の仕様書を見る</li>
+<li>日付の形が違うと「期間の指定が正しくありません」</li></ul></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="post">
+<h2>3. 受け付ける操作：POST（書き込み）</h2>
+<p>本文は JSON を文字として送ります（Content-Type: text/plain。ブラウザの事前の確認を避けるため。コードのコメントより）。権限はすべて「その拠点を編集できる人」です。</p>
+
+<h3>3-1. シフト</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>upsertCells<br><span class="tag">site・cells[人・日付・値]</span></th><td>変わったセル、SD タブ、整理済み_M</td><td>
+<ul><li>値の書き方をそろえる（全角→半角、「〜」→「-」、8-17→8:00-17:00、休みの言いかえ、応援・配送の印）</li>
+<li>セルを期間（11日〜翌月10日）ごとに分け、かかる SD タブを先に全部確かめる（どれかがおかしければ、どこにも書かない）</li>
+<li>日付・拠点・キーが同じ行を書きかえる。無ければ足す。値が空なら行を消す</li>
+<li>実働h（拘束5時間以上なら1時間引く。小数2けた）・氏名・部門（整理済み_M から）・更新日時も書く</li>
+<li>タブを日付・拠点の順に並べ、まるごと書き直す。変わらない期間は書かない</li>
+<li>いなべのときは、続けて旧シフト表への写し（下の「旧シフト表への写し」）</li></ul></td><td>DB共有_拠点シフト_データ「SD_YYYYMM」<span class="note">ID 1h71qF…</span>。返すもの：<code>changed</code>（変えた数）・<code>mirror</code></td><td>
+<ul><li>日付が yyyy-MM-dd でないセルがあると、全体をエラーにする</li>
+<li><span class="warn">シフトとして読めない値は書かず、エラーにもしない</span>（前の行がそのまま残る）</li>
+<li>タブが無い期間は作る（作り方は 5-2）</li>
+<li>画面が保存のたびに使う</li></ul></td></tr>
+<tr><th>（upsertCells の中）旧シフト表への写し</th><td>いなべのセルのうち 2026-11-11〜2026-12-10 の分。旧シフト表（gid 872290181）<span class="note">ID 12xrXy…</span></td><td>
+<ul><li>旧シフト表の1行目の「11/11」などで日付の列、A列の名前を整理済み_M に照らして人の行を決める（同じ人が2行なら上の行）</li>
+<li>値を旧シフト表の書き方にする：時間は「08:00-17:00」（0をつける）、社員・技能実習生の 8:00-17:00 は「1」、休みは「休」（有休・欠勤はそのまま）、印は外す</li>
+<li>書くセルを囲む範囲だけを読んでから書き戻す</li></ul></td><td>旧シフト表のセル。返すもの：<code>written</code>・<code>notFound</code>（旧シフト表にいない人）</td><td>
+<ul><li>失敗してもシフトの保存は成功として返す（<code>mirror.error</code> に理由）</li>
+<li>今日（2026-12-16）は期間を過ぎているので、書くセルは無い</li></ul></td></tr>
+<tr><th>saveShifts<br><span class="tag">site・month・cells</span></th><td>暦の月（yyyy-MM）のセル、SD タブ</td><td>その月・その拠点の行をいったん全部消し、送られたセルで置きかえる（ほかの月・拠点の行は触らない）。2つの期間のタブを先に確かめてから書く</td><td>SD タブ。返すもの：<code>saved</code>・<code>skipped</code>（読めなかった値）</td><td>
+<ul><li>今の画面からは呼ばれていない（画面は upsertCells を使う）。手で動かす importLegacyShift がこれを使う</li>
+<li>空の値・その月以外の日付は入れない</li></ul></td></tr>
+<tr><th>mirrorLegacyAll<br><span class="tag">（引数なし）</span></th><td>SD タブの いなべ の 2026-11-11〜2026-12-10 の行</td><td>まとめて旧シフト表に写す（中身は上の「旧シフト表への写し」と同じ）</td><td>旧シフト表のセル</td><td>
+<ul><li>権限：いなべ を編集できる人</li>
+<li>写しを始める前に入っていた分のためのもの（コードのコメントより）。画面からは呼ばれていない</li></ul></td></tr>
+<tr><th>saveFixed<br><span class="tag">site・key・name・pattern[月〜日]</span></th><td>7つの値</td><td>書き方をそろえ（空は「休」）、1つでも読めない値があれば止める。拠点＋キーの行があれば書きかえ、無ければ下に足す</td><td>ファーム勤務時間「シフト_固定」<span class="note">ID 1LtYb1…</span></td><td>今の画面は固定シフトを Firestore にだけ保存するので、ここは呼ばれていない（<a href="site-shift.html#fixed">拠点シフト表の仕様書</a>）</td></tr>
+</tbody></table></div>
+
+<h3>3-2. メンバー（整理済み_M に書く）</h3>
+<p>どれも書く前後でメンバーの覚え（5分）を消し、書いたあとに整理済み_M を読み直せるようにします。行は「名前（キー）＋拠点＋（雇用区分と部門が両方送られたときは）雇用区分・部門＋B列の値」で1行に決め、0行なら「見つかりません」、2行以上なら「整理済み_Mに該当する行が複数あります（◯行目）。整理済み_Mを直してください」で止めます。入退社の列には、日付の月度（11日〜翌月10日）の1日を書きます。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>addMember<br><span class="tag">site・name・dept・empType・joinDate</span></th><td>氏名・部門・雇用区分（社員／パート／技能実習生）・入社日</td><td>
+<ul><li>同じ拠点に同じ名前の人（B列8・9以外）がいれば止める</li>
+<li>名前が入っている最後の行の次に書く：B列（入社日の月度が今の月度以前なら1、先なら2）・雇用区分・拠点・PRJ（＝拠点）・部門・名前・入退社</li></ul></td><td>整理済み_M の新しい行。返すもの：行番号・キー</td><td>氏名・拠点・部門・入社日のどれかが無い、雇用区分が3つ以外なら止める</td></tr>
+<tr><th>retire<br><span class="tag">key・site・empType・dept・date・flag</span></th><td>B列1・2・3の行、日付、flag（9＝退職／3＝異動）</td><td>B列：日付の月度が今の月度以降なら3、終わった月度なら退職は9・異動は8。入退社を書く</td><td>整理済み_M の B列・入退社</td><td>flag は「どちらの操作か」にだけ使う（書く値は日付で決める）。日付が無ければ「退職日を入れてください」</td></tr>
+<tr><th>undoRetire<br><span class="tag">key・site・empType・dept・orgTo</span></th><td>B列3の行。組織内の変更の取消なら orgTo（新しい雇用区分・部門）</td><td>
+<ul><li>B列を1、入退社を空にする</li>
+<li>orgTo があれば、同じ名前・拠点で orgTo の雇用区分・部門の B列1・2 の行（組織内の変更で作った行）を、B列3・入退社空にする</li></ul></td><td>整理済み_M。返すもの：見つからない・複数あるときの <code>warning</code></td><td>新しい行が1行に決まらないときは、元の行だけ戻して warning を返す</td></tr>
+<tr><th>setJoinDate<br><span class="tag">key・site・empType・dept・date</span></th><td>B列2の行、日付（yyyy-MM-dd）</td><td>B列：日付の月度が今の月度以前なら1、先なら2。入退社を書く</td><td>整理済み_M。返すもの：前と後の日付</td><td>B列2の人だけ（「入社（B列=2）の人だけ入社日を変えられます」）。入退社の列が無ければ止める</td></tr>
+<tr><th>changeOrg<br><span class="tag">key・site・empType・dept・date・newEmpType・newDept</span></th><td>B列1・2の行、新しい雇用区分・部門、変更日</td><td>
+<ul><li>B列2の人：同じ行の雇用区分・部門を書きかえる（mode: overwrite）</li>
+<li>B列1の人：名前が入っている最後の行の次に新しい行（B列は変更日の月度で1か2、拠点・PRJ は元の行と同じ、入退社は変更日の月度）を先に足し、元の行を B列3（変更日の前日の月度が今の月度以降）か8（それより前）・入退社を前日の月度にする（mode: split）</li></ul></td><td>整理済み_M。返すもの：mode・新しい行番号・B列の値</td><td>雇用区分も部門も同じなら止める。B列1の人で変更日が無ければ止める</td></tr>
+<tr><th>cancelJoin<br><span class="tag">key・site・empType・dept</span></th><td>B列2の行</td><td>B列を3、入退社を空にする</td><td>整理済み_M</td><td>行は消さない（管理者が手で消す運用。コードのコメントより）</td></tr>
+<tr><th>changeDept<br><span class="tag">key・site・dept</span></th><td>B列1・2・3の行</td><td>部門の列を書きかえる</td><td>整理済み_M。返すもの：前と後の部門</td><td>受け口だけ残してあり、画面からは呼ばれない（コードのコメントより）</td></tr>
+</tbody></table></div>
+<p class="note">実際の入社日・退職日は、画面が Firestore <code>meta/dates</code> に別に書きます（Apps Script は書きません）。</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="manual">
+<h2>4. エディタから手で動かす関数</h2>
+<p>Apps Script のエディタで関数を選んで実行します。メニューはありません。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>setup</th><td>—</td><td>ファーム勤務時間に「シフト_固定」タブ（見出し付き）、DB共有_拠点シフト_データに「期間一覧」タブ（いちばん左。見出し付き）を、無ければ作る</td><td>2つのタブ。実行ログに gid</td><td>最初に1回（コードのコメントより）。古い保存先「シフト_データ」は作らない</td></tr>
+<tr><th>authorizeAccessCheck</th><td>—</td><td>Firestore に1回通信して、外への通信の許可を出させる</td><td>—</td><td>初めてデプロイしたときに1回（コードのコメントより）</td></tr>
+<tr><th>importLegacyShift</th><td>いなべの旧シフト表の 2026-10-01 以降</td><td>action=legacy と同じ読み方で読み、暦の月ごとに saveShifts で SD タブに書く</td><td>SD タブ。実行ログに件数・照らせなかった人・読めなかったセル</td><td>1回だけ使うもの（コードのコメントより）。その月の いなべ の行は置きかわる</td></tr>
+<tr><th>exportToSDDryRun</th><td>スクリプト プロパティ EXPORT_ID_TOKEN（ログインの証明）、Firestore <code>shiftSites/{拠点}/months</code>（3拠点の全月）、ファーム勤務時間「シフト_データ」（古い保存先）、SD タブ</td><td>
+<ul><li>Firestore のシフトを読み、整理済み_M の人（拠点＋キー）に照らす</li>
+<li>古い「シフト_データ」と照らし合わせる：①古い方にだけある ②データベースにだけある ③値が違う ④古い方の重複行、（参考）今の SD タブとの違い</li></ul></td><td>実行ログ（それぞれ最初の50件）と結果。書き込まない</td><td>
+<ul><li>保存先を切り替えるときに使ったもの（コードのコメントより）</li>
+<li>証明が無ければ取り方の案内を出して止める。期限切れ（1時間）なら取り直しの案内</li>
+<li>整理済み_M にいない人・読めない値は書き出しの対象から外し、数を出す</li></ul></td></tr>
+<tr><th>exportToSD</th><td>同上</td><td>上と同じことをしたあと、鍵をかけて（30秒まで待つ）期間ごとの SD タブをまるごと書き直す（古い期間から）</td><td>SD タブ・期間一覧</td><td>同じ日付・拠点・キー・値の行が古い方にあれば、その更新日時を引き継ぐ</td></tr>
+<tr><th>copyBackToOld</th><td>スクリプト プロパティ COPY_BACK_FROM（yyyy-MM-dd）、SD タブ</td><td>その日以降の SD タブの行を、古い「シフト_データ」に日付・拠点・キーで上書き（無ければ足す）</td><td>ファーム勤務時間「シフト_データ」。実行ログに件数</td><td>
+<ul><li>元に戻すとき用（コードのコメントより）</li>
+<li>古い方にだけある行は消さず、件数と一覧（50件まで）を出す</li></ul></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sheets">
+<h2>5. 読む・書くシートの形</h2>
+
+<h3>5-1. DB共有_拠点シフト_データ「SD_YYYYMM」（期間ごと。1行＝1人1日）<span class="note">ID 1h71qF…</span></h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th><th>書き方</th></tr></thead><tbody>
+<tr><th>日付</th><td>シフトの日</td><td>文字（yyyy-MM-dd。A列は文字の書式）</td></tr>
+<tr><th>拠点</th><td>いなべ・群馬・南丹</td><td></td></tr>
+<tr><th>キー</th><td>そろえた名前（括弧から後ろを消し、空白を消し、大文字に）</td><td></td></tr>
+<tr><th>氏名</th><td>整理済み_M の名前</td><td></td></tr>
+<tr><th>部門</th><td>整理済み_M の部門</td><td></td></tr>
+<tr><th>シフト</th><td>そろえた値（例 8:00-17:00、8:00-17:00配送、休、有休）</td><td></td></tr>
+<tr><th>実働h</th><td>拘束5時間以上なら1時間引いた時間。休みは0</td><td>数（小数2けた）</td></tr>
+<tr><th>更新日時</th><td>書いた日時</td><td>日時の値</td></tr>
+</tbody></table></div>
+<p class="note">YYYYMM は期間（11日〜翌月10日）の始まりの年月（SD_202611＝2026/11/11〜12/10）。1行目が見出し（固定）。書くたびに日付・拠点の順に並べてまるごと書き直す。</p>
+
+<h3>5-2. DB共有_拠点シフト_データ「期間一覧」</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th></tr></thead><tbody>
+<tr><th>タブ名</th><td>SD_YYYYMM</td></tr>
+<tr><th>開始日</th><td>期間の始まり（yyyy-MM-11）</td></tr>
+<tr><th>終了日</th><td>期間の終わり（翌月の10日）</td></tr>
+<tr><th>gid</th><td>そのタブの番号。タブはこの番号で探す</td></tr>
+</tbody></table></div>
+<ul class="points">
+<li>SD タブは Apps Script だけが作る。作ったら、ここに1行足す。新しいタブは、名前がいちばん新しい SD タブのすぐ左に入れる（SD タブが無ければいちばん右）。</li>
+<li>期間一覧にある gid のタブが無い・名前が変わっているときは止める（「名前を戻してください」など）。</li>
+<li>期間一覧に無いのに同じ名前の SD タブがあるときは、使わずに止める（手で作ったタブや古い写しは名前を変える）。</li>
+</ul>
+
+<h3>5-3. ファーム勤務時間「整理済み_M」<span class="note">ID 1LtYb1…</span></h3>
+<p>3行目が見出し。B列は 1在職中・2入社・3退職／異動予定・8他所属・9退職。ほかの列は見出しの名前（その文字で始まるもの）で探します：雇用区分・拠点・PRJ・部門・社員番号・名前・入退社。拠点・部門・名前が見つからなければ止めます。読むのは B列〜これらの列までで、月ごとの勤務時間の列は読みません。名前が空の行はとばします。</p>
+
+<h3>5-4. ファーム勤務時間「シフト_固定」</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th></tr></thead><tbody>
+<tr><th>拠点・キー・氏名</th><td>だれの固定シフトか</td></tr>
+<tr><th>月〜日</th><td>曜日ごとの値（時間か「休」）</td></tr>
+<tr><th>更新日時</th><td>保存した日時</td></tr>
+</tbody></table></div>
+
+<h3>5-5. ファーム勤務時間「シフト_データ」（古い保存先）</h3>
+<p>形は SD タブと同じ8列。今は exportToSD の照らし合わせと copyBackToOld だけが使います（コードのコメントより）。</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing">
+<h2>6. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th></tr></thead><tbody>
+<tr><th>画面からのリクエスト</th><td>拠点シフト表の画面が呼んだときだけ動く（いつ呼ぶかは<a href="site-shift.html#timing">拠点シフト表の仕様書</a>）。SD タブへの書き込みは upsertCells が届いたとき</td></tr>
+<tr><th>エディタから手で実行</th><td>4章の関数。実行したときだけ</td></tr>
+<tr><th>時刻・編集のトリガー</th><td>コードでは作っていない。時刻で動かすつもりに見える関数も無い。画面で登録したトリガーはコードからは分からない</td></tr>
+<tr><th>覚えておく時間</th><td>メンバー：5分（fresh=1 と、メンバーの書き込みのときは読み直す）。権限：10分</td></tr>
+<tr><th>コードの直し</th><td><span class="warn">main にマージしても反映されない。</span>Apps Script のエディタに貼って保存し、「デプロイを管理」から今のデプロイを新しいバージョンにする（コードのコメントより）。新しいデプロイ（URL が変わる）にしたときは、画面側の URL も書きかえる</td></tr>
+</tbody></table></div>
+<p class="note">SD タブを読むダッシュボードでいつ反映されるかは、そのダッシュボードの仕様書を見てください。</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="notes">
+<h2>7. 全体の注意点</h2>
+<ul class="points">
+<li><strong>シフトの元は画面の Firestore</strong>：SD タブはその写しです。Apps Script は Firestore のシフトを読みません（exportToSD を除く）。</li>
+<li><strong>期間（月度）</strong>は 11日〜翌月10日。10日以前の日は前の月の期間に入ります（例：2026/12/10 は SD_202611）。</li>
+<li><strong>実働時間の決まり</strong>：拘束5時間未満は休憩なし、5時間以上は1時間引きます。休み（休・希望休・代休・有休・季節休・欠勤）と空欄は0。応援・配送の印は外して計算します。</li>
+<li><strong>読めない値</strong>：upsertCells はシフトとして読めない値を SD タブに書かず、エラーも返しません。画面の Firestore と SD タブがずれることがあります。</li>
+<li><strong>名簿の無い拠点</strong>はログインした人ならだれでも読み書きできます。Apps Script 自体は「全員」がアクセスできるデプロイなので、守りは Firestore の名簿とログインの証明だけです。</li>
+<li><strong>権限を変えたとき</strong>：Apps Script 側は10分間、前の結果を使います。</li>
+<li><strong>整理済み_M への書き込み</strong>は行を足すか値を書きかえるだけで、行は消しません。同じ人の行が1行に決まらないと止まるので、整理済み_M を直してからやり直します。</li>
+<li><strong>旧シフト表</strong>：呼び名と氏名の対応表がコードの中にあります。人が増えたらコードを直して再デプロイが必要です。いなべの旧シフト表への写しは 2026-12-10 で自然に止まっています。</li>
+<li><strong>スクリプト プロパティ</strong>：EXPORT_ID_TOKEN（切り替えのときだけ。終わったら消す）・COPY_BACK_FROM（戻すときだけ）。今入っているかはコードからは分からない。</li>
+<li><strong>動かす人</strong>（デプロイした人）は、ファーム勤務時間・DB共有_拠点シフト_データ・旧シフト表を開ける必要があります（ファイルを番号で開くため）。</li>
+<li><strong>時刻の基準</strong>は Asia/Tokyo。</li>
+<li><strong>共同のファイル</strong>：<code>gas/shift-webapp.gs</code> は拠点シフト表の画面と同じく、別の担当者と共同で直しています。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：菌床数データ配信</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>菌床数データ配信<span class="kind batch">Webアプリ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>Webアプリ（Apps Script の <code>doGet</code>。URL を開くと JSON を返す）</dd>
+    <dt>動く場所</dt><dd>Apps Script の Webアプリ。どのプロジェクト（スプレッドシートに付いたものか、単独のものか）に貼られているかはコードからは分からない</dd>
+    <dt>ソースの場所</dt><dd><code>gas/Code.gs</code></dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="purpose">菌床の本数を記録したスプレッドシートから、千葉七河菌床（買った菌床）と自社菌床（志摩工場）の拠点別・月別の本数を集め、JSON で返します。</p>
+  <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#func">受け付ける操作</a></li>
+  <li><a href="#sheets">読むシートと返すデータの形</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="func">
+<h2>1. 受け付ける操作</h2>
+
+<h3>1-1. GET（URL を開く）</h3>
+<p>パラメータは使いません。どんな GET でも同じ処理をします。POST（doPost）はありません。</p>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>受け付ける操作</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>GET（パラメータなし）</th><td>菌床数のスプレッドシート（ファイル名はコードからは分からない）の「（ファ）千葉菌床納品」「（培）志摩工場」タブ<span class="note">ID 1oR_Qp…</span></td><td>
+<ul><li>ファイルを番号（ID）で開く</li>
+<li>千葉七河菌床の本数を集める（1-2）</li>
+<li>自社菌床の本数を集める（1-3）</li>
+<li>今の日時（Asia/Tokyo、YYYY/MM/DD HH:mm）を付ける</li></ul></td><td>JSON（<code>chiba</code>・<code>jisha</code>・<code>updatedAt</code>。形は 2-3）</td><td>
+<ul><li>見る人の確認（権限のチェック）はコードには無い。誰が開けるかはデプロイの設定しだいで、コードからは分からない</li>
+<li>エラーのときに JSON でエラーを返す処理は無い（ファイルが開けないなどで止まると、JSON ではない画面が返る）</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>1-2. 千葉七河菌床を集める（getChibaData）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>納品の行を足す</th><td>「（ファ）千葉菌床納品」タブ。1行目は見出しとして飛ばし、2行目から。C列＝注文日・D列＝納品先・H列＝菌床本数</td><td>
+<ul><li>納品先（D列）が「いなべ」「群馬」「南丹」のどれかで、本数（H列）が 0 より大きい行だけ使う</li>
+<li>注文日（C列）が日付として読めない行は飛ばす</li>
+<li>注文日の年・月ごとに、拠点別に本数を足す</li>
+<li>2025年は1〜12月、2026年は1〜6月だけ数える</li></ul></td><td><code>chiba</code>（2-3）</td><td>
+<ul><li>タブが無いときは <code>chiba</code> が null になる</li>
+<li>2026年7月以降・2024年以前の行は数えない（年と月の数がコードに書いてある）</li>
+<li>月は注文日で分ける（納品日ではない）</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>1-3. 自社菌床を集める（getJishaData）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>月別の合計の行を読む</th><td>「（培）志摩工場」タブの全部の行。A列＝期間、K列＝いなべ・M列＝群馬・O列＝南丹</td><td>
+<ul><li>A列が「2025/1」のような「年/月」の形の行だけ使う（日付の値なら「年/月」に直して見る）</li>
+<li>その行の K・M・O 列の値をそのまま、その月の拠点別の本数にする（足さずに置きかえる）</li>
+<li>2025年は1〜12月、2026年は1〜6月だけ</li></ul></td><td><code>jisha</code>（2-3）</td><td>
+<ul><li>タブが無いときは <code>jisha</code> が null になる</li>
+<li>同じ月の行が2つ以上あると、下の行の値が残る</li>
+<li>数でない値は 0 にする</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>1-4. 確認用（debugData）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>確認用</th><td>GET と同じ</td><td>GET と同じデータを作る</td><td>Apps Script の実行ログに JSON を出す</td><td>Apps Script のエディタから手で動かす。何も書き込まない</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sheets">
+<h2>2. 読むシートと返すデータの形</h2>
+
+<h3>2-1. 「（ファ）千葉菌床納品」（読むだけ）</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th></tr></thead><tbody>
+<tr><th>C</th><td>注文日（日付、または日付として読める文字）</td></tr>
+<tr><th>D</th><td>納品先（いなべ・群馬・南丹。ほかの値の行は使わない）</td></tr>
+<tr><th>H</th><td>菌床本数</td></tr>
+</tbody></table></div>
+
+<h3>2-2. 「（培）志摩工場」（読むだけ）</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>中身</th></tr></thead><tbody>
+<tr><th>A</th><td>期間（「2025/1」の形、または日付）</td></tr>
+<tr><th>K</th><td>いなべの本数</td></tr>
+<tr><th>M</th><td>群馬の本数</td></tr>
+<tr><th>O</th><td>南丹の本数</td></tr>
+</tbody></table></div>
+
+<h3>2-3. 返す JSON</h3>
+<div class="tbl"><table><thead><tr><th>項目</th><th>中身</th></tr></thead><tbody>
+<tr><th>chiba</th><td><code>{"2025": {"いなべ": [12か月], "群馬": [...], "南丹": [...]}, "2026": {各拠点: [6か月]}}</code>。配列の0番目が1月。タブが無ければ null</td></tr>
+<tr><th>jisha</th><td>chiba と同じ形。タブが無ければ null</td></tr>
+<tr><th>updatedAt</th><td>作った日時（文字、YYYY/MM/DD HH:mm）</td></tr>
+</tbody></table></div>
+<p class="note">シートには何も書き込みません。</p>
+</section>
+
+<section id="timing">
+<h2>3. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th><th>ダッシュボードへの反映</th></tr></thead><tbody>
+<tr><th>Webアプリの URL が開かれたとき</th><td>そのたびにシートを読み直して JSON を返す（ためておく仕組みは無い）</td><td>dashboard/ の画面でこの Webアプリを呼んでいるものは見つからない。「収穫量・菌床数ダッシュボード」は同じ2つのタブをこの Webアプリを通さずに直接読んでいる</td></tr>
+<tr><th>debugData</th><td>エディタで手で動かしたとき</td><td>なし（ログだけ）</td></tr>
+</tbody></table></div>
+<p class="note">時刻などで動く仕掛け（トリガー）はコードでは作らない。画面で登録したトリガーはコードからは分からない。</p>
+<p class="note">コードを直したら、Apps Script に貼り直し、Webアプリとして再デプロイ（「デプロイを管理」で新しい版）しないと URL の動きは変わらない。リポジトリの main にマージしただけでは本番に反映されない。</p>
+</section>
+
+<section id="notes">
+<h2>4. 全体の注意点</h2>
+<ul class="points">
+<li>数える年月がコードに書いてある（2025年1〜12月・2026年1〜6月）。2026年7月以降を出すにはコードを直す必要がある。</li>
+<li>千葉七河菌床は注文日の月で数える。自社菌床はシートの月別の合計の行をそのまま使う。</li>
+<li>列は位置（C・D・H、A・K・M・O）で決めている。シートの列を足したり動かしたりすると、違う値を読む。</li>
+<li>見る人の確認は無い。URL を知っていれば誰でも読めるかどうかは、デプロイの設定しだい（コードからは分からない）。</li>
+<li>動かす人（デプロイの「次のユーザーとして実行」の人）がこのスプレッドシートを開ける必要がある（ファイルを番号で開くため）。</li>
+<li>時刻の基準は Asia/Tokyo。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>
