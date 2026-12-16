@@ -212,7 +212,7 @@ async function open(browser, opt) {
         return { text: e.textContent, where: e.querySelectorAll('.where').length, h: e.getBoundingClientRect().height, btns: hs };
       });
       check('ツールの枠：開く先の URL・ソースの行が無い', tb.where === 0 && !tb.text.includes('stock-check.html') && !tb.text.includes('ソース：'), tb.text);
-      check('ツールの枠：開く・変更・削除・↑ ↓ は 24px（文字は 12px）、文字が切れない', tb.btns.map(b => b.t).join(',') === '↑,↓,開く ↗,変更,削除' && tb.btns.every(b => b.h === 24 && b.fit) && tb.btns.filter(b => b.t.length > 1).every(b => b.fs === '12px'), tb.btns);
+      check('ツールの枠：開く・仕様を見る・変更・削除・↑ ↓ は 24px（文字は 12px）、文字が切れない', tb.btns.map(b => b.t).join(',') === '↑,↓,開く ↗,仕様を見る ↗,変更,削除' &&tb.btns.every(b => b.h === 24 && b.fit) && tb.btns.filter(b => b.t.length > 1).every(b => b.fs === '12px'), tb.btns);
       check('ツールの枠：高さが低い（URL の行とボタンの余白がなくなり 80px 以下）', tb.h <= 80, tb.h);
       // 「ほかにも出ているパネル」の行（残す）がある枠はその行の分（行の高さ＋間 6px）を、名前が長くて折り返す枠は2行目の分を引いて比べる
       const tbOther = await page.$$eval('#detail .tbox', els => els.map(e => { const si = e.querySelector('.shown-in'), nm = e.querySelector('.row').getBoundingClientRect().height; return Math.round(e.getBoundingClientRect().height - (si ? si.getBoundingClientRect().height + 6 : 0) - Math.max(0, nm - 26)); }));
@@ -488,7 +488,7 @@ async function open(browser, opt) {
       if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'card-reorder-phone.png') });
       await page.click('article.card[data-biz="b2"] h2');
       const mb = await page.$eval('#detail .tbox[data-tool="t05"]', e => ({ where: e.querySelectorAll('.where').length, btns: [...e.querySelectorAll('a.open, .btn.small, .mv button')].map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height, fit: b.scrollWidth <= b.clientWidth + 0.5 && b.scrollHeight <= b.clientHeight + 0.5 })) }));
-      check('マウスが無い画面：ツールの枠のボタンは 30px（↑ ↓ は今までどおり 26px）、URL の行は無い', mb.where === 0 && mb.btns.length === 5 && mb.btns.every(b => b.h === (b.t === '↑' || b.t === '↓' ? 26 : 30) && b.fit), mb);
+      check('マウスが無い画面：ツールの枠のボタン（開く・仕様を見る・変更・削除）は 30px（↑ ↓ は今までどおり 26px）、URL の行は無い', mb.where === 0 && mb.btns.map(b => b.t).join(',') === '↑,↓,開く ↗,仕様を見る ↗,変更,削除' && mb.btns.every(b => b.h === (b.t === '↑' || b.t === '↓' ? 26 : 30) && b.fit), mb);
       if (process.env.SHOT_DIR) { await page.locator('#detail').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'tool-pane-phone.png') }); }
       await page.close();
       // マウスがある画面は、幅が狭くても行は 26px（幅ではなくマウスの有無で決める）。名前の見た目は同じ（青＋下線）
