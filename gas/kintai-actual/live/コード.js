@@ -739,6 +739,34 @@ function adiSortRows_(rows) {
   });
 }
 
+/** 月度のキー（YYYYMM）の前の月度のキー（202701 → 202612） */
+function adiPrevKey_(key) {
+  const y = Number(String(key).slice(0, 4));
+  const m = Number(String(key).slice(4, 6));
+  return m === 1 ? (y - 1) + '12' : y + ('0' + (m - 1)).slice(-2);
+}
+
+/**
+ * 新しい月度のタブを作る場所（insertSheet に渡す 0 から数えた位置）。タブは期間一覧の gid で探す（名前では探さない）
+ *   ① 前の月度のタブのすぐ左
+ *   ② 無ければ、期間一覧にある JD_ タブのうち、いちばん新しい月度のタブのすぐ左
+ *   ③ それも無ければ、期間一覧のタブ（「勤怠実績」）のすぐ右
+ * getIndex() は 1 から数えた位置なので、そのタブのすぐ左 ＝ getIndex() − 1、すぐ右 ＝ getIndex()
+ */
+function adiNewTabIndex_(ss, periodList, key) {
+  const prevGid = periodList.byTab[ADI_TAB_PREFIX + adiPrevKey_(key)];
+  const prev = prevGid !== undefined && prevGid !== '' ? adiSheetById_(ss, prevGid) : null;
+  if (prev) return prev.getIndex() - 1;
+  const re = new RegExp('^' + ADI_TAB_PREFIX + '\\d{6}$');
+  const names = Object.keys(periodList.byTab).filter(function (n) { return re.test(n); }).sort().reverse();
+  for (let i = 0; i < names.length; i++) {
+    const gid = periodList.byTab[names[i]];
+    const sheet = gid !== '' ? adiSheetById_(ss, gid) : null;
+    if (sheet) return sheet.getIndex() - 1;
+  }
+  return periodList.sheet.getIndex();
+}
+
 /** タブに書く（無ければ作って期間一覧に1行足す）。行は全部書き直す */
 function adiWriteTab_(ss, periodList, tab, rows) {
   let sheet = tab.sheet;
@@ -749,7 +777,7 @@ function adiWriteTab_(ss, periodList, tab, rows) {
     periodList.needsInit = false;
   }
   if (!sheet || tab.needsRegister) {
-    if (!sheet) sheet = ss.insertSheet(tab.name);
+    if (!sheet) sheet = ss.insertSheet(tab.name, adiNewTabIndex_(ss, periodList, tab.key));
     const range = adiPeriodRange_(tab.key);
     const pl = periodList.sheet;
     const line = [];

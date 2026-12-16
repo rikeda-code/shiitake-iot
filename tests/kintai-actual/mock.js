@@ -72,6 +72,7 @@ class Sheet {
   }
   getName() { return this.name; }
   getSheetId() { return this.id; }
+  getIndex() { return this.ss.sheets.indexOf(this) + 1; } // 1 から数えた位置（本物と同じ）
   getLastRow() { let m = 0; for (const k of this.cells.keys()) m = Math.max(m, +k.split(',')[0]); return m; }
   getLastColumn() { let m = 0; for (const k of this.cells.keys()) m = Math.max(m, +k.split(',')[1]); return m; }
   getRange(r, c, nr = 1, nc = 1) { return new Range(this, r, c, nr, nc); }
@@ -89,7 +90,17 @@ class Spreadsheet {
   getSpreadsheetTimeZone() { return 'Asia/Tokyo'; }
   getSheets() { return this.sheets.slice(); }
   getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
-  insertSheet(n) { if (this.getSheetByName(n)) throw new Error('同じ名前のシートがあります：' + n); const s = new Sheet(this, n, this.nextId++); this.sheets.push(s); return s; }
+  // insertSheet(名前, 位置)：位置は 0 から数える（本物と同じ）。位置を省くといちばん後ろ
+  insertSheet(n, index) {
+    if (this.getSheetByName(n)) throw new Error('同じ名前のシートがあります：' + n);
+    const s = new Sheet(this, n, this.nextId++);
+    if (index === undefined) this.sheets.push(s);
+    else {
+      if (!Number.isInteger(index) || index < 0 || index > this.sheets.length) throw new Error('位置が範囲の外です：' + index);
+      this.sheets.splice(index, 0, s);
+    }
+    return s;
+  }
   deleteSheet(sh) { if (this.sheets.length === 1) throw new Error('最後のシートは消せません'); this.sheets = this.sheets.filter((x) => x !== sh); }
   addSheet(n, id, rows) { const s = new Sheet(this, n, id); (rows || []).forEach((row, i) => row.forEach((v, j) => { if (v !== '') s.cells.set((i + 1) + ',' + (j + 1), v); })); this.sheets.push(s); return s; }
 }
