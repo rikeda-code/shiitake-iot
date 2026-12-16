@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：26/いなべ担当号機収穫管理 に付いた GAS</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>26/いなべ担当号機収穫管理 に付いた GAS<span class="kind batch">バッチ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>バッチ（スプレッドシートの Apps Script）</dd>
+    <dt>動く場所</dt><dd>スプレッドシートに付いた Apps Script（K_情報管理では「26/いなべ担当号機収穫管理」。コードの説明書きでは「号機別収穫実績集計表」スプレッドシート）。メニュー「収穫実績集計 自動化」、タブの変更で動く仕掛け（トリガー）、マクロ「CLEAR_TEMPERATURE」</dd>
+    <dt>ソースの場所</dt><dd><code>gas/tanto-inabe/live/</code>（Apps Script から clasp で取り込んだもの。K_情報管理の登録は <code>タブ追加自動.js</code>）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+  </dl>
+  <p class="purpose">号機ごとのタブ（例「16(7/13)L3」）を足したり名前を変えたりすると、「収穫実績集計表1」タブに1行足して見本の式を写し、そのタブ名を書き込みます。ほかに、決まった範囲の値を消すマクロと、タブ名の一覧をログに出す関数があります。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#files">ファイルの一覧</a></li>
+  <li><a href="#func">機能の一覧</a></li>
+  <li><a href="#sheets">書くシートの形</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="files">
+<h2>1. ファイルの一覧</h2>
+<div class="tbl"><table><thead><tr><th>ファイル</th><th>役目</th></tr></thead><tbody>
+<tr><th><code>タブ追加自動.js</code></th><td>号機のタブを足したときに集計表へ1行足す（自動・メニュー）。メニューを出す。トリガーを作る</td></tr>
+<tr><th><code>マクロ.js</code></th><td>マクロ「CLEAR_TEMPERATURE」（決まった範囲の値を消す）</td></tr>
+<tr><th><code>シート名リスト作成.js</code></th><td>あるスプレッドシートのタブ名の一覧をログに出す（getSheetNames）</td></tr>
+<tr><th><code>appsscript.json</code></th><td>設定。タイムゾーン Asia/Tokyo、V8、エラーの記録は Stackdriver。マクロ「CLEAR_TEMPERATURE」をスプレッドシートのマクロとして登録</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="func">
+<h2>2. 機能の一覧</h2>
+
+<h3>2-1. メニューを出す（ファイルを開いたとき。onOpen）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>メニューを出す</th><td>スプレッドシートを開く</td><td>メニュー「収穫実績集計 自動化」を作り、「今開いているタブを集計表に追加」を並べる</td><td>画面の上のメニュー</td><td></td></tr>
+</tbody></table></div>
+
+<h3>2-2. 号機のタブを足したら自動で集計表に1行足す（onChangeInstalled）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>動くかを決める</th><td>スプレッドシートの変更（変更の種類）</td><td>変更の種類が「タブを足した（INSERT_GRID）」か「そのほか（OTHER。タブ名の変更など）」のときだけ続ける</td><td>—</td><td>「収穫実績集計表1」タブが無ければ何もしない</td></tr>
+<tr><th>ロック（同時に動かさない）</th><td>—</td><td>スクリプト単位の鍵をかける（10秒まで待つ）</td><td>—</td><td>10秒で取れないときはエラーで止まる。終わったら必ず外す</td></tr>
+<tr><th>足すタブを選ぶ</th><td>すべてのタブの名前、「収穫実績集計表1」の4行目から下の F列（すでにある号機名）</td><td>次のすべてに当てはまるタブだけ足す：
+<ul><li>名前が「数字(月/日)…L数字」の形（例「16(7/13)L3」「32(6/29)6志摩L3」）</li>
+<li>除外の一覧（収穫実績集計表1・ファーム号機別収穫実績・転写（いなべ収穫管理表）保管用・転写（いなべ収穫管理表）・コンテナー一覧・いなべ原本）に無い</li>
+<li>仮の名前（「…のコピー」「シート数字」「Copy of …」）でない</li>
+<li>F列にまだ同じ名前が無い</li></ul></td><td>足すタブの名前</td><td>タブを複製した直後の仮の名前は飛ばし、名前を変えたとき（OTHER）に足す</td></tr>
+<tr><th>1行足す</th><td>「収穫実績集計表1」の3行目（見本の行）</td><td>
+<ul><li>3行目のすぐ下に1行入れる（新しい行は4行目）</li>
+<li>3行目の A〜Q列を4行目に写す（式・書式ごと）</li>
+<li>4行目の F列にタブ名を書く</li></ul></td><td>「収穫実績集計表1」の4行目</td><td>新しい行はいつも4行目（新しいものほど上）。一度に何枚も足したときは、タブの並び順で後のものが上に来る</td></tr>
+</tbody></table></div>
+
+<h3>2-3. 今開いているタブを集計表に追加（メニュー「収穫実績集計 自動化」＞「今開いているタブを集計表に追加」）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>手で1行足す</th><td>今開いているタブの名前、「収穫実績集計表1」の F列</td><td>
+<ul><li>「収穫実績集計表1」が無い → 案内を出して止める</li>
+<li>除外の一覧にある → 「集計対象外のシートです」と出して止める</li>
+<li>F列にもうある → 「既に集計表に追加済みです」と出して止める</li>
+<li>それ以外 → 2-2 と同じやり方で1行足し、「集計表に追加しました」と出す</li></ul></td><td>「収穫実績集計表1」の4行目、案内</td><td>
+<ul><li>自動で足されなかったときの手直し用（コードの説明書きより）</li>
+<li>名前の形（数字(月/日)…L数字）と仮の名前は確かめない。どんな名前のタブでも足せる</li>
+<li>鍵はかけない</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>2-4. トリガーを作る（createOnChangeTrigger）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>トリガーを作る</th><td>このプロジェクトのトリガー</td><td>onChangeInstalled 用のトリガーがあれば消し、このスプレッドシートの「変更があったとき（onChange）」に onChangeInstalled を動かすトリガーを作り直す</td><td>トリガー1つ</td><td>最初に一度だけ、Apps Script のエディタから手で動かす（コードの説明書きより）。今、作られているかはコードからは分からない</td></tr>
+</tbody></table></div>
+
+<h3>2-5. マクロ CLEAR_TEMPERATURE（スプレッドシートのマクロ）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>範囲の値を消す</th><td>今開いているタブ</td><td>S87:AP87・S91:AP91・S95:AP95・S99:AP99・S103:AP103・S107:AP107・S111:AP111 を選び、値だけ消す（書式は残す。フィルタで隠れた行は消さない）</td><td>今開いているタブの7つの範囲</td><td>
+<ul><li>どのタブかは確かめない。開いているタブで動く</li>
+<li>消す範囲に何の値が入っているかはコードからは分からない</li></ul></td></tr>
+</tbody></table></div>
+
+<h3>2-6. タブ名の一覧（getSheetNames）</h3>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>タブ名の一覧</th><td>番号で指定したスプレッドシート（ファイル名はコードからは分からない）<span class="note">ID 1Wutqq…</span></td><td>すべてのタブの名前を並べる</td><td>実行ログ（と戻り値）</td><td>エディタから手で動かす。何も書き込まない。このファイル自身かどうかはコードからは分からない</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sheets">
+<h2>3. 書くシートの形</h2>
+
+<h3>3-1. 「収穫実績集計表1」</h3>
+<div class="tbl"><table><thead><tr><th>場所</th><th>中身</th></tr></thead><tbody>
+<tr><th>3行目</th><td>見本の行。A〜Q列の式を、新しい行へ写すもとにする</td></tr>
+<tr><th>4行目から</th><td>1行＝1号機のタブ。新しい行は4行目に入る</td></tr>
+<tr><th>F列</th><td>号機（タブの名前）。すでに足したかどうかはこの列で見る</td></tr>
+<tr><th>A〜Q列（F以外）</th><td>3行目から写した式。中身の式はコードからは分からない</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="timing">
+<h2>4. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>動くこと</th></tr></thead><tbody>
+<tr><th>ファイルを開いたとき</th><td>メニューを出す（onOpen。ファイルを開くと自動で動く）</td></tr>
+<tr><th>スプレッドシートに変更があったとき</th><td>onChangeInstalled（createOnChangeTrigger を動かして作ったトリガーで動く）。タブを足したとき・タブ名を変えたときなどに、まだ集計表に無い号機のタブを足す</td></tr>
+<tr><th>メニュー「今開いているタブを集計表に追加」</th><td>人が押したとき</td></tr>
+<tr><th>マクロ CLEAR_TEMPERATURE</th><td>人がマクロのメニューから動かしたとき</td></tr>
+<tr><th>getSheetNames</th><td>エディタで手で動かしたとき</td></tr>
+</tbody></table></div>
+<p class="note">コードが作るトリガーは createOnChangeTrigger の「変更があったとき（onChange）→ onChangeInstalled」の1つだけ（時刻で動くものは無い）。それ以外に画面で登録したトリガーはコードからは分からない。</p>
+<p class="note">コードを直したら、<code>gas/tanto-inabe/live/</code> から clasp push で Apps Script に送る必要がある。メニューとトリガーで動くので「デプロイ」はいらない。リポジトリの main にマージしただけでは本番に反映されない。</p>
+<p class="note">このファイルを読むダッシュボードがあるかどうかは、このコードからは分からない。</p>
+</section>
+
+<section id="notes">
+<h2>5. 全体の注意点</h2>
+<ul class="points">
+<li>自動で足されるのは「数字(月/日)…L数字」の形の名前のタブだけ。ほかの名前のタブは足されない（除外の一覧に書かなくてよい）。</li>
+<li>タブを複製した直後（「…のコピー」など）は足されない。名前を正しく変えたときに足される。</li>
+<li>集計表の行を消しても、そのタブが残っていれば、次に何か変更があったときにまた足される。</li>
+<li>集計表の3行目は見本の行。消したり動かしたりすると、写す式が変わる。</li>
+<li>マクロ CLEAR_TEMPERATURE は開いているタブの決まった範囲を消す。違うタブで動かさないように注意。</li>
+<li>コードの説明書きにある手順書（docs/harvest-summary-<wbr>automation-setup.md）は、このリポジトリには無い。</li>
+<li>時刻の基準は Asia/Tokyo。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

@@ -96,8 +96,8 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
 
       /* ---- 編集できる人 ---- */
       const b = await specBtns(page);
-      check('「仕様を見る」は仕様書があるツールだけ（直近工数計画・勤務時間・勤怠実績の取込）', JSON.stringify(b) === JSON.stringify([
-        ['t08', 'specs/work-hours-forecast.html'], ['t09', 'specs/work-hours.html'], ['t30', 'specs/gas-kintai-actual.html'], ['t13', ''], ['t40', ''],
+      check('「仕様を見る」は仕様書があるツールだけ（直近工数計画・勤務時間・勤怠実績の取込・要員計画 Webアプリ。ソースの無いツールには出さない）', JSON.stringify(b) === JSON.stringify([
+        ['t08', 'specs/work-hours-forecast.html'], ['t09', 'specs/work-hours.html'], ['t30', 'specs/gas-kintai-actual.html'], ['t13', 'specs/gas-staffing-plan-webapp.html'], ['t40', ''],
       ]), b);
       const attrs = await page.$eval('#detail .tbox[data-tool="t08"] a.open.spec', a => [a.textContent.trim(), a.target, a.rel]);
       check('ボタンの文字と、新しいタブで開く（noopener）', JSON.stringify(attrs) === JSON.stringify(['仕様を見る ↗', '_blank', 'noopener']), attrs);
@@ -130,7 +130,7 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
     {
       const page = await open(ctx, { canEdit: false });
       const b = await specBtns(page);
-      check('見るだけの人にも「仕様を見る」が出る', b.filter(x => x[1]).length === 3, b);
+      check('見るだけの人にも「仕様を見る」が出る', b.filter(x => x[1]).length === 4, b);
       const order = await page.$$eval('#detail .tbox[data-tool="t08"] .row:last-child > *', es => es.map(e => e.textContent.trim()));
       check('見るだけの人：開く → 仕様を見る（変更・削除は出ない）', JSON.stringify(order) === JSON.stringify(['開く ↗', '仕様を見る ↗']), order);
       await page.close();
@@ -160,8 +160,22 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
     /* ---- 仕様書のページ ---- */
     {
       const list = JSON.parse(fs.readFileSync(path.join(DASH, 'specs', 'specs.json'), 'utf8')).pages;
-      check('specs.json の一覧に10のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
-        'harvest-v2.html', 'stock-check.html', 'shiitake-shipment-plan.html', 'work-hours.html', 'site-shift.html', 'shift.html', 'shiitake-project.html', 'info-hub.html']), list);
+      check('specs.json の一覧に23のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
+        'harvest-v2.html', 'stock-check.html', 'shiitake-shipment-plan.html', 'work-hours.html', 'site-shift.html', 'shift.html', 'shiitake-project.html', 'info-hub.html',
+        'gas-Code.html', 'gas-harvest-weekly-actual.html', 'gas-harvest-forecast-webapp.html', 'gas-staffing-plan-daily-container-count.html',
+        'gas-staffing-plan-container-count.html', 'gas-staffing-plan-webapp.html', 'gas-shift-webapp.html', 'gas-germination-container-blocks.html',
+        'gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-info-hub-webapp.html', 'gas-data-platform.html', 'gas-tanto-inabe.html']), list);
+      // 一覧のページの名前は、ソースの場所から specPageOf で決まる名前と同じ（日本語の名前のページも、ボタンのリンクで開ける）
+      {
+        const page = await open(ctx, { canEdit: true });
+        const names = await page.evaluate(() => ['gas/data-platform/50_温度集計表.gs', 'gas/工程カウント.gs', 'gas/data-platform/live/80_自動実行.js', 'gas/tanto-inabe/live/タブ追加自動.js', 'gas/Code.gs'].map(specPageOf));
+        check('GAS のソースの場所 → 仕様書の名前（日本語の名前・live のフォルダ・Code.gs）', JSON.stringify(names) === JSON.stringify(['gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-data-platform.html', 'gas-tanto-inabe.html', 'gas-Code.html']) && names.every(n => list.includes(n)), names);
+        for (const n of ['gas-工程カウント.html', 'gas-data-platform-50_温度集計表.html']) {
+          const st = await page.evaluate(async u => { const r = await fetch(u); return [r.status, (await r.text()).includes('<h1>')]; }, 'specs/' + n);
+          check(`日本語の名前のページを、ボタンと同じリンク（specs/${n}）で開ける`, st[0] === 200 && st[1], st);
+        }
+        await page.close();
+      }
       const { PEOPLE, STAFF_ROWS } = require('../kintai-actual/mock');
       const fakeNames = new Set();
       PEOPLE.forEach(p => { fakeNames.add(p.name); fakeNames.add(p.name.replace(/\s/g, '')); });
