@@ -1,3 +1,8 @@
+// ※ 古い版です（以前、単独のスプレッドシートで使っていたもの）。
+//   今は3拠点の工程表に組み込んだ版（gas/inabe-cultivation-plan/live/工程カウント_拠点共通.js。群馬・南丹も同じ中身）を使っています。
+//   仕様書：dashboard/specs/gas-inabe-cultivation-plan.html
+//   （このコメント以外の中身は変えていません）
+
 /**
  * 栽培スケジュール分析
  * ・TOTAL_CONTAINER_CELLの行（例：C58〜）に日付行（行1）を数式で反映（手入力不要、右方向に自動展開）
