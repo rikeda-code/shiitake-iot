@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：南丹工程表 の Apps Script（栽培計画／実績 分析）</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>南丹工程表 の Apps Script（栽培計画／実績 分析）<span class="kind batch">バッチ</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>バッチ（スプレッドシートに組み込まれた Apps Script）</dd>
+    <dt>動く場所</dt><dd>スプレッドシート「南丹工程表」のメニュー「📊 栽培計画／実績 分析」＞「栽培計画／実績 分析を実行」と、ファイルを開いたとき</dd>
+    <dt>ソースの場所</dt><dd><code>gas/nantan-cultivation-plan/live/</code>（clasp で取り込んだもの）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-17（コードの版：Apps Script から 2026-12-17 に取り込んだもの）</dd>
+  </dl>
+  <p class="purpose">「栽培管理」タブの工程表を読み、日ごとの作業工程の回数・稼働コンテナ数・コンテナ稼働率と、10日締めの月度ごとのまとめを「稼働コンテナ数」タブに書きます。</p>
+  <p class="warn">中身はいなべと同じです。処理・読み書きする場所・注意点は <a href="gas-inabe-cultivation&#45;plan.html">いなべ栽培計画(工程表) の仕様書</a> を見てください。このページには、いなべとの違いだけを書きます。</p>
+</header>
+
+<nav class="toc">目次<ol>
+  <li><a href="#diff">いなべとの違い</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="diff">
+<h2>1. いなべとの違い</h2>
+<div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
+<thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
+<tr><th>栽培計画／実績 分析（工程カウント_拠点共通.js）</th><td>このファイルの「栽培管理」タブ</td><td>いなべと1文字も違わない（タブの名前「栽培管理」「稼働コンテナ数」、行・列の位置、メニューも同じ）</td><td>このファイルの「稼働コンテナ数」タブ</td><td>タブの名前・見出しの文字が いなべ と同じ形になっている前提。違うとエラーで止まる</td></tr>
+<tr><th>そのほかのファイル</th><td>—</td><td>南丹には <code>工程カウント_拠点共通.js</code> と appsscript.json しか無い。いなべ・群馬にあるチェックボックス追加などのファイルは無い</td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+<div class="tbl"><table><thead><tr><th>ファイル</th><th>いなべとの比べ</th></tr></thead><tbody>
+<tr><th>工程カウント_拠点共通.js</th><td>同じ中身</td></tr>
+<tr><th>appsscript.json</th><td>同じ中身</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="timing">
+<h2>2. 反映・動くタイミング</h2>
+<p>いなべと同じ（ファイルを開いたとき：メニューと今日の列の表示、メニューを押したとき：集計）。時刻やシートの変更で動かす仕掛け（トリガー）はコードでは作らない。画面で登録したトリガーはコードからは分からない。</p>
+</section>
+
+<section id="notes">
+<h2>3. 全体の注意点</h2>
+<ul class="points">
+<li><code>工程カウント_拠点共通.js</code> は3拠点で同じ中身にそろえる決まり。直すときは いなべ・群馬・南丹 の3つの live フォルダを同じに直し、3つとも clasp push する。デプロイはいらない。</li>
+<li>押すたびに「稼働コンテナ数」タブの決まった行（C列から右）を消してから書き直す。手で入れた値は消える。</li>
+</ul>
+<p class="note">スプレッドシートの ID：1WBnGT…</p>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。ツールを直したときは、この仕様書も一緒に直します。</footer>
+</div></body></html>

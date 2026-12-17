@@ -160,16 +160,19 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
     /* ---- 仕様書のページ ---- */
     {
       const list = JSON.parse(fs.readFileSync(path.join(DASH, 'specs', 'specs.json'), 'utf8')).pages;
-      check('specs.json の一覧に23のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
+      check('specs.json の一覧に26のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
         'harvest-v2.html', 'stock-check.html', 'shiitake-shipment-plan.html', 'work-hours.html', 'site-shift.html', 'shift.html', 'shiitake-project.html', 'info-hub.html',
         'gas-Code.html', 'gas-harvest-weekly-actual.html', 'gas-harvest-forecast-webapp.html', 'gas-staffing-plan-daily-container-count.html',
         'gas-staffing-plan-container-count.html', 'gas-staffing-plan-webapp.html', 'gas-shift-webapp.html', 'gas-germination-container-blocks.html',
-        'gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-info-hub-webapp.html', 'gas-data-platform.html', 'gas-tanto-inabe.html']), list);
+        'gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-info-hub-webapp.html', 'gas-data-platform.html', 'gas-tanto-inabe.html',
+        'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html']), list);
       // 一覧のページの名前は、ソースの場所から specPageOf で決まる名前と同じ（日本語の名前のページも、ボタンのリンクで開ける）
       {
         const page = await open(ctx, { canEdit: true });
-        const names = await page.evaluate(() => ['gas/data-platform/50_温度集計表.gs', 'gas/工程カウント.gs', 'gas/data-platform/live/80_自動実行.js', 'gas/tanto-inabe/live/タブ追加自動.js', 'gas/Code.gs'].map(specPageOf));
-        check('GAS のソースの場所 → 仕様書の名前（日本語の名前・live のフォルダ・Code.gs）', JSON.stringify(names) === JSON.stringify(['gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-data-platform.html', 'gas-tanto-inabe.html', 'gas-Code.html']) && names.every(n => list.includes(n)), names);
+        const names = await page.evaluate(() => ['gas/data-platform/50_温度集計表.gs', 'gas/工程カウント.gs', 'gas/data-platform/live/80_自動実行.js', 'gas/tanto-inabe/live/タブ追加自動.js', 'gas/Code.gs',
+          'gas/inabe-cultivation-plan/live/工程カウント_拠点共通.js', 'gas/gunma-cultivation-plan/live/工程カウント_拠点共通.js', 'gas/nantan-cultivation-plan/live/工程カウント_拠点共通.js'].map(specPageOf));
+        check('GAS のソースの場所 → 仕様書の名前（日本語の名前・live のフォルダ・Code.gs・3拠点の工程表）', JSON.stringify(names) === JSON.stringify(['gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-data-platform.html', 'gas-tanto-inabe.html', 'gas-Code.html',
+          'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html']) && names.every(n => list.includes(n)), names);
         for (const n of ['gas-工程カウント.html', 'gas-data-platform-50_温度集計表.html']) {
           const st = await page.evaluate(async u => { const r = await fetch(u); return [r.status, (await r.text()).includes('<h1>')]; }, 'specs/' + n);
           check(`日本語の名前のページを、ボタンと同じリンク（specs/${n}）で開ける`, st[0] === 200 && st[1], st);
