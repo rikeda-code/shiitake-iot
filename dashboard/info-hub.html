@@ -254,7 +254,7 @@ legend { padding: 0 6px; font-weight: 700; }
     <label class="field">開く先（URL）<input name="url" type="url" maxlength="1000" placeholder="https://">
       <span class="help">ダッシュボード・スプレッドシート・Apps Script・ドライブの PDF／画像／フォルダの URL を貼ります。「開く」で新しいタブに出ます。</span></label>
     <div class="dup" id="dupNote" hidden></div>
-    <label class="field">ソースの場所（任意）<input name="source" maxlength="300" placeholder="dashboard/〇〇.html や gas/〇〇.gs">
+    <label class="field">ソースの場所（任意）<input name="source" maxlength="300" placeholder="dashboard/〇〇.html・gas/〇〇.gs・sheet/〇〇">
       <span class="help">GitHub のファイルを書くと、そのファイルの変更（コミット）を毎朝、履歴に取り込みます。</span></label>
     <fieldset>
       <legend>仕様</legend>
@@ -408,6 +408,7 @@ const badge = type => `<span class="badge b-${esc(type)}">${esc(TYPE_LABEL[type]
 //   dashboard/xxx.html        → specs/xxx.html
 //   gas/〇〇/live/…（clasp で取り込んだ Apps Script） → specs/gas-〇〇.html
 //   gas/〇〇.gs・gas/a/b.gs    → specs/gas-〇〇.html・specs/gas-a-b.html（/ は - に、拡張子は取る）
+//   sheet/〇〇（スプレッドシート。リポジトリにファイルは無い） → specs/sheet-〇〇.html
 // 仕様書があるかは specs/specs.json（ページの一覧）で決める。一覧に無い・読めないときはボタンを出さない
 const SPEC_DIR = 'specs/';
 let specPages = new Set();
@@ -419,8 +420,12 @@ function specPageOf(source) {
   if (m) return 'gas-' + m[1] + '.html';
   m = s.match(/^gas\/(.+)\.(gs|js)$/);
   if (m) return 'gas-' + m[1].replace(/\//g, '-') + '.html';
+  m = s.match(/^sheet\/([^/]+)$/);
+  if (m) return 'sheet-' + m[1] + '.html';
   return '';
 }
+// sheet/〇〇 はスプレッドシートの名前（リポジトリにファイルは無い）。GitHub へのリンクにしない
+const isSheetSource = source => /^sheet\//.test(String(source || '').trim().replace(/\\/g, '/').replace(/^\.?\//, ''));
 const specUrlOf = t => { const p = specPageOf(t.source); return p && specPages.has(p) ? SPEC_DIR + p : ''; };
 async function loadSpecPages() {
   try {
@@ -537,7 +542,7 @@ function paneSpec(b) {
       <dt>読むデータ・書くデータ</dt><dd>${v(sp.data)}</dd>
       <dt>使い方・注意点</dt><dd>${v(sp.usage)}</dd>
       <dt>開く先</dt><dd>${safeUrl(t.url) ? `<a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">${esc(t.url)}</a>` : v('')}</dd>
-      <dt>ソース</dt><dd>${t.source ? (D.repo ? `<a href="https://github.com/${esc(D.repo)}/blob/main/${esc(t.source)}" target="_blank" rel="noopener">${esc(t.source)}</a>` : esc(t.source)) : v('')}</dd>
+      <dt>ソース</dt><dd>${t.source ? (D.repo && !isSheetSource(t.source) ? `<a href="https://github.com/${esc(D.repo)}/blob/main/${esc(t.source)}" target="_blank" rel="noopener">${esc(t.source)}</a>` : esc(t.source)) : v('')}</dd>
       <dt>仕様の更新</dt><dd>${sp.updatedAt ? esc(sp.updatedAt + ' ・ ' + sp.updatedBy) : v('')}</dd>
     </dl>
     ${canEdit() ? `<button class="btn" style="align-self:flex-start" data-tool-edit="${esc(t.id)}">仕様を編集</button>` : ''}

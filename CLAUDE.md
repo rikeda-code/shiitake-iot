@@ -24,5 +24,8 @@
    - `dashboard/xxx.html` → `dashboard/specs/xxx.html`
    - `gas/〇〇/live/…`（clasp で取り込んだ Apps Script）→ `dashboard/specs/gas-〇〇.html`
    - `gas/〇〇.gs`・`gas/a/b.gs` → `dashboard/specs/gas-〇〇.html`・`dashboard/specs/gas-a-b.html`
+   - `sheet/〇〇`（スプレッドシート。〇〇はファイル名。リポジトリにファイルは無い）→ `dashboard/specs/sheet-〇〇.html`。
+     書く形は「タブごとに『中身｜だれが書く｜だれが読む｜注意』」（だれが書く・読むは、手入力か、リポジトリのどのツール・GAS の関数か）。
+     K_情報管理の「ソース」は GitHub へのリンクにならない。毎朝の GitHub の取り込みは、そのパスのコミットが無いので何も足さない
 2. `dashboard/specs/specs.json` の `pages` にファイル名を足す（載っていないページには「仕様を見る」が出ない）
 3. `node tests/info-hub/verify_info_hub_spec_button.js` を実行する（一覧に載っているページが全部あるか・共通の CSS・長い ID が無いか・スマホではみ出さないかを確かめる。ページを足したら、このテストの一覧の確認も直す）

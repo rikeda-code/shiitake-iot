@@ -9,7 +9,7 @@
     <dt>種類</dt><dd>画面（ダッシュボード）。読み書きは裏側の Apps Script（ウェブアプリ）を通す</dd>
     <dt>開く先</dt><dd><a href="../info-hub.html" target="_blank" rel="noopener">info-hub.html</a></dd>
     <dt>ソースの場所</dt><dd><code>dashboard/info-hub.html</code>（裏側の Apps Script：<code>gas/info-hub-webapp.gs</code>）</dd>
-    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main a39f57e）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-17（コードの版：main d60fa6f ＋ ブランチ sheet-spec-farm-hours）</dd>
   </dl>
   <p class="purpose">業務（パネル）ごとに、使っているツール（ダッシュボード・スプレッドシート・Apps Script・PDF・画像・フォルダなど）の開く先・仕様・変更の履歴・メモをまとめて見るための画面です。編集できる人は、業務やツールの登録・変更・削除、並べ替え、履歴やメモの書き込みができます。ツールに仕様書のページがあれば「仕様を見る」で開けます。</p>
 </header>
@@ -115,7 +115,7 @@
 <tr><th>開く ↗</th><td>ツールの開く先URL</td><td>新しいタブで開く</td><td>青いボタン。URL が無ければ「URL 未登録」</td><td></td></tr>
 <tr><th>仕様を見る ↗</th><td>ツールの「ソースの場所」と、<code>dashboard/specs/specs.json</code> の pages（仕様書のページの一覧）</td><td>
 <ul>
-<li>「ソースの場所」から仕様書のページの名前を決める：<code>dashboard/xxx.html</code> → <code>xxx.html</code>、<code>gas/〇〇/live/（ファイル）</code> → <code>gas-〇〇.html</code>、<code>gas/〇〇.gs</code>（.js も）・<code>gas/a/b.gs</code> → <code>gas-〇〇.html</code>・<code>gas-a-b.html</code>（/ は - に、拡張子は取る）。先頭の ./ や \ の書き方の違いはそろえる。</li>
+<li>「ソースの場所」から仕様書のページの名前を決める：<code>dashboard/xxx.html</code> → <code>xxx.html</code>、<code>gas/〇〇/live/（ファイル）</code> → <code>gas-〇〇.html</code>、<code>gas/〇〇.gs</code>（.js も）・<code>gas/a/b.gs</code> → <code>gas-〇〇.html</code>・<code>gas-a-b.html</code>（/ は - に、拡張子は取る）、<code>sheet/〇〇</code>（スプレッドシート。〇〇はファイル名）→ <code>sheet-〇〇.html</code>。先頭の ./ や \ の書き方の違いはそろえる。</li>
 <li>その名前が specs.json の pages に載っていれば、<code>specs/（名前）</code> を新しいタブで開くボタンを出す。</li>
 </ul></td><td>白地に青の文字のボタン（「開く」と見分ける）</td><td>specs.json に載っていない・読めない・ソースの場所が上の形でないときは、ボタンを出さない（エラーも出さない）。このボタンは「ツール」タブだけにあり、「仕様」タブには無い。</td></tr>
 <tr><th>変更</th><td>編集できる人だけ</td><td><a href="#dlg">10章</a>の窓を「ツールの変更」で開く</td><td></td><td></td></tr>
@@ -134,7 +134,7 @@
 <tr><th>種類</th><td>ツールタブ</td><td>—</td><td>種類</td><td></td></tr>
 <tr><th>目的・読むデータ・書くデータ・使い方・注意点</th><td>仕様タブ</td><td>そのまま出す（改行も出す）</td><td>文。空なら「（未記入）」</td><td></td></tr>
 <tr><th>開く先</th><td>ツールタブの開く先URL</td><td>—</td><td>URL のリンク</td><td></td></tr>
-<tr><th>ソース</th><td>ツールタブのソースの場所 ／ 設定タブの「GitHubリポジトリ」</td><td>リポジトリが設定されていれば、GitHub の main ブランチのそのファイルへのリンクにする</td><td>ソースの場所（リンク）</td><td>リンクは main に決め打ち（毎朝の取り込みは設定タブの「GitHubブランチ」を使う）。</td></tr>
+<tr><th>ソース</th><td>ツールタブのソースの場所 ／ 設定タブの「GitHubリポジトリ」</td><td>リポジトリが設定されていれば、GitHub の main ブランチのそのファイルへのリンクにする。<code>sheet/</code> で始まるとき（スプレッドシート。リポジトリにファイルは無い）はリンクにしない</td><td>ソースの場所（リンク）</td><td>リンクは main に決め打ち（毎朝の取り込みは設定タブの「GitHubブランチ」を使う）。</td></tr>
 <tr><th>仕様の更新</th><td>仕様タブの更新日時・更新した人</td><td>—</td><td>「日時・人」</td><td></td></tr>
 <tr><th>仕様を編集</th><td>編集できる人だけ</td><td><a href="#dlg">10章</a>の窓を「ツールの変更」で開く</td><td></td><td></td></tr>
 </tbody></table></div>
@@ -197,7 +197,7 @@
 <li>「そのツールを「今のパネル」にも出す」：保存はせず、そのツールに今のパネルのつながりを足す（最後）。履歴に「パネルに追加」。</li>
 <li>「別のツールとして登録」：知らせを閉じて、そのまま登録する。</li>
 </ul></td><td>「同じ URL のツール「○○」がもうあります（出ているパネル：…）」</td><td>? の後ろが違えば別の URL として扱う。ツール一覧から開いたときは「今のパネルにも出す」は出ない。もう今のパネルに出ていれば押せない。</td></tr>
-<tr><th>ソースの場所（任意）</th><td>入力（例：dashboard/〇〇.html、gas/〇〇.gs）</td><td>ツールタブのソースの場所（先頭の / は取る）</td><td></td><td>300文字まで。毎朝、このファイルの GitHub のコミットを履歴に取り込む。「仕様を見る」のページの名前もここから決まる（6章）。</td></tr>
+<tr><th>ソースの場所（任意）</th><td>入力（例：dashboard/〇〇.html、gas/〇〇.gs、スプレッドシートは sheet/〇〇）</td><td>ツールタブのソースの場所（先頭の / は取る）</td><td></td><td>300文字まで。毎朝、このファイルの GitHub のコミットを履歴に取り込む。「仕様を見る」のページの名前もここから決まる（6章）。</td></tr>
 <tr><th>仕様：目的・読むデータ・書くデータ・使い方・注意点</th><td>入力</td><td>仕様タブのそのツールの行（無ければ足す）。変わった項目があるときだけ書く</td><td></td><td>目的・読むデータ・書くデータは2000文字、使い方・注意点は4000文字まで。</td></tr>
 <tr><th>変更の理由（任意）</th><td>入力</td><td>履歴の内容の最後に「：理由」と付ける</td><td></td><td>300文字まで。理由の列は無く、履歴の文の中にだけ残る。</td></tr>
 <tr><th>保存</th><td>ボタン</td><td>登録：ツールタブに1行（業務ID・並び順は空）、つながりを足し、仕様を書き、履歴に「登録」。変更：変わった列と更新日時・更新した人を書き、変わったときだけ履歴に「変更」。パネルの足し外しは別に1行ずつ。</td><td>「保存しました」。失敗すると窓の中に赤い文</td><td>何も変わっていなければ履歴は書かない。</td></tr>
@@ -240,7 +240,7 @@
 <div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
 <thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead>
 <tbody>
-<tr><th>GitHub の履歴の取り込み<br>（<code>importGitHubCommits</code>）</th><td>ツールタブの「ソースの場所」があるツール ／ 設定タブの「GitHubリポジトリ」「GitHubブランチ」（無ければ main）「GitHub取込済み」 ／ GitHub のコミットの一覧</td><td>前回の取り込み（初めてなら90日前）からの、そのファイルのコミットを読み、1件1行で履歴タブに足す。1行目の「…（#番号）」から内容と PR 番号を分ける。同じコミット×ツールは1回だけ。</td><td>履歴タブ（出どころ＝GitHub、操作＝変更、人＝コミットした人の GitHub の名前）。設定タブの「GitHub取込済み」を書き直す</td><td>業務ID は一番前のパネル（どこにも出ていなければ空）。1ファイルにつき 100件×5ページまで。どれか1つでも読めなければ「GitHub取込済み」を進めない（次の回に読み直す）。トークンなしでは GitHub は1時間に60回までなので、足りなければスクリプトのプロパティにトークンを入れる。</td></tr>
+<tr><th>GitHub の履歴の取り込み<br>（<code>importGitHubCommits</code>）</th><td>ツールタブの「ソースの場所」があるツール ／ 設定タブの「GitHubリポジトリ」「GitHubブランチ」（無ければ main）「GitHub取込済み」 ／ GitHub のコミットの一覧</td><td>前回の取り込み（初めてなら90日前）からの、そのファイルのコミットを読み、1件1行で履歴タブに足す。1行目の「…（#番号）」から内容と PR 番号を分ける。同じコミット×ツールは1回だけ。</td><td>履歴タブ（出どころ＝GitHub、操作＝変更、人＝コミットした人の GitHub の名前）。設定タブの「GitHub取込済み」を書き直す</td><td>業務ID は一番前のパネル（どこにも出ていなければ空）。1ファイルにつき 100件×5ページまで。どれか1つでも読めなければ「GitHub取込済み」を進めない（次の回に読み直す）。トークンなしでは GitHub は1時間に60回までなので、足りなければスクリプトのプロパティにトークンを入れる。ソースの場所が <code>sheet/〇〇</code> のツールも1回読むが、そのパスのコミットは無いので何も足さない（エラーにもならない。GitHub は空の一覧を返す）。</td></tr>
 <tr><th>初めの準備（<code>setup</code>）</th><td>—</td><td>全部のタブの見出しを確かめ、毎朝5時（日本時間）の取り込みのトリガーを登録し直し、1回取り込む</td><td>トリガー</td><td>エディタで1回実行する。</td></tr>
 <tr><th>つながりの移し替え<br>（<code>toolLinksDryRun</code>／<code>toolLinksMigrate</code>）</th><td>ツールタブの業務ID・並び順</td><td>下見（何も書かない）→ 控えのタブ（「控え_ツール_日時」など）を作ってから「ツール_業務」タブを作り、1ツール1行で写す</td><td>ツール_業務タブ</td><td>タブがもうあれば何もしない。ID が空・重なりがあれば止める。</td></tr>
 <tr><th>同じツールをまとめる<br>（<code>toolMergeDryRun</code>／<code>toolMergeRun</code>）</th><td>コードに書いた組（残す方・消す方のツールID、7組）</td><td>控えのタブを作ってから、消す方のつながり・履歴・仕様を残す方へ付け替え、消す方のツールの行を消す</td><td>履歴に「「○○」を「△△」にまとめました」（操作＝まとめる）</td><td>開く先 URL が完全に同じでない・仕様が両方にあるときは止める。</td></tr>
@@ -273,7 +273,7 @@
   <li><strong>削除は元に戻せない</strong>：業務・ツール・メモの削除は、シートの行を消します（履歴には「削除」の行が残ります）。ツールを消すと、そのツールの仕様の行も消えます。</li>
   <li><strong>消したツールの古い履歴</strong>：ツールの履歴は「今そのパネルに出ているか」で出し分けるため、ツールを消したあとは、そのツールの古い行は、行に書かれた業務ID のパネルにだけ出ます（業務ID が空の行はどこにも出ません）。</li>
   <li><strong>「仕様」タブと仕様書のページは別</strong>：「仕様」タブはシートに書いた短い仕様、「仕様を見る」は <code>dashboard/specs/</code> の仕様書のページです。仕様書のページを足したら <code>specs/specs.json</code> の pages にもファイル名を足さないと、ボタンは出ません。</li>
-  <li><strong>「仕様を見る」の名前の決まり</strong>：ソースの場所が <code>dashboard/</code> の直下の .html、<code>gas/〇〇/live/（ファイル）</code>、<code>gas/…/〇〇.gs</code>（.js）の形でないツールには、ボタンが出ません。</li>
+  <li><strong>「仕様を見る」の名前の決まり</strong>：ソースの場所が <code>dashboard/</code> の直下の .html、<code>gas/〇〇/live/（ファイル）</code>、<code>gas/…/〇〇.gs</code>（.js）、<code>sheet/〇〇</code> の形でないツールには、ボタンが出ません。</li>
   <li><strong>シートを手で直すとき</strong>：見出しの名前を変える・消すと、画面が「「○○」タブに「○○」の列がありません」で止まります。業務ID・ツールID を手で書き換えると、つながりや履歴が外れます。</li>
   <li><strong>文字の長さ</strong>：業務名60、ツール名100、URL 1000、ソースの場所300、目的・読むデータ・書くデータ2000、使い方・注意点4000、メモ4000、履歴2000、変更の理由300文字まで（超えると「長すぎます（N文字まで）」）。</li>
   <li><strong>日時</strong>：シートに書く日時は日本時間の「YYYY-MM-DD HH:mm」の文字です。履歴・メモはこの文字の順で並べます。</li>

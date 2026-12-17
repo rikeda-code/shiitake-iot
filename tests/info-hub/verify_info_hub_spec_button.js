@@ -1,6 +1,7 @@
 // K_情報管理（dashboard/info-hub.html）の「仕様を見る」ボタンと、仕様書のページ（dashboard/specs/）の検証。Playwright。
 // 確かめること：
-//  - ソースの場所 → 仕様書のページの名前の決まり（dashboard/xxx.html → xxx.html、gas/〇〇/live/… → gas-〇〇.html、gas/〇〇.gs → gas-〇〇.html）
+//  - ソースの場所 → 仕様書のページの名前の決まり（dashboard/xxx.html → xxx.html、gas/〇〇/live/… → gas-〇〇.html、gas/〇〇.gs → gas-〇〇.html、sheet/〇〇 → sheet-〇〇.html）
+//  - ソースの場所が sheet/〇〇（スプレッドシート）のツール：「仕様を見る」で sheet-〇〇.html が開く。「仕様」タブのソースは GitHub へのリンクにしない
 //  - 仕様書があるツール（specs/specs.json に載っている）だけ、詳細の「ツール」タブの枠に「仕様を見る」を出す。押すと新しいタブで仕様書が開く
 //  - 仕様書が無いツール・ソースの場所が空のツールには出さない。specs.json が読めないときは、どのツールにも出さない（ほかは今までどおり）
 //  - 見るだけの人にも出る。ボタンの並び（開く → 仕様を見る → 変更 → 削除）・高さ（24px／マウスの無い機械は 30px）
@@ -19,7 +20,7 @@ const GAS_URL = 'https://script.google.com/macros/s/TEST_INFO_HUB_SPEC/exec';
 const results = [];
 function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + JSON.stringify(detail)}`); }
 
-function baseData(canEdit) {
+function baseData(canEdit, extraTools) {
   const T = (id, type, name, url, source) => ({ id, businessId: 'b3', type, name, url, source, order: 0, updatedAt: '', updatedBy: '' });
   const tools = [
     T('t08', 'ダッシュボード', '直近工数計画ダッシュボード', 'https://shiitake-iot.web.app/work-hours-forecast.html', 'dashboard/work-hours-forecast.html'),
@@ -27,7 +28,7 @@ function baseData(canEdit) {
     T('t30', 'スプレッドシート', 'DB共有_勤怠実績_データ', 'https://docs.google.com/spreadsheets/d/TEST/edit', 'gas/kintai-actual/live/コード.js'),
     T('t13', 'GAS', '要員計画 Webアプリ', '', 'gas/staffing-plan-webapp.gs'),
     T('t40', 'その他', 'ソースの無いツール', 'https://example.com/', ''),
-  ];
+  ].concat((extraTools || []).map(a => T(...a)));
   tools.forEach((t, i) => { t.order = i + 1; });
   return {
     status: 'ok',
@@ -60,11 +61,12 @@ function serve() {
   });
 }
 // opt.specs：'missing'（specs.json が 404）・配列（specs.json の pages を差し替える）
+// opt.extraTools：足すツール（[id, 種類, 名前, URL, ソースの場所] の配列）
 async function open(ctx, opt) {
   const page = await ctx.newPage();
   await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.canEdit ? 'editor@10-ff.com' : 'staff@10-ff.com', GAS_URL]);
   await page.route('https://www.gstatic.com/**', r => r.fulfill({ contentType: 'text/javascript', body: r.request().url().includes('firebase-app') ? FAKE_FIREBASE : '' }));
-  await page.route(GAS_URL, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(baseData(!!opt.canEdit)) }));
+  await page.route(GAS_URL, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(baseData(!!opt.canEdit, opt.extraTools)) }));
   if (opt.specs === 'missing') await page.route('**/specs/specs.json', r => r.fulfill({ status: 404, body: '' }));
   else if (Array.isArray(opt.specs)) await page.route('**/specs/specs.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ pages: opt.specs }) }));
   await page.goto(`http://localhost:${PORT}/info-hub.html`);
@@ -93,6 +95,11 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
         'work-hours-forecast.html', 'gas-kintai-actual.html', 'gas-staffing-plan-webapp.html', 'gas-data-platform-50_温度集計表.html',
         'stock-check.html', 'info-hub.html', '', '', '', 'gas-a-live-b-c.html', '',
       ]), r);
+
+      const rs = await page.evaluate(() => ['sheet/ファーム勤務時間', ' ./sheet/ファーム勤務時間 ', 'sheet\\ファーム勤務時間', 'sheet/', 'sheet/a/b', 'sheets/ファーム勤務時間', 'dashboard/sheet/x.html'].map(specPageOf));
+      check('名前の決まり（sheet/〇〇 → sheet-〇〇.html。sheet/ の下にさらに / があるもの・sheet/ だけ・sheets/ は無し）', JSON.stringify(rs) === JSON.stringify([
+        'sheet-ファーム勤務時間.html', 'sheet-ファーム勤務時間.html', 'sheet-ファーム勤務時間.html', '', '', '', '',
+      ]), rs);
 
       /* ---- 編集できる人 ---- */
       const b = await specBtns(page);
@@ -123,6 +130,28 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
       await page.click('#detail [data-tool-edit="t08"]');
       const fields = await page.$$eval('#toolForm [name]', es => es.map(e => e.name).filter(n => n !== 'pickBiz'));
       check('変更の窓の入力欄は今までどおり', JSON.stringify(fields) === JSON.stringify(['type', 'name', 'url', 'source', 'purpose', 'data', 'usage', 'reason']), fields);
+      await page.close();
+    }
+
+    /* ---- スプレッドシート（ソースの場所が sheet/〇〇）---- */
+    {
+      const page = await open(ctx, { canEdit: true, extraTools: [['t31', 'スプレッドシート', 'ファーム勤務時間', 'https://docs.google.com/spreadsheets/d/TEST/edit', 'sheet/ファーム勤務時間']] });
+      const b = await specBtns(page);
+      check('ソースの場所が sheet/ファーム勤務時間 のツールに「仕様を見る」が出る（ほかのツールは今までどおり）', JSON.stringify(b) === JSON.stringify([
+        ['t08', 'specs/work-hours-forecast.html'], ['t09', 'specs/work-hours.html'], ['t30', 'specs/gas-kintai-actual.html'], ['t13', 'specs/gas-staffing-plan-webapp.html'], ['t40', ''],
+        ['t31', 'specs/sheet-ファーム勤務時間.html'],
+      ]), b);
+      const [pop] = await Promise.all([page.waitForEvent('popup'), page.click('#detail .tbox[data-tool="t31"] a.open.spec')]);
+      await pop.waitForLoadState();
+      const ttl = await pop.title();
+      check('押すと新しいタブでファーム勤務時間の仕様書が開く', decodeURIComponent(pop.url()).endsWith('/specs/sheet-ファーム勤務時間.html') && ttl.includes('仕様書') && ttl.includes('ファーム勤務時間'), [pop.url(), ttl]);
+      await pop.close();
+      await page.click('.tab[data-tab="spec"]');
+      const src = async id => { await page.selectOption('#specSel', id); return page.$eval('#detail dl.spec', dl => { const dts = [...dl.querySelectorAll('dt')]; const dd = dts.find(d => d.textContent === 'ソース').nextElementSibling; const a = dd.querySelector('a'); return [dd.textContent, a ? a.getAttribute('href') : '']; }); };
+      const sSheet = await src('t31');
+      check('「仕様」タブのソース：sheet/〇〇 は GitHub へのリンクにしない（文字だけ）', JSON.stringify(sSheet) === JSON.stringify(['sheet/ファーム勤務時間', '']), sSheet);
+      const sDash = await src('t08');
+      check('「仕様」タブのソース：dashboard/… は今までどおり GitHub の main のファイルへのリンク', JSON.stringify(sDash) === JSON.stringify(['dashboard/work-hours-forecast.html', 'https://github.com/rikeda-code/shiitake-iot/blob/main/dashboard/work-hours-forecast.html']), sDash);
       await page.close();
     }
 
@@ -160,12 +189,12 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
     /* ---- 仕様書のページ ---- */
     {
       const list = JSON.parse(fs.readFileSync(path.join(DASH, 'specs', 'specs.json'), 'utf8')).pages;
-      check('specs.json の一覧に26のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
+      check('specs.json の一覧に27のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
         'harvest-v2.html', 'stock-check.html', 'shiitake-shipment-plan.html', 'work-hours.html', 'site-shift.html', 'shift.html', 'shiitake-project.html', 'info-hub.html',
         'gas-Code.html', 'gas-harvest-weekly-actual.html', 'gas-harvest-forecast-webapp.html', 'gas-staffing-plan-daily-container-count.html',
         'gas-staffing-plan-container-count.html', 'gas-staffing-plan-webapp.html', 'gas-shift-webapp.html', 'gas-germination-container-blocks.html',
         'gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-info-hub-webapp.html', 'gas-data-platform.html', 'gas-tanto-inabe.html',
-        'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html']), list);
+        'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html', 'sheet-ファーム勤務時間.html']), list);
       // 一覧のページの名前は、ソースの場所から specPageOf で決まる名前と同じ（日本語の名前のページも、ボタンのリンクで開ける）
       {
         const page = await open(ctx, { canEdit: true });
@@ -195,7 +224,7 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
         check(`${name}：キー・長い ID（25文字以上の英数字）が無い`, !longId && !/AIza|script\.google\.com\/macros\/s\//.test(html), longId && longId[0]);
         const names = [...fakeNames].filter(n => html.includes(n));
         check(`${name}：テストの偽の名前が入っていない`, names.length === 0, names);
-        check(`${name}：先頭にツール名・種類・ソースの場所・書いた日・目的`, /<h1>[^<]+<span class="kind (screen|batch)">/.test(html) && html.includes('<dt>ソースの場所</dt>') && html.includes('<dt>この仕様書を書いた日</dt>') && html.includes('class="purpose"'));
+        check(`${name}：先頭にツール名・種類・ソースの場所・書いた日・目的`, /<h1>[^<]+<span class="kind (screen|batch|sheet)">/.test(html) && html.includes('<dt>ソースの場所</dt>') && html.includes('<dt>この仕様書を書いた日</dt>') && html.includes('class="purpose"'));
         check(`${name}：「反映・動くタイミング」「全体の注意点」がある`, html.includes('反映・動くタイミング') && html.includes('全体の注意点'));
         const page = await m.newPage();
         await page.goto(`http://localhost:${PORT}/specs/${name}`);
