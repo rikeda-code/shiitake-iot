@@ -1,3 +1,8 @@
+// ※ Apps Script には見当たらず、今は使われていません（2026-12-17 確認）。リポジトリにコードが残っているだけです。
+//   工数計画に関する今の Apps Script は、3拠点の工程表に組み込んだ版（gas/inabe-cultivation-plan/live/ など。群馬・南丹も同じ中身）です。
+//   仕様書：dashboard/specs/gas-staffing-plan-webapp.html
+//   （このコメント以外の中身は変えていません）
+
 /**
  * 要員計画タブ用 GAS Webアプリ（Stage 1：疎通確認のみ）
  *
