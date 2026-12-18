@@ -7,7 +7,8 @@
 //  - 入退社の列に、実際の日付ではなく月度の1日の日付が書かれること
 //  - F列（状態）が、画面から渡された値ではなく日付から自動で決まること
 //    （addMember_・setJoinDate_：今の月度以前=1／次の月度以降=2、
-//      setRetire_：今の月度以降=3、前の月度以前は退職=9・異動=8）
+//      setRetire_：2段階。今のF列が1・2なら日付の月度にかかわらず3、今のF列が3なら
+//      今の月度以降=3のまま・前の月度以前は退職=9・異動=8。戻り値の flag は書いた値）
 //  - 書き込む行を探すとき、F列8・9（実績のために残している行）を対象から外し、
 //    該当が0行・2行以上ならエラーで書き込まないこと（setRetire_のエラー文には行番号を含む）
 //  - addMember_の重複チェックは8・9以外の行があれば登録しないこと（8だけなら登録できる）
@@ -181,14 +182,15 @@ check('今の月度（固定した今日=2026-10-27）は2026-10', context.curre
 })();
 
 (() => {
-  // 退職：2026-10-10（月度2026-09、前の月度）→F列9
+  // 退職：今がF列1で2026-10-10（月度2026-09、前の月度）→2段階の1回目なのでF列3（前は9だった）
   resetGrid([
     row(1, '社員', 'いなべ', 'いなべ', '栽培', 'E010', '退職済男', '2020-04-01'),
   ]);
-  context.setRetire_({ key: '退職済男', date: '2026-10-10', flag: 9 });
+  const res = context.setRetire_({ key: '退職済男', date: '2026-10-10', flag: 9 });
   const r = grid[DATA0];
-  check('setRetire_：退職日2026-10-10(前の月度)→F列9', r[COL.flag] === 9, r);
+  check('setRetire_：今がF列1・退職日2026-10-10(前の月度)→F列3(1回目は一覧に残す)', r[COL.flag] === 3, r);
   check('setRetire_：入退社の列は月度の1日(2026-09-01)の日付', sameInstant(r[COL.date], ymVal('2026-09')), r[COL.date]);
+  check('setRetire_：戻り値の flag は書いた値(3)', res && res.flag === 3, JSON.stringify(res));
 })();
 
 (() => {
@@ -201,12 +203,55 @@ check('今の月度（固定した今日=2026-10-27）は2026-10', context.curre
 })();
 
 (() => {
-  // 異動：2026-09-30（前の月度）→F列8
+  // 異動：今がF列1で2026-09-30（前の月度）→2段階の1回目なのでF列3（前は8だった）
   resetGrid([
     row(1, '社員', 'いなべ', 'いなべ', '栽培', 'E011', '異動済子', '2020-04-01'),
   ]);
   context.setRetire_({ key: '異動済子', date: '2026-09-30', flag: 3 });
-  check('setRetire_：異動日2026-09-30(前の月度)→F列8', grid[DATA0][COL.flag] === 8, grid[DATA0]);
+  check('setRetire_：今がF列1・異動日2026-09-30(前の月度)→F列3(1回目は一覧に残す)', grid[DATA0][COL.flag] === 3, grid[DATA0]);
+})();
+
+/* ---- 2段階の組み合わせ：今のF列(1・2／3) × 日付の月度(今の月度以降／前の月度以前) × 退職・異動 ---- */
+[
+  // [今のF列, 日付, 区分(9退職/3異動), 書かれるF列, 入退社の列の月度, 説明]
+  [1, '2026-11-10', 9, 3, '2026-10', '今がF列1・今の月度(2026-10)・退職→3'],
+  [1, '2026-12-20', 3, 3, '2026-12', '今がF列1・次の月度・異動→3'],
+  [1, '2026-10-10', 9, 3, '2026-09', '今がF列1・前の月度・退職→3'],
+  [1, '2026-09-30', 3, 3, '2026-09', '今がF列1・前の月度・異動→3'],
+  [2, '2026-11-10', 9, 3, '2026-10', '今がF列2・今の月度・退職→3'],
+  [2, '2026-10-10', 9, 3, '2026-09', '今がF列2・前の月度・退職→3'],
+  [2, '2026-08-20', 3, 3, '2026-08', '今がF列2・前の月度・異動→3'],
+  [3, '2026-11-10', 9, 3, '2026-10', '今がF列3・今の月度・退職→3のまま'],
+  [3, '2027-01-05', 3, 3, '2026-12', '今がF列3・先の月度(年またぎ)・異動→3のまま'],
+  [3, '2026-10-10', 9, 9, '2026-09', '今がF列3・前の月度(2026-09)・退職→9'],
+  [3, '2026-10-10', 3, 8, '2026-09', '今がF列3・前の月度(2026-09)・異動→8'],
+  [3, '2026-01-15', 9, 9, '2026-01', '今がF列3・ずっと前の月度・退職→9'],
+].forEach(([cur, date, kind, want, ym, label]) => {
+  resetGrid([
+    row(1, '社員', 'いなべ', 'いなべ', '出荷', '', '別人', '2020-04-01'),
+    row(cur, 'パート', 'いなべ', 'いなべ', '栽培', '', '二段階子', cur === 1 ? '' : ymVal('2026-10')),
+  ]);
+  const other = JSON.parse(JSON.stringify(grid[DATA0]));
+  const res = context.setRetire_({ key: '二段階子', site: 'いなべ', empType: 'パート', dept: '栽培', date, flag: kind });
+  const r = grid[DATA0 + 1];
+  check(`setRetire_ 2段階：${label}（F列${want}）`, r[COL.flag] === want, r[COL.flag]);
+  check(`setRetire_ 2段階：${label}：入退社の列は月度の1日(${ym}-01)`, sameInstant(r[COL.date], ymVal(ym)), r[COL.date]);
+  check(`setRetire_ 2段階：${label}：戻り値の flag は ${want}`, res && res.flag === want, JSON.stringify(res));
+  check(`setRetire_ 2段階：${label}：ほかの人の行は変わらない`, JSON.stringify(grid[DATA0]) === JSON.stringify(other), grid[DATA0]);
+});
+
+(() => {
+  // 1回目(F列1→3)・2回目(F列3→9)を続けて行う：12/10退職を12/11以降(ここでは前の月度の日付)に登録する流れ
+  resetGrid([
+    row(1, 'パート', 'いなべ', 'いなべ', '栽培', '', '続けて子', ''),
+  ]);
+  const r1 = context.setRetire_({ key: '続けて子', date: '2026-10-10', flag: 9 });
+  check('setRetire_：1回目(前の月度の日付)はF列3で一覧に残る', grid[DATA0][COL.flag] === 3 && r1.flag === 3, grid[DATA0]);
+  const r2 = context.setRetire_({ key: '続けて子', date: '2026-10-10', flag: 9 });
+  check('setRetire_：同じ日付でもう一度確定するとF列9', grid[DATA0][COL.flag] === 9 && r2.flag === 9, grid[DATA0]);
+  let threw = null;
+  try { context.setRetire_({ key: '続けて子', date: '2026-10-10', flag: 9 }); } catch (e) { threw = e; }
+  check('setRetire_：F列9になった後はもう対象にならない(エラー)', !!threw, threw);
 })();
 
 (() => {
@@ -217,9 +262,9 @@ check('今の月度（固定した今日=2026-10-27）は2026-10', context.curre
     row(1, '社員', 'いなべ', 'いなべ', '栽培', '', '兼務太郎', '2024-04-01'),
   ]);
   const before8 = JSON.parse(JSON.stringify(grid[DATA0]));
-  context.setRetire_({ key: '兼務太郎', date: '2026-10-10', flag: 9 }); // 月度2026-09、前の月度→F列9
+  context.setRetire_({ key: '兼務太郎', date: '2026-10-10', flag: 9 }); // 月度2026-09、前の月度。今がF列1なので2段階の1回目→F列3
   check('setRetire_：F列8の行は変わらない', JSON.stringify(grid[DATA0]) === JSON.stringify(before8), grid[DATA0]);
-  check('setRetire_：F列1の行がF列9に書き換わる', grid[DATA0 + 1][COL.flag] === 9, grid[DATA0 + 1]);
+  check('setRetire_：F列1の行がF列3に書き換わる(2段階の1回目)', grid[DATA0 + 1][COL.flag] === 3, grid[DATA0 + 1]);
 })();
 
 (() => {

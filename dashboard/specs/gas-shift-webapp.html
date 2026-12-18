@@ -9,7 +9,7 @@
     <dt>種類</dt><dd>Webアプリ（Apps Script のウェブアプリ。<code>doGet</code>・<code>doPost</code> でリクエストを受ける）。ほかに、Apps Script のエディタから手で動かす関数がある</dd>
     <dt>動く場所</dt><dd>単独の Apps Script のプロジェクト（コードのコメントより）。デプロイは「実行ユーザー：自分」「アクセスできるユーザー：全員」（コードのコメントより）。呼ぶ側は拠点シフト表の画面（<a href="site-shift.html">拠点シフト表の仕様書</a>）</dd>
     <dt>ソースの場所</dt><dd><code>gas/shift-webapp.gs</code></dd>
-    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-18（コードの版：main 5f559f2 に退職・異動の2段階を足した版）</dd>
   </dl>
   <p class="warn">このファイルは Apps Script に手で貼って使っているコードの写しです。Apps Script の実物と違うことがあります。</p>
   <p class="purpose">拠点シフト表の画面の裏側です。整理済み_M（従業員の名簿）からメンバーを返し、画面で入れたシフトを DB共有_拠点シフト_データの期間ごとのタブ（SD_YYYYMM）に書き写します。新しい人の登録・退職・組織内の変更などを整理済み_M に直接書き込み、旧シフト表の読み込みも受け持ちます。</p>
@@ -121,7 +121,7 @@
 <tr><th>addMember<br><span class="tag">site・name・dept・empType・joinDate</span></th><td>氏名・部門・雇用区分（社員／パート／技能実習生）・入社日</td><td>
 <ul><li>同じ拠点に同じ名前の人（B列8・9以外）がいれば止める</li>
 <li>名前が入っている最後の行の次に書く：B列（入社日の月度が今の月度以前なら1、先なら2）・雇用区分・拠点・PRJ（＝拠点）・部門・名前・入退社</li></ul></td><td>整理済み_M の新しい行。返すもの：行番号・キー</td><td>氏名・拠点・部門・入社日のどれかが無い、雇用区分が3つ以外なら止める</td></tr>
-<tr><th>retire<br><span class="tag">key・site・empType・dept・date・flag</span></th><td>B列1・2・3の行、日付、flag（9＝退職／3＝異動）</td><td>B列：日付の月度が今の月度以降なら3、終わった月度なら退職は9・異動は8。入退社を書く</td><td>整理済み_M の B列・入退社</td><td>flag は「どちらの操作か」にだけ使う（書く値は日付で決める）。日付が無ければ「退職日を入れてください」</td></tr>
+<tr><th>retire<br><span class="tag">key・site・empType・dept・date・flag</span></th><td>B列1・2・3の行、日付、flag（9＝退職／3＝異動）</td><td>B列は今の B列と日付の月度で決める（2段階）：今が1・2なら月度にかかわらず3。今が3なら、月度が今の月度以降は3のまま、終わった月度なら退職は9・異動は8。入退社を月度の1日にする</td><td>整理済み_M の B列・入退社。答えに <code>flag</code>（書いた B列の値）を返す</td><td>flag は「どちらの操作か」にだけ使う（書く値は今の B列と日付で決める）。1回目の確定では一覧から消えず、B列3のまま終わった月度の日付でもう一度確定したときに9・8になる。日付が無ければ「退職日を入れてください」</td></tr>
 <tr><th>undoRetire<br><span class="tag">key・site・empType・dept・orgTo</span></th><td>B列3の行。組織内の変更の取消なら orgTo（新しい雇用区分・部門）</td><td>
 <ul><li>B列を1、入退社を空にする</li>
 <li>orgTo があれば、同じ名前・拠点で orgTo の雇用区分・部門の B列1・2 の行（組織内の変更で作った行）を、B列3・入退社空にする</li></ul></td><td>整理済み_M。返すもの：見つからない・複数あるときの <code>warning</code></td><td>新しい行が1行に決まらないときは、元の行だけ戻して warning を返す</td></tr>

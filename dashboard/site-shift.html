@@ -483,7 +483,7 @@ body.mbar-open .toast { bottom: calc(220px + env(safe-area-inset-bottom, 0px)); 
     </section>
     <section class="panel">
       <h2>メンバー</h2>
-      <p>整理済み_Mの内容です。ここで登録・部門変更・退職を行うと整理済み_Mに直接書き込みます（新人はB列=2、退職はB列=9、異動は3）。部門変更は「部門変更」→新しい部門を選んで「変更」。部門別の時間は、過去の期間も含めて今の部門で数えます（たまにほかの部門の応援や配送に行くだけなら、部門は変えずにシフトの「栽培8h」「出荷4h」「配送」などの印を使ってください）。「栽培・配送」「出荷・配送」は、メインは栽培／出荷でたまに配送を手伝う人です。時間は栽培／出荷に数え、「配送」「半日配送」の印を付けた日だけその分を配送に回します（「配送・栽培」「配送・出荷」はメインが配送の人です）。</p>
+      <p>整理済み_Mの内容です。ここで登録・部門変更・退職を行うと整理済み_Mに直接書き込みます（新人はB列=2。退職・異動は2段階で、1回目の確定でB列=3（退職・異動予定）にし、退職日の月度が終わってからもう一度「退職・異動」で確定すると退職はB列=9・異動は8になって一覧から消えます）。部門変更は「部門変更」→新しい部門を選んで「変更」。部門別の時間は、過去の期間も含めて今の部門で数えます（たまにほかの部門の応援や配送に行くだけなら、部門は変えずにシフトの「栽培8h」「出荷4h」「配送」などの印を使ってください）。「栽培・配送」「出荷・配送」は、メインは栽培／出荷でたまに配送を手伝う人です。時間は栽培／出荷に数え、「配送」「半日配送」の印を付けた日だけその分を配送に回します（「配送・栽培」「配送・出荷」はメインが配送の人です）。</p>
       <div class="scroll-x"><table class="mem-table" id="memTable"></table></div>
       <form class="add-form" id="addForm">
         <label>氏名<input id="newName" required placeholder="例：中村 陽子"></label>
@@ -1910,10 +1910,15 @@ function renderMembers() {
       + `<td class="m-status"><span class="m-flag">${esc(String(FLAG_LABEL[m.flag] || m.flag))}</span>${dateHtml}</td>`
       + `<td class="m-acts"><div class="acts">${acts}</div></td></tr>`;
     if (retiring === id) {
+      // F列3の人は、今の退職予定日（メンバー欄の表示と同じ考え方の lastServiceDate）と今の区分を最初から入れる
+      const defDate = m.flag === 3 ? (lastServiceDate(m) || allCols[allCols.length - 1]?.iso || '') : (allCols[allCols.length - 1]?.iso || '');
+      const kind = m.flag === 3 ? currentLeaveKind(m) : 9;
       h += `<tr class="mem-edit" data-id="${esc(id)}"><td colspan="4"><div class="mem-edit-box">`
-        + `<input type="date" id="leaveDate" aria-label="退職日" value="${allCols[allCols.length - 1]?.iso || ''}">`
-        + `<select id="leaveFlag" aria-label="区分"><option value="9">退職</option><option value="3">異動</option></select>`
-        + `<button class="primary" data-act="ok">確定</button><button data-act="cancel">やめる</button></div></td></tr>`;
+        + `<input type="date" id="leaveDate" aria-label="退職日" value="${esc(defDate)}">`
+        + `<select id="leaveFlag" aria-label="区分"><option value="9"${kind === 9 ? ' selected' : ''}>退職</option><option value="3"${kind === 3 ? ' selected' : ''}>異動</option></select>`
+        + `<button class="primary" data-act="ok">確定</button><button data-act="cancel">やめる</button></div>`
+        + (m.flag === 3 ? `<div class="org-note" id="leaveNote"${leaveNoteText(m, defDate, kind) ? '' : ' hidden'}>${esc(leaveNoteText(m, defDate, kind))}</div>` : '')
+        + `</td></tr>`;
     } else if (orgEditing === id) {
       const defDate = nextElevenAfterToday();
       const deptOpts = [...new Set([m.dept, ...DEPT_CHOICES])].map(d => `<option${d === m.dept ? ' selected' : ''}>${esc(d)}</option>`).join('');
@@ -1932,6 +1937,43 @@ function renderMembers() {
     }
   });
   $('memTable').innerHTML = h;
+}
+// 退職・異動の2段階（gas/shift-webapp.gs の setRetire_ と同じ考え方）：
+// F列1・2の人は1回目の確定で3（退職・異動予定）。F列3の人は、日付の月度が終わっていれば
+// （今の月度より前）2回目の確定で退職は9・異動は8になり、一覧から消える
+const leaveDateEnded = date => !!date && monthDegreeOf(date) < monthDegreeOf(todayJST());
+// F列3の人の今の区分（9=退職／3=異動）：組織内の変更で分けた元の行（meta/datesのorgTo）は異動、
+// 「退職・異動」で確定したときに保存した区分（meta/datesのleaveKind）があればそれ、無ければ退職
+function currentLeaveKind(m) {
+  const rec = memberDates[datesKey(m)] || {};
+  if (rec.orgTo) return 3;
+  return rec.leaveKind === 3 ? 3 : 9;
+}
+// F列3の人で、入力欄の日付が前の月度以前のときに出す注意（出さないときは空文字）
+function leaveNoteText(m, date, kind) {
+  if (!m || m.flag !== 3 || !leaveDateEnded(date)) return '';
+  return `前の月度の日付なので、確定すると${kind === 3 ? '異動（8）' : '退職（9）'}になり、一覧から消えます`;
+}
+function updateLeaveEditState() {
+  const note = document.getElementById('leaveNote');
+  const dateEl = document.getElementById('leaveDate'), kindEl = document.getElementById('leaveFlag');
+  if (!note || !dateEl || !kindEl) return;
+  const m = members.find(x => datesKey(x) === retiring);
+  const text = leaveNoteText(m, dateEl.value, +kindEl.value);
+  note.textContent = text;
+  note.hidden = !text;
+}
+// 「退職・異動」の確定のあとのお知らせ。GASが書いた値（res.flag）で出し分ける
+// （GASが古い版で flag を返さないときは、今までどおりの文にする）
+function retireDoneText(m, flag, date, kind) {
+  const word = kind === 3 ? '異動' : '退職';
+  if (flag === 9 || flag === 8) return `${m.name}さんを${word}（${flag}）にしました。一覧から消えます（シフトのデータは残ります）`;
+  if (flag === 3) {
+    return leaveDateEnded(date)
+      ? `${m.name}さんを${word}予定（3）にしました。もう一度「退職・異動」で確定すると一覧から消えます`
+      : `${m.name}さんを${word}予定（3）にしました（${word}日 ${md(date)}）。${word}日の月度が終わったあと、もう一度「退職・異動」で確定すると一覧から消えます`;
+  }
+  return `${m.name}さんの退職日を整理済み_Mに書き込みました`;
 }
 // 組織内の変更の入力行：部門・雇用区分がどちらも今と同じなら確定を押せない。
 // 変更日が11日でないときは注意を出す（確定は止めない）
@@ -1957,6 +1999,7 @@ $('memTable').addEventListener('click', async ev => {
   try {
     let done = ''; // 読み直しの知らせに上書きされないよう、最後に出す
     let okDates = true; // 実際の日付（meta/dates）の保存に失敗したときは、その知らせを優先し成功の知らせは出さない
+    let doneMs; // お知らせを出しておく時間（長い文のときだけ指定）
     if (act === 'orgOk') {
       const newDept = $('orgDept').value, newEmpType = $('orgEmp').value;
       const dateEl = document.getElementById('orgDate');
@@ -1980,9 +2023,11 @@ $('memTable').addEventListener('click', async ev => {
         done = `${m.name}さんの部門・雇用区分を変えました`;
       }
     } else if (act === 'ok') {
-      await api('POST', { action: 'retire', key: m.key, site: curSite(), empType: m.empType, dept: m.dept, date: $('leaveDate').value, flag: +$('leaveFlag').value });
-      okDates = await saveMemberDates(curSite(), { [id]: { leave: $('leaveDate').value } });
-      done = `${m.name}さんの退職日を整理済み_Mに書き込みました`;
+      const date = $('leaveDate').value, kind = +$('leaveFlag').value;
+      const res = await api('POST', { action: 'retire', key: m.key, site: curSite(), empType: m.empType, dept: m.dept, date, flag: kind });
+      okDates = await saveMemberDates(curSite(), { [id]: { leave: date, leaveKind: kind } });
+      done = retireDoneText(m, res.flag, date, kind);
+      doneMs = 6000;
     } else if (act === 'undo') {
       const rec = memberDates[id] || {};
       const payload = { action: 'undoRetire', key: m.key, site: curSite(), empType: m.empType, dept: m.dept };
@@ -1998,11 +2043,15 @@ $('memTable').addEventListener('click', async ev => {
       done = `${m.name}さんの入社取消を登録しました`;
     }
     retiring = orgEditing = cancelConfirming = null; await refreshMembers(true);
-    if (done && okDates) toast(done);
+    if (done && okDates) toast(done, doneMs);
   } catch (err) { toast('書き込めませんでした：' + err.message); b.disabled = false; }
 });
 $('memTable').addEventListener('change', ev => {
   if (ev.target.matches('#orgDept, #orgEmp, #orgDate')) updateOrgEditState();
+  if (ev.target.matches('#leaveDate, #leaveFlag')) updateLeaveEditState();
+});
+$('memTable').addEventListener('input', ev => {
+  if (ev.target.matches('#leaveDate')) updateLeaveEditState();
 });
 // 入社日の変更（入社＝B列2の人だけ。在職中の人は整理済み_Mの入退社列が空のため対象外）
 $('memTable').addEventListener('change', async ev => {
