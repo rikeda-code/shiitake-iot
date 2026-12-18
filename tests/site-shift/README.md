@@ -13,6 +13,7 @@ node tests/site-shift/verify_member_table_fit.js  # メンバー欄(#memTable)�
 node tests/site-shift/verify_org_change.js      # 組織内の変更・入社取消・取消(orgTo)・同名2行の見分け方
 node tests/site-shift/verify_two_row_display.js # シフト表・印刷の2段・2行表示、退職日経過の表示、入社取消の行内確認
 node tests/site-shift/verify_back_button.js     # ◀ 戻る（タブ・期間の履歴を拠点ごとに持つ）
+node tests/site-shift/verify_retire_two_step.js # 退職・異動の2段階：F列3の人の日付・区分の初期値、前の月度の日付の注意の出し入れ、確定のあとのお知らせ（3／9／8）の出し分け
 node tests/site-shift/verify_paste_quoted.js    # 貼り付け：" で囲まれたセル（中の改行・タブ・""）を1セルとして読む、読めない値があれば1セルも貼らない、今までどおりの貼り付け
 ```
 
@@ -22,7 +23,7 @@ node tests/site-shift/verify_paste_quoted.js    # 貼り付け：" で囲まれ�
 
 ```sh
 node tests/site-shift/verify_gas_legacy_mirror.js   # 旧シフト表へのバックアップ書き込み
-node tests/site-shift/verify_gas_master_write.js    # 整理済み_Mへの書き込み（月度・F列の自動判定・行の探し方）
+node tests/site-shift/verify_gas_master_write.js    # 整理済み_Mへの書き込み（月度・F列の自動判定・退職/異動の2段階・行の探し方）
 node tests/site-shift/verify_gas_access.js          # 閲覧・編集できる人（idToken と Firestore の名簿で判定）
 node tests/site-shift/verify_gas_org_change.js      # 組織内の変更(changeOrg)・入社取消(cancelJoin)・行の見分け方・書き込み失敗時のエラー表示
 node tests/site-shift/verify_gas_post_flush.js      # doPost：順番待ちを解く前に SpreadsheetApp.flush()（成功・エラー・flush自体の失敗のとき）

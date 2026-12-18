@@ -251,9 +251,10 @@ const sameInstant = (a, b) => a instanceof RealDate && b instanceof RealDate && 
 /* ===================== retire・setJoinDateの行の絞り方拡張 ===================== */
 (() => {
   // 同じ名前・同じ拠点でempType・deptが違う2行があるとき、retireはempType・deptがあれば絞れる
+  // （退職・異動は2段階になったため、前の月度の日付で9になるのはF列3の行。書き込む行はF列3から始める）
   resetGrid([
     row(1, '社員', 'いなべ', 'いなべ', '栽培', '', '絞込花子', '2020-01-01'),
-    row(1, 'パート', 'いなべ', 'いなべ', '出荷', '', '絞込花子', '2024-01-01'),
+    row(3, 'パート', 'いなべ', 'いなべ', '出荷', '', '絞込花子', '2024-01-01'),
   ]);
   context.setRetire_({ key: '絞込花子', site: 'いなべ', empType: 'パート', dept: '出荷', date: '2026-10-10', flag: 9 });
   check('setRetire_：empType・deptがあれば同名2行から1行に絞って書き込める', grid[DATA0][COL.flag] === 1 && grid[DATA0 + 1][COL.flag] === 9, [grid[DATA0], grid[DATA0 + 1]]);

@@ -52,7 +52,8 @@
  *   { action:'saveFixed',  site, key, name, pattern:[月..日 の '8:00-17:00' or '休'] }
  *   { action:'addMember',  site, name, dept, empType, joinDate }
  *   { action:'retire',     key, site, empType, dept, date, flag }   // flagは「どちらの操作か」のみに使う:
- *                                              // 9=退職 / 3=異動。実際にF列へ書く値（1/3/8/9）は日付の月度から自動で決める。
+ *                                              // 9=退職 / 3=異動。実際にF列へ書く値（3/8/9）は今のF列と日付の月度から決める
+ *                                              // （1・2→3、3で月度が終わっていれば退職9・異動8）。戻り値 { flag }＝書いた値。
  *                                              // empType・deptがあれば「名前＋拠点＋雇用区分＋部門」で行を絞る（無ければ従来どおり名前＋拠点）
  *   { action:'undoRetire', key, site, empType, dept, orgTo:{empType,dept} }
  *                                              // orgToがあれば、元の行を戻した後、名前＋拠点＋orgTo(雇用区分・部門)の
@@ -435,8 +436,11 @@ function addMember_(req) {
 }
 
 // 退職・異動。req.flagは「どちらの操作か」（9=退職／3=異動）としてだけ使い、実際にF列へ
-// 書く値は日付の月度から自動で決める：月度が今の月度以降（まだ終わっていない＝未来）なら3、
-// 前の月度以前（すでに終わっている）なら退職は9・異動は8
+// 書く値は、整理済み_Mの今のF列と日付の月度の両方で決める（2段階）：
+//  ・今が1・2 → 日付の月度にかかわらず3（退職・異動予定。一覧に残る）
+//  ・今が3で、月度が今の月度以降（まだ終わっていない） → 3のまま（日付と月度の列だけ直す）
+//  ・今が3で、月度が前の月度以前（すでに終わっている） → 退職は9・異動は8（一覧から消える）
+// 戻り値の flag は書いた値（画面のお知らせの出し分けに使う）
 function setRetire_(req) {
   const { date } = req;
   const flag = req.flag || 9;
@@ -447,10 +451,12 @@ function setRetire_(req) {
   const cols = masterCols_(sh);
   const ym = monthDegreeOf_(date);
   const isTransfer = flag === 3;
-  sh.getRange(m.row, cols.flag).setValue(ym >= currentMonthDegree_() ? 3 : (isTransfer ? 8 : 9));
+  const ended = ym < currentMonthDegree_();
+  const newFlag = m.flag === 3 && ended ? (isTransfer ? 8 : 9) : 3;
+  sh.getRange(m.row, cols.flag).setValue(newFlag);
   if (cols.date > 0) sh.getRange(m.row, cols.date).setValue(monthDegreeValue_(ym));
   SpreadsheetApp.flush();
-  return {};
+  return { flag: newFlag };
 }
 
 // 入社日を変える。入退社列は在職中の人には使わない（退職・異動の日も同じ列）ため、入社（B列=2）の人だけ
