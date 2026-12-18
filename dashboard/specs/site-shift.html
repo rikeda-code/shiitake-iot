@@ -8,8 +8,8 @@
   <dl class="meta">
     <dt>種類</dt><dd>画面（入力画面。裏側に Apps Script の Web アプリ）</dd>
     <dt>開く先</dt><dd><a href="../site-shift.html" target="_blank" rel="noopener">site-shift.html</a></dd>
-    <dt>ソースの場所</dt><dd><code>dashboard/site-shift.html</code>（裏側：<code>gas/shift-webapp.gs</code>）</dd>
-    <dt>この仕様書を書いた日</dt><dd>2026-12-18（コードの版：main 5f559f2 に退職・異動の2段階を足した版）</dd>
+    <dt>ソースの場所</dt><dd><code>dashboard/site-shift.html</code>（裏側：<code>gas/shift-webapp.gs</code>。動いているのは Apps Script のプロジェクト「旧シフト読み込み(いなべ)」。名前は「旧シフト読み込み」だが、この画面の裏側の本体（全拠点分）。くわしくは<a href="gas-shift-webapp.html">裏側の仕様書</a>）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-18（コードの版：main 8841d34）</dd>
   </dl>
   <p class="purpose">拠点（いなべ・群馬・南丹）ごとに、期間（11日〜翌月10日）の毎日のシフト（出勤の時間・休み・応援／配送の印）を入れる画面です。入れた内容はその場で画面のデータベース（Firestore）に保存され、ほかの人の画面にもすぐ出ます。あわせてスプレッドシート（DB共有_拠点シフト_データの SD_YYYYMM タブ）にも書き出し、直近工数計画の標準労働時間がそこを読みます。</p>
 </header>
@@ -218,7 +218,7 @@
 <tr><th>名簿（見られる拠点・編集できるか）</th><td>画面ではログインした直後に1回だけ読む（ほかの人が名簿を変えても、開き直すまで変わらない）。Apps Script 側は10分間、前に確かめた結果を使う。</td></tr>
 <tr><th>オフライン</th><td>Firestore のオフライン保存を使い、つながったら自動で送る（2つ目のタブでは使えないことがある）。送っていない変更があるままページを閉じようとすると、ブラウザが確かめる。</td></tr>
 <tr><th>印刷で読む、入力中の期間の外の月</th><td>月ごとに1回だけ読む（拠点を変えると読み直す）。</td></tr>
-<tr><th>Apps Script（<code>gas/shift-webapp.gs</code>）の直し</th><td>main にマージしても反映されない。Apps Script で「デプロイを管理」から新しいバージョンとして再デプロイが必要（コードのコメントより）。</td></tr>
+<tr><th>Apps Script（<code>gas/shift-webapp.gs</code>）の直し</th><td>main にマージしても反映されない。プロジェクト「旧シフト読み込み(いなべ)」のコード.gs に貼って保存 →「デプロイ」→「デプロイを管理」→ 鉛筆マーク → バージョン「新バージョン」→「デプロイ」（URL は変わらない）。</td></tr>
 </tbody></table></div>
 <ul class="points">
   <li>SD タブは直近工数計画（<code>dashboard/work-hours-forecast.html</code>）の標準労働時間が読みます。そちらでいつ読み直すかは、その仕様書を見てください。</li>
