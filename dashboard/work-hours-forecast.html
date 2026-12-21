@@ -219,8 +219,11 @@
   tr.ship-kind-row th{ color:var(--ink-soft); }
   /* 出荷の実績の表示：パネル1の実績の段（パック数・袋数・バラ数）は太字にする（合計点数・cs数は agg-row で太字） */
   tr.ship-actual-qty td{ font-weight:700; }
-  /* 出荷の実績の表示：出荷日が今日以降の列の実績（実績タブが入力中）は薄い色にする（色は .sub-note などと同じ） */
-  td.ship-pending{ color:var(--ink-soft); }
+  /* 出荷の実績の表示：出荷日が今日以降の列の実績（実績タブが入力中）は、ひと目で途中と分かるように文字だけをはっきり薄くする
+     （ふつうの文字色 --ink を 45% の濃さに。opacity だと背景まで薄くなるので文字色で薄くする）。
+     太字の行でも太字にしない（下の mode-actual の規則で today-col・agg-row の太字より強くする）。「入力中」の小さな文字も同じ薄さ */
+  td.ship-pending{ color:rgba(43,36,32,0.45); font-weight:400; }
+  td.ship-pending .sub-note{ color:inherit; }
   /* 出荷パネル1・2：作業日(列自身の日付)の翌日＝出荷日のデータを表示するため、
      列見出しに小さく出荷日を添える注記行 */
   .dcol-shipwork{ font-size:10.5px; font-weight:400; color:var(--ink-soft); }
@@ -241,6 +244,7 @@
   #shippingPanels.mode-actual tbody tr.ship-actual-qty td.today-col{ font-weight:700 !important; }
   #supportedPanels.mode-actual tbody tr.agg-row td.today-col, #shippingPanels.mode-actual tbody tr.agg-row td.today-col{ background:#f3ead4 !important; font-weight:700 !important; }
   #supportedPanels.mode-actual tbody td.selectable-cell.cell-selected, #shippingPanels.mode-actual tbody td.selectable-cell.cell-selected{ background:#bfe0fb !important; }
+  #shippingPanels.mode-actual tbody tr td.ship-pending, #shippingPanels.mode-actual tbody tr.agg-row td.ship-pending, #shippingPanels.mode-actual tbody tr.ship-actual-qty td.ship-pending{ font-weight:400 !important; }
   /* 実績の行（class="actual-row"）は、見出しに「実績」と付けるだけで、色は予定の行と同じ（濃い黄色・太字は agg-row）。
      actual-row は、予定に戻すときに実績の行を探して消すための目印 */
 
