@@ -232,12 +232,14 @@ function staticHandler(idGidPairs, body) {
     await page.close();
   }
 
-  console.log('\n=== ⑤パネル1・2の実績/受注の印の行(見出し)を表示しない。データの読み分け(実績/受注タブの選択)自体は変わらないこと ===');
+  // 2026-12-21：印の行は、どのタブ（実績・受注・MRP・月初）から読んだかを列ごとに見せるため、表示するように変えた
+  // （前は display:none で隠していた）。ここでは「行が表示されること」と「印の文字」を確かめる
+  console.log('\n=== ⑤パネル1の印の行(見出し)を表示する。データの読み分け(実績/受注タブの選択)自体は変わらないこと ===');
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1080 } });
     await fixTodayTo(page, 2026, 9, 22); // 今日=2026/10/22
     // 列0(作業日10/22)の出荷日は10/23(今日以降→受注)、列-2相当として使う過去日は別テストで
-    // 確認済みのため、ここでは「行が表示されないこと」と「textContent自体は従来どおり
+    // 確認済みのため、ここでは「行が表示されること」と「textContent自体は従来どおり
     // 実績/受注が入っていること(データの読み分けは変わっていないことの確認)」に絞る
     const dates = []; for (let o = 0; o < 8; o++) dates.push(addDays(new Date(2026, 9, 22), o));
     const csv = buildSalesSheetCsv(dates, [{ kind: '個数', product: '秀L6 130g', valuesByDate: Object.fromEntries(dates.map(d => [isoKey(d), 10])) }]);
@@ -259,16 +261,16 @@ function staticHandler(idGidPairs, body) {
         kindRowHasClass: kindRow.classList.contains('ship-kind-row'),
         kindRowDisplay: getComputedStyle(kindRow).display,
         kindCellVisible: kindCell.offsetParent !== null,
-        kindText: kindCell.textContent.trim(), // 行は非表示でもデータの読み分け自体はこの値で判断している
+        kindText: kindCell.textContent.trim(), // 列ごとに読んだタブ
         shipworkVisible: shipworkCell.offsetParent !== null,
         shipworkText: shipworkCell.textContent.trim(),
       };
     });
     console.log(JSON.stringify(r));
     check('実績/受注の行にship-kind-rowクラスが付く', r.kindRowHasClass);
-    check('実績/受注の行がdisplay:noneで非表示になる', r.kindRowDisplay === 'none');
-    check('実績/受注のセル自体も画面上は見えない(offsetParentがnull)', !r.kindCellVisible);
-    check('非表示でも、データの読み分け自体は従来どおり機能している(出荷日が今日以降のため「受注」)', r.kindText === '受注');
+    check('実績/受注の行が表示される(display:noneではない)', r.kindRowDisplay !== 'none');
+    check('実績/受注のセル自体も画面上に見える(offsetParentがある)', r.kindCellVisible);
+    check('データの読み分け自体は従来どおり機能している(出荷日が今日以降のため「受注」)', r.kindText === '受注');
     check('「出荷 M/D」の行は影響を受けず引き続き表示される', r.shipworkVisible && r.shipworkText === '出荷 10/23');
     await page.close();
   }
