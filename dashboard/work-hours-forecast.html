@@ -219,6 +219,8 @@
   tr.ship-kind-row th{ color:var(--ink-soft); }
   /* 出荷の実績の表示：パネル1の実績の段（パック数・袋数・バラ数）は太字にする（合計点数・cs数は agg-row で太字） */
   tr.ship-actual-qty td{ font-weight:700; }
+  /* 出荷の実績の表示：出荷日が今日以降の列の実績（実績タブが入力中）は薄い色にする（色は .sub-note などと同じ） */
+  td.ship-pending{ color:var(--ink-soft); }
   /* 出荷パネル1・2：作業日(列自身の日付)の翌日＝出荷日のデータを表示するため、
      列見出しに小さく出荷日を添える注記行 */
   .dcol-shipwork{ font-size:10.5px; font-weight:400; color:var(--ink-soft); }
@@ -536,7 +538,7 @@
       </table>
     </div>
     <div class="note" id="shipQtyPeriodNotice" style="display:none; padding:4px 18px 8px;"></div>
-    <div class="note harvest-input-note" id="shipQtyActualNote" style="display:none; padding:4px 18px 8px;">（予定）：受注 → MRP → 月初 の順に、その出荷日の入力がある最初のタブの数量（どのタブかは列の上の小さな文字）。（実績）：実績タブの数量。出荷日が今日以降の列は、実績タブがまだ途中のため「－」</div>
+    <div class="note harvest-input-note" id="shipQtyActualNote" style="display:none; padding:4px 18px 8px;">（予定）：受注 → MRP → 月初 の順に、その出荷日の入力がある最初のタブの数量（どのタブかは列の上の小さな文字「予定：〜」）。（実績）：実績タブの数量。出荷日が今日以降の列は、実績タブが入力中のため、今入っている数字を薄い色で出す（「入力中」。合計には足さない）</div>
     <details class="detail-rows" id="shipQtyDetailRows">
       <summary>詳細（出荷予定量kg：パック・袋・バラ・合計）※参考（工数の計算には使わない）</summary>
       <div class="table-scroll">
@@ -581,7 +583,7 @@
         </tbody>
       </table>
     </div>
-    <div class="note harvest-input-note" id="shipWorkActualNote" style="display:none; padding:4px 18px 8px;">cs数（予定）・標準工数計（予定）：出荷数量の（予定）で計算（予定の表示と同じ計算）。cs数（実績）・標準工数計（実績）：出荷数量の（実績）で同じように計算。実績がまだ無い列は「－」</div>
+    <div class="note harvest-input-note" id="shipWorkActualNote" style="display:none; padding:4px 18px 8px;">cs数（予定）・標準工数計（予定）：出荷数量の（予定）で計算（予定の表示と同じ計算）。cs数（実績）・標準工数計（実績）：出荷数量の（実績）で同じように計算。実績がまだ無い列は「－」。入力中の列は薄い色（合計には足さない）</div>
   </section>
 
   <!-- ============ ③標準労働時間（出荷。いなべ・群馬は実データ、南丹はサンプルデータ） ============ -->
@@ -3998,17 +4000,17 @@
   }
 
   // 実績の表示のときの出荷数量。出荷日ごとに、予定(受注 → MRP → 月初)と実績(実績タブ)の両方を読む。
-  // 出荷日が実際の今日以降の日は、実績タブがまだ途中のため実績を読まない(unconfirmed)。
+  // 出荷日が実際の今日以降の日は、実績タブがまだ入力中(unconfirmed)。そのときは今入っている数字を使い、
+  // その日の列が無いか全商品が空欄なら null(「－」)。
   // 戻り値: { plan: {iso: 1日分|null}, actual: {iso: 1日分|null}, unconfirmed: {iso: true},
   //           missingDates: [予定のどのタブにも列が無かった Date] }
   async function fetchShippingPlanAndActual(site, dates){
     var realToday = new Date(); realToday.setHours(0, 0, 0, 0);
     dates = dates || [];
     var isos = dates.map(toISO);
-    var needActual = dates.some(function(d){ return d < realToday; });
     var results = await Promise.all([
       fetchShippingPlanParsed(site, isos),
-      needActual ? fetchShippingSalesSheetParsed(site, '実績') : Promise.resolve(null),
+      dates.length ? fetchShippingSalesSheetParsed(site, '実績') : Promise.resolve(null),
     ]);
     var planParsed = results[0], actualParsed = results[1];
     var plan = {}, actual = {}, unconfirmed = {}, missingDates = [];
@@ -4017,8 +4019,12 @@
       var p = pickShippingPlanAgg(planParsed, iso);
       plan[iso] = p ? toShippingDayQty(p.agg, p.kind) : null;
       if (!p) missingDates.push(d);
-      if (!(d < realToday)) { unconfirmed[iso] = true; actual[iso] = null; return; }
       var a = aggregateShippingSalesForDate(actualParsed, iso);
+      if (!(d < realToday)) {
+        unconfirmed[iso] = true;
+        actual[iso] = (a && a.filled > 0) ? toShippingDayQty(a, '実績') : null;
+        return;
+      }
       actual[iso] = a ? toShippingDayQty(a, '実績') : null;
     });
     return { plan: plan, actual: actual, unconfirmed: unconfirmed, missingDates: missingDates };
@@ -4462,7 +4468,7 @@
     { key: 'total', label: '合計点数', unit: '個', numFmt: 'int', get: function(q){ return q.totalPieces; }, fmt: fmtShipInt, agg: true },
     { key: 'cs', label: 'cs数', unit: 'cs', numFmt: 'dec1', get: function(q){ return q.cs; }, fmt: fmtShipDecimal1, agg: true },
   ];
-  var SHIP_UNCONFIRMED_NOTE = '出荷日が今日のため未確定';
+  var SHIP_PENDING_NOTE = '入力中'; // 出荷日が今日以降の列の実績に小さく添える文字
 
   // パネル1（実績の表示）の行の並び。項目ごとに2段（予定・実績）。純粋関数（テストから直接呼べる）
   function shipActualQtyRowSpecs(){
@@ -4475,20 +4481,19 @@
   }
 
   // 実績の表示：パネル1を描く。plan・actual は列ごとの数量（toShipQtyByOffset()の形。null は「－」）、
-  // unconfirmed は列ごとの true/false（出荷日が今日以降で実績が未確定）
+  // unconfirmed は列ごとの true/false（出荷日が今日以降で実績タブが入力中）
   function renderShippingQuantityActualTable(plan, actual, unconfirmed, missingDates){
     var body = document.getElementById('table1shipBody');
     body.innerHTML = shipActualQtyRowSpecs().map(function(s){ return buildActualRowHtml(s.label, s.key, s.unit, s.numFmt, s.trClass); }).join('');
     document.getElementById('table1shipDetailBody').innerHTML = '';
     SHIP_QTY_ITEMS.forEach(function(it){
       fillActualRow('shipqty-plan-' + it.key, plan.map(function(q){ return q ? it.get(q) : null; }), it.fmt);
-      fillActualRow('shipqty-actual-' + it.key, actual.map(function(q){ return q ? it.get(q) : null; }), it.fmt);
-      markShipUnconfirmed('shipqty-actual-' + it.key, unconfirmed);
+      fillShipActualRow('shipqty-actual-' + it.key, actual.map(function(q){ return q ? it.get(q) : null; }), it.fmt, unconfirmed);
     });
-    // 印の行：上の段（予定）をどのタブから読んだか
+    // 印の行：上の段（予定）をどのタブから読んだか（「予定：受注」など）
     for (var o = 0; o < DAY_COUNT; o++) {
       var kindCell = document.querySelector('[data-kind-offset="' + o + '"]');
-      if (kindCell) kindCell.textContent = (plan[o] && plan[o].source) ? plan[o].source : '';
+      if (kindCell) kindCell.textContent = (plan[o] && plan[o].source) ? '予定：' + plan[o].source : '';
     }
     var periodNoticeBox = document.getElementById('shipQtyPeriodNotice');
     if (missingDates && missingDates.length) {
@@ -4500,14 +4505,22 @@
       periodNoticeBox.style.display = 'none';
     }
   }
-  // 出荷日が今日以降で実績が未確定の列は「－」に「出荷日が今日のため未確定」を小さく添える
-  function markShipUnconfirmed(key, unconfirmed){
+  // 実績の行に値を入れる（fillActualRow()と同じ）。pending（列ごとの true/false）の列は、出荷日が今日以降で
+  // 実績タブが入力中：今入っている数字を薄い色（ship-pending）で出して「入力中」を小さく添え、合計の列には足さない
+  // （合計は足せた日だけ＋「（◯日分）」）。値が無い列は「－」のまま。opts は fillActualRow()と同じ（sign など）
+  function fillShipActualRow(key, values, fmtFn, pending, opts){
+    pending = pending || [];
+    fillActualRow(key, values.map(function(v, o){ return pending[o] ? null : v; }), fmtFn, opts);
     for (var o = 0; o < DAY_COUNT; o++) {
-      if (!unconfirmed[o]) continue;
       var cell = document.querySelector('[data-actual="' + key + '"][data-actual-offset="' + o + '"]');
       if (!cell) continue;
-      cell.innerHTML = DASH + '<div class="sub-note">' + SHIP_UNCONFIRMED_NOTE + '</div>';
-      cell.removeAttribute('data-raw');
+      var v = values[o];
+      var isPending = !!pending[o] && v !== null && v !== undefined;
+      cell.classList.toggle('ship-pending', isPending);
+      if (!isPending) continue;
+      cell.innerHTML = fmtFn(v) + '<div class="sub-note">' + SHIP_PENDING_NOTE + '</div>';
+      cell.setAttribute('data-raw', String(v));
+      cell.classList.remove('neg', 'pos'); // 入力中は赤・緑にしない（薄い色）
     }
   }
 
@@ -4538,9 +4551,9 @@
   }
 
   // 実績の表示：パネル2の4行（cs数（予定）・標準工数計（予定）・cs数（実績）・標準工数計（実績））の値。
-  // 計算は予定の表示と同じ computeShippingWorkHours()。実績の数量が無い列（未確定・実績タブに列が無い）は
-  // 標準工数計（実績）も null。純粋関数（テストから直接呼べる）。
-  // 戻り値 { planCs, planPerDay, actualCs, actualPerDay（null は「－」） }
+  // 計算は予定の表示と同じ computeShippingWorkHours()。実績の数量が無い列（実績タブに列が無い・入力中の列で空欄）は
+  // 標準工数計（実績）も null。入力中の列も、入っている数量で計算する。純粋関数（テストから直接呼べる）。
+  // 戻り値 { planCs, planPerDay, actualCs, actualPerDay（null は「－」）, pending（列ごとの入力中） }
   function computeShippingWorkActual(rows, qty, viewDate){
     var none = new Array(DAY_COUNT).fill(null);
     var plan = (qty && qty.plan) || none, actual = (qty && qty.actual) || none;
@@ -4551,6 +4564,7 @@
       planPerDay: planPerDay,
       actualCs: actual.map(function(q){ return q ? q.cs : null; }),
       actualPerDay: actualAll.map(function(d, o){ return actual[o] ? d : null; }),
+      pending: ((qty && qty.unconfirmed) || new Array(DAY_COUNT).fill(false)).slice(),
     };
   }
 
@@ -4572,11 +4586,10 @@
       var w = computeShippingWorkActual(visibleRows, qty, viewDate);
       if (gen !== renderGeneration) return w;
       body.innerHTML = shipWorkActualRowsHtml();
-      var unconfirmed = (qty && qty.unconfirmed) || new Array(DAY_COUNT).fill(false);
       fillActualRow('shipwork-plan-cs', w.planCs, fmtShipDecimal1);
       fillActualRow('shipwork-plan-sub', w.planPerDay.map(function(d){ return d.rawSubtotal; }), fmtNum);
-      fillActualRow('shipwork-actual-cs', w.actualCs, fmtShipDecimal1);
-      fillActualRow('shipwork-actual-sub', w.actualPerDay.map(function(d){ return d ? d.rawSubtotal : null; }), fmtNum);
+      fillShipActualRow('shipwork-actual-cs', w.actualCs, fmtShipDecimal1, w.pending);
+      fillShipActualRow('shipwork-actual-sub', w.actualPerDay.map(function(d){ return d ? d.rawSubtotal : null; }), fmtNum, w.pending);
       return w;
     } catch (err) {
       console.error('[出荷標準工数（実績）] 取得エラー:', err);
@@ -4588,8 +4601,9 @@
   }
 
   // 実績の表示：パネル3の④⑤⑥（労働時間（実績）・出勤人数（実績）・過不足（実績））。
-  // 過不足（実績）＝労働時間（実績）－標準工数計（実績）。どちらかが無い列は「－」
-  function renderShipLaborActualRows(kintai, actualPerDay){
+  // 過不足（実績）＝労働時間（実績）－標準工数計（実績）。どちらかが無い列は「－」。
+  // pending（列ごと）の列は入力中の数量で計算した値のため、薄い色で出して合計には足さない
+  function renderShipLaborActualRows(kintai, actualPerDay, pending){
     var hours = kintai ? kintai.hours : new Array(DAY_COUNT).fill(null);
     var people = kintai ? kintai.people : new Array(DAY_COUNT).fill(null);
     fillActualRow('shiplabor-hours', hours, fmtNum);
@@ -4599,7 +4613,7 @@
       if (h === null || h === undefined || !w) return null;
       return Math.round((h - w.rawSubtotal) * 10) / 10;
     });
-    fillActualRow('shiplabor-shortfall', shortfall, fmtNum, { sign: true });
+    fillShipActualRow('shiplabor-shortfall', shortfall, fmtNum, pending, { sign: true });
   }
 
   // 出荷の予定｜実績で、パネルの出し方・見出しを切り替える（予定のときは今までの画面に戻す）
@@ -4644,7 +4658,7 @@
       lerr.classList.add('show');
     }
     renderShippingLaborTable(labor, work ? work.planPerDay : null);
-    renderShipLaborActualRows(kintai, work ? work.actualPerDay : null);
+    renderShipLaborActualRows(kintai, work ? work.actualPerDay : null, work ? work.pending : null);
   }
 
   async function renderCultivation(basisDate, site, gen){
@@ -5421,7 +5435,7 @@
     fetchShippingPlanAndActual: fetchShippingPlanAndActual,
     shipActualQtyRowSpecs: shipActualQtyRowSpecs,
     computeShippingWorkActual: computeShippingWorkActual,
-    SHIP_UNCONFIRMED_NOTE: SHIP_UNCONFIRMED_NOTE,
+    SHIP_PENDING_NOTE: SHIP_PENDING_NOTE,
     SHIPPING_SALES_URL_SHEET: SHIPPING_SALES_URL_SHEET,
     fmtShipInt: fmtShipInt,
     fmtShipDecimal1: fmtShipDecimal1,
