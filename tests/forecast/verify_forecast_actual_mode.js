@@ -1,5 +1,5 @@
-// 直近工数計画ダッシュボードの「予定｜実績」の「実績」（栽培だけ）の確認。
-//   ・切り替えボタン（最初は予定・URL の mode=actual・リロードで保つ・出荷/配送では押せない）
+// 直近工数計画ダッシュボードの「予定｜実績」の「実績」（栽培）の確認。出荷の実績は verify_forecast_shipping_actual.js。
+//   ・切り替えボタン（最初は予定・URL の mode=actual・リロードで保つ・配送では押せない。出荷は押せる）
 //   ・実績の日付（基準日の7日前〜前日）と見出し（7日前〜前日）、基準日の操作
 //   ・パネル1を出さない、パネル2は4行（収穫計画・標準工数計・収穫実績・標準工数計（実績））、
 //     パネル3は6行（予定3行＋労働時間（実績）・出勤人数（実績）・過不足（実績））、人別内訳は出さない
@@ -336,36 +336,36 @@ const near = (a, b) => a !== null && b !== null && Math.abs(a - b) < 1e-6;
     await page.close();
   }
 
-  console.log('=== ⑤出荷・配送では実績を押せない ===');
+  console.log('=== ⑤配送では実績を押せない（出荷は押せる） ===');
   {
     const { page } = await setupPage(browser);
-    await page.goto(BASE + q('出荷', 'いなべ', 'actual'));
+    await page.goto(BASE + q('配送', 'いなべ', 'actual'));
     await page.waitForTimeout(800);
     const r = await page.evaluate(() => ({
       disabled: document.querySelector('#modeToggle [data-mode="actual"]').disabled,
       planActive: document.querySelector('#modeToggle [data-mode="plan"]').classList.contains('active'),
       note: getComputedStyle(document.getElementById('modeDisabledNote')).display !== 'none' ? document.getElementById('modeDisabledNote').textContent : null,
       url: decodeURIComponent(location.search),
-      shipShown: getComputedStyle(document.getElementById('shippingPanels')).display !== 'none',
+      unsupportedShown: getComputedStyle(document.getElementById('unsupportedPanel')).display !== 'none',
     }));
-    check('URL に mode=actual があっても出荷は予定で開く', r.planActive && r.url === '?div=出荷&site=いなべ' && r.shipShown);
-    check('出荷では「実績」を押せない・理由を小さく出す', r.disabled && r.note === '実績は今は栽培だけです');
+    check('URL に mode=actual があっても配送は予定で開く', r.planActive && r.url === '?div=配送&site=いなべ' && r.unsupportedShown);
+    check('配送では「実績」を押せない・理由を小さく出す', r.disabled && r.note === '実績は今は栽培・出荷だけです');
     await page.click('#modeToggle [data-mode="actual"]', { force: true });
     await page.waitForTimeout(300);
     check('押しても予定のまま', await page.evaluate(() => document.querySelector('#modeToggle [data-mode="plan"]').classList.contains('active') && !location.search.includes('mode=')));
-    await page.click('[data-business="配送"]');
+    await page.click('[data-business="出荷"]');
     await page.waitForTimeout(300);
-    check('配送でも押せない', await page.evaluate(() => document.querySelector('#modeToggle [data-mode="actual"]').disabled));
+    check('出荷では押せる・理由は消える', await page.evaluate(() => !document.querySelector('#modeToggle [data-mode="actual"]').disabled && getComputedStyle(document.getElementById('modeDisabledNote')).display === 'none'));
     await page.click('[data-business="栽培"]');
     await page.waitForTimeout(300);
     check('栽培に戻すと押せる・理由は消える', await page.evaluate(() => !document.querySelector('#modeToggle [data-mode="actual"]').disabled && getComputedStyle(document.getElementById('modeDisabledNote')).display === 'none'));
-    // 実績のまま出荷に切り替えると予定になる
+    // 実績のまま配送に切り替えると予定になる
     await page.click('#modeToggle [data-mode="actual"]');
     await waitActual(page);
-    await page.click('[data-business="出荷"]');
+    await page.click('[data-business="配送"]');
     await page.waitForTimeout(500);
-    check('実績のまま出荷に切り替えると予定になる（URL からも消える）', await page.evaluate(() => document.querySelector('#modeToggle [data-mode="plan"]').classList.contains('active') &&
-      !location.search.includes('mode=') && getComputedStyle(document.getElementById('shippingPanels')).display !== 'none'));
+    check('実績のまま配送に切り替えると予定になる（URL からも消える）', await page.evaluate(() => document.querySelector('#modeToggle [data-mode="plan"]').classList.contains('active') &&
+      !location.search.includes('mode=') && getComputedStyle(document.getElementById('unsupportedPanel')).display !== 'none'));
     await page.close();
   }
 
