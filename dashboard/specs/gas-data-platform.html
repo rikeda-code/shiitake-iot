@@ -9,7 +9,7 @@
     <dt>種類</dt><dd>バッチ（単独の Apps Script のプロジェクト）。温度CSV の取り込みボタンだけ Webアプリ（doGet）</dd>
     <dt>動く場所</dt><dd>毎朝5時ごろに始まる自動実行（コードが作る時刻のトリガー）。ほかの関数は Apps Script の画面から選んで手で動かす。メニューは作らない。温度CSV の取り込みは Webアプリのページのボタンからも動かせる</dd>
     <dt>ソースの場所</dt><dd><code>gas/data-platform/live/</code> のフォルダ全体（Apps Script から clasp で取り込んだもの。.js 11個と appsscript.json）。K_情報管理には <code>gas/data-platform/live/80_自動実行.js</code> で登録</dd>
-    <dt>この仕様書を書いた日</dt><dd>2026-12-16（コードの版：main 9ec3f24）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-21（コードの版：main 9ec3f24。コードは変わらず、工程表のファイル名を書き足した）</dd>
   </dl>
   <p class="purpose">各拠点の工程表・月次の収穫管理表・Govee 温度計の CSV を読み、ダッシュボードが読みやすい形の表（_正規化_工程表・_正規化_収穫明細）を作り、担当号機の「号機別サマリー」とファーム温度集計表を更新します。毎朝まとめて自動で回します。</p>
 </header>
@@ -71,7 +71,7 @@
 <h3>1-2. 工程表を正規化する（正規化_工程表。ステップ「工程表」）</h3>
 <div class="tbl"><table class="io"><colgroup><col class="c-item"><col class="c-in"><col class="c-proc"><col class="c-out"><col class="c-note"></colgroup>
 <thead><tr><th>機能</th><th>IN</th><th>処理</th><th>OUT</th><th>注意</th></tr></thead><tbody>
-<tr><th>日付の見出しを読む</th><td>いなべ・群馬・南丹の工程表「栽培管理」タブの1行目、D列から右<span class="note">ファイル名はコードからは分からない（2-1）</span></td><td>日付の値、または「M/D」「M月D」の文字を日付にする。文字のときは年が無いので、今年から始めて、月が前の列より小さくなったら1年足す</td><td>列ごとの日付</td><td>読めない見出しは数えて「診断」に出す。鹿沼は工程表が無いので対象外</td></tr>
+<tr><th>日付の見出しを読む</th><td>いなべ・群馬・南丹の工程表「栽培管理」タブの1行目、D列から右<span class="note">ファイル名は 2-1</span></td><td>日付の値、または「M/D」「M月D」の文字を日付にする。文字のときは年が無いので、今年から始めて、月が前の列より小さくなったら1年足す</td><td>列ごとの日付</td><td>読めない見出しは数えて「診断」に出す。鹿沼は工程表が無いので対象外</td></tr>
 <tr><th>号機の行を読む</th><td>2行目から下。C列＝号機、D列から右＝その日の作業の文字</td><td>
 <ul><li>号機は「12」や「2-1」。スプレッドシートが日付に変えてしまった「2-1」も号機に戻す。号機でない行は飛ばす</li>
 <li>セルの文字の頭の ta・za・oa をロット記号とする（ta＝七河L3、za＝自社菌床、oa＝七河L1）</li>
@@ -205,7 +205,15 @@
 <tr><th>C列（2行目から）</th><td>号機（「12」「2-1」）</td></tr>
 <tr><th>D列から右（2行目から）</th><td>その日の作業の文字（例「ta菌床入れ 420」「2回目収穫」「oa廃棄」）</td></tr>
 </tbody></table></div>
-<p class="note">ファイル名はコードからは分からない。ID：いなべ 1X8RMz… ／ 群馬 12Xa_b… ／ 南丹 1WBnGT…</p>
+<div class="tbl"><table><thead><tr><th>拠点</th><th>ファイル</th><th>タブ</th><th>gid</th><th>ID</th></tr></thead><tbody>
+<tr><th>いなべ</th><td>いなべ栽培計画(工程表)</td><td>栽培管理</td><td>1452537379</td><td><span class="note">1X8RMz…</span></td></tr>
+<tr><th>群馬</th><td>群馬　総合工程表</td><td>栽培管理</td><td>1776859904</td><td><span class="note">12Xa_b…</span></td></tr>
+<tr><th>南丹</th><td>南丹工程表</td><td>栽培管理</td><td>2146042804</td><td><span class="note">1WBnGT…</span></td></tr>
+</tbody></table></div>
+<ul class="points">
+  <li>栽培計画の Apps Script が入っているのと同じファイル</li>
+  <li>コードには ID とタブ名「栽培管理」だけが書かれている（このコードは gid を使わず、タブ名で読む）。ファイル名と gid は 2026-12-21 にシートを開いて確かめた</li>
+</ul>
 
 <h3>2-2. 読む・書く：担当号機のファイル「号機別サマリー」（拠点ごと）</h3>
 <div class="tbl"><table><thead><tr><th>見出し（3行目）</th><th>書き方（4行目から。1行＝1サイクル、投入日の新しい順）</th></tr></thead><tbody>
