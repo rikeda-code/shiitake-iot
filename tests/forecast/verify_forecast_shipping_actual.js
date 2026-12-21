@@ -6,7 +6,10 @@
 //   ・実績の表示：基準日の7日前〜前日（作業日）を古い日から。作業日 D の列には出荷日 D+1 の数量
 //     パネル1＝項目ごとに（予定）（実績）の2段、パネル2＝cs数（予定）・標準工数計（予定）・cs数（実績）・標準工数計（実績）、
 //     パネル3＝予定3行＋労働時間（実績）・出勤人数（実績）・過不足（実績）
-//   ・出荷日が実際の今日以降の列は、実績の段・標準工数計（実績）・過不足（実績）を「－」にし、「出荷日が今日のため未確定」を添える
+//   ・出荷日が実際の今日以降の列は、実績タブが入力中：今入っている数字を薄い色（ship-pending）で出して「入力中」を添える。
+//     cs数（実績）・標準工数計（実績）・過不足（実績）も入っている数字で計算して薄く出す。合計の列には足さない。
+//     実績タブのその日が全商品空欄なら「－」のまま。労働時間（実績）が「－」なら過不足（実績）も「－」
+//   ・実績の表示の印の行は「予定：受注」など（予定の表示は「実績」「受注」のまま）
 //   ・合計の列は足せた日だけの合計＋「（◯日分）」
 // シートの形は 2026-12-21 に読んだ実際の形に合わせている：
 //   販売抽出シート（商品別）の拠点のタブ（月初・MRP・受注・実績）：見出し「拠点,個数/重量(kg),区分,商品,秀・優・袋・袋２,サイズ,2026/09/01,…」
@@ -116,7 +119,7 @@ const SUMMARY_ROWS = [
   ['2026-12-09', 'いなべ', '出荷', '66.00', '9'],
   ['2026-12-09', '群馬', '出荷', '50.00', '7'],      // ほかの拠点
 ];
-function buildSummaryCsv() { return toCsvText([SUMMARY_HEAD].concat(SUMMARY_ROWS.map((r) => r.concat(['2026/12/14 18:03'])))); }
+function buildSummaryCsv(extra) { return toCsvText([SUMMARY_HEAD].concat(SUMMARY_ROWS.concat(extra || []).map((r) => r.concat(['2026/12/14 18:03'])))); }
 
 // 標準労働時間（予定）：シフト_データ。いなべの出荷の人1人、作業日 12/04〜12/10 は毎日 8h（12/06 は休み）
 function buildMasterCsv() {
@@ -154,8 +157,10 @@ async function setupPage(browser, opts) {
       const kind = Object.keys(TAB_GIDS).find((k) => url.includes('gid=' + TAB_GIDS[k]));
       salesRequests.push(kind);
       const s = SALES[kind];
-      body = buildSalesTabCsv(kind, s.dates, s.values);
-    } else if (has(KINTAI_SUMMARY.id, KINTAI_SUMMARY.gid)) body = buildSummaryCsv();
+      // actualTodayBlank：実績タブの今日（12/11）を全商品空欄にする
+      const values = (kind === '実績' && opts.actualTodayBlank) ? Object.assign({}, s.values, { '2026/12/11': BLANK }) : s.values;
+      body = buildSalesTabCsv(kind, s.dates, values);
+    } else if (has(KINTAI_SUMMARY.id, KINTAI_SUMMARY.gid)) body = buildSummaryCsv(opts.summaryExtra);
     else if (has(SHIFT_MASTER.id, SHIFT_MASTER.gid)) body = buildMasterCsv();
     else if (has(SD_ID, SD_LIST_GID)) body = buildSdListCsv();
     else if (has(SD_ID, SD_TABS.SD_202611)) body = buildSdCsv('SD_202611');
@@ -309,22 +314,51 @@ async function waitShipActual(page) {
 
     // パネル1
     const k = await kinds(page);
-    check('印の行：上の段（予定）を読んだタブ', JSON.stringify(k) === JSON.stringify(['受注', 'MRP', '月初', '受注', 'MRP', '受注', '受注']), k);
+    check('印の行：上の段（予定）を読んだタブを「予定：〜」で出す', JSON.stringify(k) === JSON.stringify(['予定：受注', '予定：MRP', '予定：月初', '予定：受注', '予定：MRP', '予定：受注', '予定：受注']), k);
     check('パック数（予定）：受注 → MRP → 月初（0 の日は 0）', JSON.stringify(await rowOf(page, 'shipqty-plan-pack')) === JSON.stringify(['100', '200', '400', '0', '300', '130', '140', '1,270']), await rowOf(page, 'shipqty-plan-pack'));
     const actPack = await rowOf(page, 'shipqty-actual-pack');
-    check('パック数（実績）：実績タブ。出荷日が今日（12/11）の列は「－」＋未確定の注記', JSON.stringify(actPack.slice(0, 6)) === JSON.stringify(['110', '210', '390', '0', '310', '120']) &&
-      actPack[6] === '－ 出荷日が今日のため未確定', actPack);
-    check('パック数（実績）の合計：足せた6日分＋「（6日分）」', actPack[7] === '1,140 （6日分）', actPack[7]);
+    check('パック数（実績）：実績タブ。出荷日が今日（12/11）の列は、今入っている 5 に「入力中」', JSON.stringify(actPack.slice(0, 6)) === JSON.stringify(['110', '210', '390', '0', '310', '120']) &&
+      actPack[6] === '5 入力中', actPack);
+    check('パック数（実績）の合計：入力中の列は足さず、6日分＋「（6日分）」', actPack[7] === '1,140 （6日分）', actPack[7]);
     const planTotal = await rawOf(page, 'shipqty-plan-total');
     check('合計点数（予定）＝パック＋袋＋バラ', JSON.stringify(planTotal) === JSON.stringify([170, 310, 560, 0, 330, 163, 174]), planTotal);
     const actTotal = await rawOf(page, 'shipqty-actual-total');
-    check('合計点数（実績）：12/11 は使わない（途中の 5 を出さない）', JSON.stringify(actTotal) === JSON.stringify([187, 331, 541, 0, 346, 154, null]), actTotal);
+    check('合計点数（実績）：12/11 は入っている 5', JSON.stringify(actTotal) === JSON.stringify([187, 331, 541, 0, 346, 154, 5]), actTotal);
+    check('合計点数（実績）の合計は 12/11 を足さない（6日分）', (await rowOf(page, 'shipqty-actual-total'))[7] === '1,559 （6日分）', (await rowOf(page, 'shipqty-actual-total'))[7]);
     const planCs = await rawOf(page, 'shipqty-plan-cs');
     const expPlanCs = [[100, 60, 10], [200, 90, 20], [400, 120, 40], [0, 0, 0], [300, 0, 30], [130, 30, 3], [140, 30, 4]].map((x) => cs(...x));
     check('cs数（予定）＝(合計点数－バラ)÷30＋バラ', planCs.every((v, i) => near(v, expPlanCs[i])), planCs);
-    const unconfirmedNotes = await page.evaluate(() => Array.from(document.querySelectorAll('[data-actual^="shipqty-actual-"][data-actual-offset="6"]')).map((el) => el.innerText.replace(/\n/g, ' ').trim()));
-    check('実績の5つの段とも、出荷日が今日の列は「－」＋未確定の注記', unconfirmedNotes.length === 5 && unconfirmedNotes.every((t) => t === '－ 出荷日が今日のため未確定'), unconfirmedNotes);
-    check('予定の段には未確定の注記を付けない', await page.evaluate(() => !document.querySelector('[data-actual="shipqty-plan-pack"][data-actual-offset="6"]').innerText.includes('未確定')));
+    const pend = await page.evaluate(() => {
+      const cells = Array.from(document.querySelectorAll('[data-actual^="shipqty-actual-"][data-actual-offset="6"]'));
+      const done = document.querySelector('[data-actual="shipqty-actual-pack"][data-actual-offset="5"]');
+      return {
+        texts: cells.map((el) => el.innerText.replace(/\n/g, ' ').trim()),
+        pendingClass: cells.every((el) => el.classList.contains('ship-pending')),
+        doneClass: done.classList.contains('ship-pending'),
+      };
+    });
+    // 入力中の列の見た目：同じ行の前日の列（入力中でない）と比べる
+    const PEND_LOOK = (keys) => page.evaluate((keys) => {
+      const alpha = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); const p = m ? m[1].split(',').map(Number) : []; return p.length === 4 ? p[3] : 1; };
+      const op = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; };
+      return keys.map((k) => {
+        const c = document.querySelector('[data-actual="' + k + '"][data-actual-offset="6"]');
+        const d = document.querySelector('[data-actual="' + k + '"][data-actual-offset="5"]');
+        const n = c.querySelector('.sub-note');
+        const cs = getComputedStyle(c), ds = getComputedStyle(d);
+        return { key: k, weight: cs.fontWeight, doneWeight: ds.fontWeight,
+          inkAlpha: alpha(cs.color) * op(c), doneAlpha: alpha(ds.color) * op(d), noteAlpha: n ? alpha(getComputedStyle(n).color) * op(n) : null,
+          bg: cs.backgroundColor, doneBg: ds.backgroundColor, color: cs.color, doneColor: ds.color };
+      });
+    }, keys);
+    const lookOk = (l) => l.weight === '400' && l.inkAlpha <= 0.5 && l.doneAlpha === 1 && l.noteAlpha !== null && l.noteAlpha <= 0.5 && l.bg === l.doneBg;
+    const qtyLook = await PEND_LOOK(['shipqty-actual-pack', 'shipqty-actual-bag', 'shipqty-actual-bara', 'shipqty-actual-total', 'shipqty-actual-cs']);
+    check('実績の5つの段とも、今日の列は入っている数字＋「入力中」', JSON.stringify(pend.texts) === JSON.stringify(['5 入力中', '0 入力中', '0 入力中', '5 入力中', '0.2 入力中']), pend.texts);
+    check('今日の列は ship-pending、前日の列は付かない', pend.pendingClass && !pend.doneClass, pend);
+    check('今日の列の数字ははっきり薄い（文字色の濃さ 0.5 以下。前日の列はふつうの濃さ 1）、小さな「入力中」も同じ薄さ', qtyLook.every(lookOk), qtyLook);
+    check('太字の行（パック数（実績）〜cs数（実績））でも、今日の列だけ太字にしない（前日の列は太字のまま）', qtyLook.every((l) => l.weight === '400' && l.doneWeight === '700'), qtyLook.map((l) => [l.key, l.weight, l.doneWeight]));
+    check('行の背景色は変えない（今日の列と前日の列で同じ。合計点数・cs数は色付きの背景のまま）', qtyLook.every((l) => l.bg === l.doneBg) && qtyLook.slice(3).every((l) => l.bg === 'rgb(243, 234, 212)'), qtyLook.map((l) => [l.key, l.bg, l.doneBg]));
+    check('予定の段には「入力中」を付けない・薄くしない', await page.evaluate(() => { const c = document.querySelector('[data-actual="shipqty-plan-pack"][data-actual-offset="6"]'); return !c.innerText.includes('入力中') && !c.classList.contains('ship-pending'); }));
 
     // パネル2
     const wPlanCs = await rawOf(page, 'shipwork-plan-cs');
@@ -333,11 +367,15 @@ async function waitShipActual(page) {
     const planPacks = [100, 200, 400, 0, 300, 130, 140];
     check('標準工数計（予定）＝パック×30秒＋納品書・伝票作成 1h（7章と同じ計算）', wPlanSub.every((v, i) => near(v, sub(planPacks[i]))), wPlanSub);
     const wActSub = await rawOf(page, 'shipwork-actual-sub');
-    const actPacks = [110, 210, 390, 0, 310, 120, null];
-    check('標準工数計（実績）：実績の数量で計算・出荷日が今日の列は「－」', wActSub.every((v, i) => (actPacks[i] === null ? v === null : near(v, sub(actPacks[i])))), wActSub);
+    const actPacks = [110, 210, 390, 0, 310, 120, 5];
+    check('標準工数計（実績）：実績の数量で計算（今日の列は入っている 5 個で計算）', wActSub.every((v, i) => near(v, sub(actPacks[i]))), wActSub);
     const wActCsText = await rowOf(page, 'shipwork-actual-cs');
     const wActSubText = await rowOf(page, 'shipwork-actual-sub');
-    check('cs数（実績）・標準工数計（実績）の今日の列は「－」、合計は「（6日分）」', wActCsText[6] === '－' && wActSubText[6] === '－' && /（6日分）$/.test(wActSubText[7]), [wActCsText, wActSubText]);
+    const wPending = await page.evaluate(() => ['shipwork-actual-cs', 'shipwork-actual-sub'].map((k) => [6, 5].map((o) => document.querySelector('[data-actual="' + k + '"][data-actual-offset="' + o + '"]').classList.contains('ship-pending'))));
+    check('cs数（実績）・標準工数計（実績）の今日の列は薄く「入力中」、合計は「（6日分）」', wActCsText[6] === '0.2 入力中' && wActSubText[6] === '1.0 入力中' &&
+      JSON.stringify(wPending) === JSON.stringify([[true, false], [true, false]]) && /（6日分）$/.test(wActCsText[7]) && /（6日分）$/.test(wActSubText[7]), [wActCsText, wActSubText, wPending]);
+    const workLook = await PEND_LOOK(['shipwork-actual-cs', 'shipwork-actual-sub']);
+    check('パネル2の今日の列も同じ薄さで太字にしない（標準工数計（実績）の前日の列は太字のまま・背景は同じ）', workLook.every(lookOk) && workLook[1].doneWeight === '700', workLook);
     check('標準工数計（実績）の合計＝6日分の和', near(Number((await page.evaluate(() => document.querySelector('[data-actual="shipwork-actual-sub"][data-actual-offset="total"]').getAttribute('data-raw')))), actPacks.slice(0, 6).reduce((a, p) => a + sub(p), 0)));
 
     // パネル3
@@ -351,7 +389,8 @@ async function waitShipActual(page) {
     check('出勤人数（実績）', JSON.stringify(people) === JSON.stringify([12, 11, 0, 12, 10, 9, null]), people);
     const short = await rawOf(page, 'shiplabor-shortfall');
     const expShort = hours.map((h, i) => (h === null || actPacks[i] === null ? null : Math.round((h - sub(actPacks[i])) * 10) / 10));
-    check('過不足（実績）＝労働時間（実績）－標準工数計（実績）、今日の列は「－」', JSON.stringify(short) === JSON.stringify(expShort) && short[6] === null, [short, expShort]);
+    check('過不足（実績）＝労働時間（実績）－標準工数計（実績）、労働時間（実績）が「－」の今日の列は「－」（入力中は付けない）', JSON.stringify(short) === JSON.stringify(expShort) && short[6] === null &&
+      (await rowOf(page, 'shiplabor-shortfall'))[6] === '－', [short, expShort]);
     const signs = await page.evaluate(() => [2, 0].map((o) => { const c = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="' + o + '"]'); return [c.classList.contains('neg'), c.classList.contains('pos')]; }));
     check('過不足（実績）：マイナスは赤（neg）、0 以上は緑（pos）', JSON.stringify(signs) === JSON.stringify([[true, false], [false, true]]), signs);
     const totals = [await rowOf(page, 'shiplabor-hours'), await rowOf(page, 'shiplabor-shortfall')].map((x) => x[7]);
@@ -379,6 +418,45 @@ async function waitShipActual(page) {
     await page.close();
   }
 
+  console.log('=== ③-2 今日の列：労働時間（実績）があるときの過不足（実績）は薄く出し、合計に足さない ===');
+  {
+    // 作業日 12/10 の日別集計も取り込み済みにする（12/10 の出荷の行 60h・8人）
+    const { page } = await setupPage(browser, { summaryExtra: [['2026-12-10', 'いなべ', '出荷', '60.00', '8']] });
+    await page.goto(BASE + q('出荷', 'いなべ', 'actual'));
+    await waitShipActual(page);
+    await page.waitForFunction(() => document.querySelector('[data-actual="shiplabor-hours"][data-actual-offset="6"]').textContent !== '－', null, { timeout: 15000 });
+    const short = await rawOf(page, 'shiplabor-shortfall');
+    const texts = await rowOf(page, 'shiplabor-shortfall');
+    const exp = Math.round((60 - sub(5)) * 10) / 10;
+    const cell = await page.evaluate(() => { const c = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="6"]'); return { pending: c.classList.contains('ship-pending'), neg: c.classList.contains('neg'), pos: c.classList.contains('pos') }; });
+    check('過不足（実績）の今日の列＝60h－入力中の数量の標準工数計、薄い色で「入力中」（赤・緑にしない）', near(short[6], exp) && texts[6] === exp.toFixed(1) + ' 入力中' && cell.pending && !cell.neg && !cell.pos, [short[6], texts[6], cell]);
+    const sl = await page.evaluate(() => {
+      const c = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="6"]');
+      const d = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="5"]');
+      const m = getComputedStyle(c).color.match(/rgba?\(([^)]+)\)/); const p = m[1].split(',').map(Number);
+      return { alpha: p.length === 4 ? p[3] : 1, rgb: p.slice(0, 3).join(','), weight: getComputedStyle(c).fontWeight, doneWeight: getComputedStyle(d).fontWeight, bg: getComputedStyle(c).backgroundColor, doneBg: getComputedStyle(d).backgroundColor };
+    });
+    check('過不足（実績）の「入力中」も同じ薄さ（ふつうの文字色を 0.5 以下の濃さ。赤・緑ではない）・太字にしない・背景は前日の列と同じ', sl.alpha <= 0.5 && sl.rgb === '43,36,32' && sl.weight === '400' && sl.doneWeight === '700' && sl.bg === sl.doneBg, sl);
+    const totalRaw = await page.evaluate(() => Number(document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="total"]').getAttribute('data-raw')));
+    check('過不足（実績）の合計は今日の列を足さない（6日分）', near(totalRaw, short.slice(0, 6).reduce((a, b) => a + b, 0)) && /（6日分）$/.test(texts[7]), [totalRaw, texts[7]]);
+    check('労働時間（実績）は今日の列も普通に出して合計に足す（入力中にしない）', (await rowOf(page, 'shiplabor-hours'))[7] === '454.9' &&
+      !(await page.evaluate(() => document.querySelector('[data-actual="shiplabor-hours"][data-actual-offset="6"]').classList.contains('ship-pending'))));
+    await page.close();
+  }
+  {
+    // 実績タブの今日（12/11）が全商品空欄 → 「－」のまま（入力中を付けない）
+    const { page } = await setupPage(browser, { actualTodayBlank: true });
+    await page.goto(BASE + q('出荷', 'いなべ', 'actual'));
+    await waitShipActual(page);
+    const r = await page.evaluate(() => ['shipqty-actual-pack', 'shipqty-actual-total', 'shipqty-actual-cs', 'shipwork-actual-cs', 'shipwork-actual-sub'].map((k) => {
+      const c = document.querySelector('[data-actual="' + k + '"][data-actual-offset="6"]');
+      return c.innerText.replace(/\n/g, ' ').trim() + (c.classList.contains('ship-pending') ? '(薄)' : '') + (c.hasAttribute('data-raw') ? '(値)' : '');
+    }));
+    check('実績タブの今日が空欄なら、実績の段・cs数（実績）・標準工数計（実績）は「－」のまま', r.every((t) => t === '－'), r);
+    check('予定の段は今までどおり（印も「予定：受注」）', JSON.stringify((await rowOf(page, 'shipqty-plan-pack')).slice(6)) === JSON.stringify(['140', '1,270']) && (await kinds(page))[6] === '予定：受注');
+    await page.close();
+  }
+
   console.log('=== ④基準日が過去なら、出荷日が今日より前の列は全部実績が出る ===');
   {
     const { page } = await setupPage(browser);
@@ -389,7 +467,8 @@ async function waitShipActual(page) {
       document.querySelector('[data-actual="shipqty-actual-pack"][data-actual-offset="6"]').textContent.trim() === '120', null, { timeout: 15000 });
     await page.waitForTimeout(300);
     const pack = await rowOf(page, 'shipqty-actual-pack');
-    check('未確定の列は無く、合計は7日分（「（◯日分）」が付かない）', JSON.stringify(pack) === JSON.stringify(['85', '110', '210', '390', '0', '310', '120', '1,225']), pack);
+    check('入力中の列は無く、合計は7日分（「（◯日分）」が付かない）', JSON.stringify(pack) === JSON.stringify(['85', '110', '210', '390', '0', '310', '120', '1,225']) &&
+      (await page.evaluate(() => document.querySelectorAll('#shippingPanels td.ship-pending').length)) === 0, pack);
     await page.close();
   }
 
