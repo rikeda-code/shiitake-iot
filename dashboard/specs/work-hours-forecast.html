@@ -9,7 +9,7 @@
     <dt>種類</dt><dd>画面（ダッシュボード）</dd>
     <dt>開く先</dt><dd><a href="../work-hours-forecast.html" target="_blank" rel="noopener">work-hours-forecast.html</a></dd>
     <dt>ソースの場所</dt><dd><code>dashboard/work-hours-forecast.html</code></dd>
-    <dt>この仕様書を書いた日</dt><dd>2026-12-21（コードの版：ブランチ work-hours-forecast-<wbr>shipping-actual。main 54f767c に、出荷の予定の数量の読み方（受注 → MRP → 月初）と出荷の「実績」を足し、出荷日が今日以降の列は実績タブの今の数を薄い色＋「入力中」で出すようにしたもの）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-21（コードの版：ブランチ work-hours-forecast-<wbr>shipping-actual。main 54f767c に、出荷の予定の数量の読み方（受注 → MRP → 月初）と出荷の「実績」を足し、出荷日が今日以降の列は実績タブの今の数を薄い色＋「入力中」で出すようにし、その薄さをはっきりさせたもの）</dd>
   </dl>
   <p class="purpose">拠点（いなべ・群馬・南丹）ごとに、基準日から7日間の「やる作業にかかる時間（標準工数）」と「出勤する人の時間（標準労働時間）」を並べ、日ごとの過不足を見るための画面です。栽培と出荷に対応しています。栽培と出荷は、過去7日の実績とも比べられます。</p>
 </header>
@@ -313,9 +313,14 @@
 <tr><th>列が無い</th><td>「－」</td></tr>
 <tr><th>（過不足（実績）だけ）労働時間（実績）が「－」</th><td>「－」</td></tr>
 </tbody></table></div>
-<ul class="points">
-  <li>「入力中」の列の過不足は、赤・緑の色をつけません（薄い色のまま）。</li>
-</ul>
+<p><strong>「入力中」の列の見た目（薄い色）</strong></p>
+<div class="tbl"><table class="io"><thead><tr><th>見た目</th><th>「入力中」の列</th></tr></thead>
+<tbody>
+<tr><th>文字の色</th><td>ふつうの数字の文字色を、半分ほどの濃さ（45%）にした色。小さな「入力中」の文字も同じ薄さ</td></tr>
+<tr><th>太字</th><td>太字の行（パック数（実績）などの実績の段・合計点数・cs数・標準工数計）でも、この列だけは太字にしない</td></tr>
+<tr><th>過不足（実績）</th><td>赤・緑の色をつけず、ほかと同じ薄さ</td></tr>
+<tr><th>背景の色</th><td>変えない（色付きの行は色付きのまま）</td></tr>
+</tbody></table></div>
 <p><strong>読むシート</strong></p>
 <ul class="points">
   <li>予定の段：6章の予定のタブ（受注 → MRP → 月初。6-1）。出荷日が今日より前の日も、予定のタブから読む。</li>

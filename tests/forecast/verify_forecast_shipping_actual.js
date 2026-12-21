@@ -331,17 +331,33 @@ async function waitShipActual(page) {
     const pend = await page.evaluate(() => {
       const cells = Array.from(document.querySelectorAll('[data-actual^="shipqty-actual-"][data-actual-offset="6"]'));
       const done = document.querySelector('[data-actual="shipqty-actual-pack"][data-actual-offset="5"]');
-      const note = document.querySelector('.sub-note');
       return {
         texts: cells.map((el) => el.innerText.replace(/\n/g, ' ').trim()),
         pendingClass: cells.every((el) => el.classList.contains('ship-pending')),
-        colors: cells.map((el) => getComputedStyle(el).color),
-        doneColor: getComputedStyle(done).color, doneClass: done.classList.contains('ship-pending'),
-        softColor: getComputedStyle(note).color,
+        doneClass: done.classList.contains('ship-pending'),
       };
     });
+    // 入力中の列の見た目：同じ行の前日の列（入力中でない）と比べる
+    const PEND_LOOK = (keys) => page.evaluate((keys) => {
+      const alpha = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); const p = m ? m[1].split(',').map(Number) : []; return p.length === 4 ? p[3] : 1; };
+      const op = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; };
+      return keys.map((k) => {
+        const c = document.querySelector('[data-actual="' + k + '"][data-actual-offset="6"]');
+        const d = document.querySelector('[data-actual="' + k + '"][data-actual-offset="5"]');
+        const n = c.querySelector('.sub-note');
+        const cs = getComputedStyle(c), ds = getComputedStyle(d);
+        return { key: k, weight: cs.fontWeight, doneWeight: ds.fontWeight,
+          inkAlpha: alpha(cs.color) * op(c), doneAlpha: alpha(ds.color) * op(d), noteAlpha: n ? alpha(getComputedStyle(n).color) * op(n) : null,
+          bg: cs.backgroundColor, doneBg: ds.backgroundColor, color: cs.color, doneColor: ds.color };
+      });
+    }, keys);
+    const lookOk = (l) => l.weight === '400' && l.inkAlpha <= 0.5 && l.doneAlpha === 1 && l.noteAlpha !== null && l.noteAlpha <= 0.5 && l.bg === l.doneBg;
+    const qtyLook = await PEND_LOOK(['shipqty-actual-pack', 'shipqty-actual-bag', 'shipqty-actual-bara', 'shipqty-actual-total', 'shipqty-actual-cs']);
     check('実績の5つの段とも、今日の列は入っている数字＋「入力中」', JSON.stringify(pend.texts) === JSON.stringify(['5 入力中', '0 入力中', '0 入力中', '5 入力中', '0.2 入力中']), pend.texts);
-    check('今日の列は薄い色（ship-pending。色は注記と同じ薄い色）、ほかの列は今までの色', pend.pendingClass && pend.colors.every((c) => c === pend.softColor) && !pend.doneClass && pend.doneColor !== pend.softColor, pend);
+    check('今日の列は ship-pending、前日の列は付かない', pend.pendingClass && !pend.doneClass, pend);
+    check('今日の列の数字ははっきり薄い（文字色の濃さ 0.5 以下。前日の列はふつうの濃さ 1）、小さな「入力中」も同じ薄さ', qtyLook.every(lookOk), qtyLook);
+    check('太字の行（パック数（実績）〜cs数（実績））でも、今日の列だけ太字にしない（前日の列は太字のまま）', qtyLook.every((l) => l.weight === '400' && l.doneWeight === '700'), qtyLook.map((l) => [l.key, l.weight, l.doneWeight]));
+    check('行の背景色は変えない（今日の列と前日の列で同じ。合計点数・cs数は色付きの背景のまま）', qtyLook.every((l) => l.bg === l.doneBg) && qtyLook.slice(3).every((l) => l.bg === 'rgb(243, 234, 212)'), qtyLook.map((l) => [l.key, l.bg, l.doneBg]));
     check('予定の段には「入力中」を付けない・薄くしない', await page.evaluate(() => { const c = document.querySelector('[data-actual="shipqty-plan-pack"][data-actual-offset="6"]'); return !c.innerText.includes('入力中') && !c.classList.contains('ship-pending'); }));
 
     // パネル2
@@ -358,6 +374,8 @@ async function waitShipActual(page) {
     const wPending = await page.evaluate(() => ['shipwork-actual-cs', 'shipwork-actual-sub'].map((k) => [6, 5].map((o) => document.querySelector('[data-actual="' + k + '"][data-actual-offset="' + o + '"]').classList.contains('ship-pending'))));
     check('cs数（実績）・標準工数計（実績）の今日の列は薄く「入力中」、合計は「（6日分）」', wActCsText[6] === '0.2 入力中' && wActSubText[6] === '1.0 入力中' &&
       JSON.stringify(wPending) === JSON.stringify([[true, false], [true, false]]) && /（6日分）$/.test(wActCsText[7]) && /（6日分）$/.test(wActSubText[7]), [wActCsText, wActSubText, wPending]);
+    const workLook = await PEND_LOOK(['shipwork-actual-cs', 'shipwork-actual-sub']);
+    check('パネル2の今日の列も同じ薄さで太字にしない（標準工数計（実績）の前日の列は太字のまま・背景は同じ）', workLook.every(lookOk) && workLook[1].doneWeight === '700', workLook);
     check('標準工数計（実績）の合計＝6日分の和', near(Number((await page.evaluate(() => document.querySelector('[data-actual="shipwork-actual-sub"][data-actual-offset="total"]').getAttribute('data-raw')))), actPacks.slice(0, 6).reduce((a, p) => a + sub(p), 0)));
 
     // パネル3
@@ -412,6 +430,13 @@ async function waitShipActual(page) {
     const exp = Math.round((60 - sub(5)) * 10) / 10;
     const cell = await page.evaluate(() => { const c = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="6"]'); return { pending: c.classList.contains('ship-pending'), neg: c.classList.contains('neg'), pos: c.classList.contains('pos') }; });
     check('過不足（実績）の今日の列＝60h－入力中の数量の標準工数計、薄い色で「入力中」（赤・緑にしない）', near(short[6], exp) && texts[6] === exp.toFixed(1) + ' 入力中' && cell.pending && !cell.neg && !cell.pos, [short[6], texts[6], cell]);
+    const sl = await page.evaluate(() => {
+      const c = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="6"]');
+      const d = document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="5"]');
+      const m = getComputedStyle(c).color.match(/rgba?\(([^)]+)\)/); const p = m[1].split(',').map(Number);
+      return { alpha: p.length === 4 ? p[3] : 1, rgb: p.slice(0, 3).join(','), weight: getComputedStyle(c).fontWeight, doneWeight: getComputedStyle(d).fontWeight, bg: getComputedStyle(c).backgroundColor, doneBg: getComputedStyle(d).backgroundColor };
+    });
+    check('過不足（実績）の「入力中」も同じ薄さ（ふつうの文字色を 0.5 以下の濃さ。赤・緑ではない）・太字にしない・背景は前日の列と同じ', sl.alpha <= 0.5 && sl.rgb === '43,36,32' && sl.weight === '400' && sl.doneWeight === '700' && sl.bg === sl.doneBg, sl);
     const totalRaw = await page.evaluate(() => Number(document.querySelector('[data-actual="shiplabor-shortfall"][data-actual-offset="total"]').getAttribute('data-raw')));
     check('過不足（実績）の合計は今日の列を足さない（6日分）', near(totalRaw, short.slice(0, 6).reduce((a, b) => a + b, 0)) && /（6日分）$/.test(texts[7]), [totalRaw, texts[7]]);
     check('労働時間（実績）は今日の列も普通に出して合計に足す（入力中にしない）', (await rowOf(page, 'shiplabor-hours'))[7] === '454.9' &&
