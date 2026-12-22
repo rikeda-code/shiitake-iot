@@ -18,8 +18,16 @@ var 温度CSV_読み替え = {};
 // 10/8 8:30 の 3-10 は同じ日の 8:00 分（全一致）と中身が違い、どの列とも一致しない（10/28 池田さん判断で除外）
 var 温度CSV_除外 = ['群馬　3-10 ダイキン_export_202610080830.csv'];
 
+// 2026-12-22: 温度を入れるのは号機別サマリーにあるサイクルの列だけにした（サマリーに無い列＝日付を直す前の列や
+//   余った列には入れない）。サイクルの終わりは H列「栽培終了月」で決める（年月があれば D列の翌日0時まで、空なら終わり無し）。
+//   保留中の号機（_自動実行ログ「温度集計表_保留」で 保留中・キャンセル）には入れない。
+//   自動実行・ボタンの取込（温度CSV_取込）のあとに、温度集計表の「取込」タブの保留・確認の一覧を書き直す。
 function 温度CSV_取込() {
-  return 温度CSV_実行_(温度CSV_日数, 温度CSV_本番);
+  var 帳 = 温度集計表_保留帳_();
+  var r = 温度CSV_実行_(温度CSV_日数, 温度CSV_本番, null, { 保留: 温度集計表_保留中の号機_(帳) });
+  try { 温度集計表_一覧を書く_(SpreadsheetApp.openById(温度集計表ID), 帳); }
+  catch (e) { r += ' / 一覧の書き直しに失敗: ' + e.message; }
+  return r;
 }
 
 // 確認表だけ出す（書き込まない）。日数を変えて過去分も見られる
@@ -39,7 +47,12 @@ function 温度CSV_過去分取込(日数) {
   return 温度CSV_実行_(日数 || 60, true);
 }
 
-function 温度CSV_実行_(日数, 書く, 詳細) {
+// opt（省略可）：保留 = { 拠点: { 号機: パターン } }（入れない号機。省略なら台帳から読む）
+//               拠点・号機 = その号機の CSV だけ（取込ページで A を OK にしたあとの取り込み直し）
+//               確認表なし = true なら「温度CSV_確認」タブを書かない
+function 温度CSV_実行_(日数, 書く, 詳細, opt) {
+  opt = opt || {};
+  var 保留 = opt.保留 || 温度集計表_保留中の号機_(温度集計表_保留帳_());
   var 以降 = new Date(Date.now() - 日数 * 24 * 3600 * 1000);
   var csvs = 温度CSV_メール_(以降);
   if (!csvs.length) return 'CSVなし（' + 日数 + '日以内）';
@@ -55,13 +68,16 @@ function 温度CSV_実行_(日数, 書く, 詳細) {
       if (温度CSV_除外.indexOf(c.名前) >= 0) throw new Error('除外リストにあるため取り込まない');
       var 先 = 温度CSV_読み取り_(c.名前);
       if (!先) throw new Error('拠点・号機が読み取れない');
+      if (opt.拠点 && (先.拠点 !== opt.拠点 || 先.号機 !== opt.号機)) return;
       行[2] = 先.拠点; 行[3] = 先.号機;
+      var 保 = (保留[先.拠点] || {})[先.号機];
+      if (保) throw new Error('保留中（パターン' + 保 + '）の号機なので入れない。取込ページで OK／キャンセルを選んでください');
       if (!表[先.拠点]) 表[先.拠点] = 温度CSV_表_(ss, 先.拠点);
       var T = 表[先.拠点];
       var 読 = 温度CSV_解析_(c.中身);
       行[5] = 読.期間;
       var 列候補 = T.列[先.号機];
-      if (!列候補) throw new Error('温度集計表に号機「' + 先.号機 + '」の列がない');
+      if (!列候補) throw new Error('温度集計表に号機「' + 先.号機 + '」の、号機別サマリーにあるサイクルの列がない');
 
       var 使った列 = {};
       var 不一致 = [];
@@ -106,6 +122,7 @@ function 温度CSV_実行_(日数, 書く, 詳細) {
     Object.keys(表).forEach(function (site) { 温度CSV_書き込み_(表[site]); });
   }
   if (詳細) return 表;
+  if (opt.確認表なし) return '空欄を埋める ' + 埋 + 'セル';
   温度CSV_確認表_(確認, 書く, csvs[0].見本);
   return (書く === 'ずれ修正' ? '【ずれ修正】' : 書く ? '' : '【確認のみ】') + 'CSV ' + csvs.length + '件（読めた ' + 件数 + '件）/ 空欄を埋める ' + 埋 + 'セル';
 }
@@ -190,73 +207,36 @@ function 温度CSV_時刻_(v) {
 }
 
 // ④ 拠点のタブを読み、号機ごとの列（サイクル）一覧を作る
-//   開始 = 投入日の8時。終了 = 号機別サマリーの「栽培終了日」の翌日0時（栽培中なら無し）
+//   使う列は、号機別サマリーにあるサイクルの列だけ（号機と投入日（年付き）が同じ列）。
+//   開始 = 投入日の8時。終了 = 栽培終了月に年月があれば「栽培終了日/栽培日」の翌日0時、空なら無し（栽培中）
+//   号機名に年が無いので、前年の同じ「1-6(9/28)」と混ざらないよう栽培開始日（年付き）で照らし合わせる
 function 温度CSV_表_(ss, site) {
   var sh = ss.getSheetByName(温度集計表タブ[site]);
   if (!sh) throw new Error('タブ「' + 温度集計表タブ[site] + '」がありません');
   var 値 = sh.getRange(1, 1, sh.getMaxRows(), sh.getLastColumn()).getValues();
-  var 終了 = 温度CSV_終了日_(site);
+  var サマリー = {};
+  温度集計表_サマリー_(site).forEach(function (c) { サマリー[c.照合] = c; });
   var 今日 = new Date();
   var 列 = {};
   温度集計表_見出し_(sh).forEach(function (h) {
     var d = 温度集計表_見出し日付_(h.キー, 今日);
     if (!d) return;
-    var キー = 温度CSV_キー_(h.キー);
-    var 号機 = キー.replace(/\(.*$/, '');
+    var c = サマリー[温度集計表_照合キー_(h.キー, d)];
+    if (!c) return;
+    var e = c.終了日;
+    var 号機 = 温度CSV_キー_(h.キー).replace(/\(.*$/, '');
     (列[号機] = 列[号機] || []).push({
       列: h.列,
       見出し: 値[0][h.列 - 1],
       開始: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8),
-      終了: 温度CSV_終了を探す_(終了[号機], d)
+      終了: e ? new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1) : null
     });
   });
-  // 新しいサイクルから当てる。サマリーで終了日が分からない列は、次のサイクルの開始までにする
+  // 新しいサイクルから当てる
   Object.keys(列).forEach(function (k) {
     列[k].sort(function (x, y) { return y.開始 - x.開始; });
-    for (var i = 1; i < 列[k].length; i++) {
-      if (列[k][i].終了 === undefined) 列[k][i].終了 = 列[k][i - 1].開始;
-    }
-    if (列[k][0].終了 === undefined) 列[k][0].終了 = null;
   });
   return { sh: sh, 値: 値, 列: 列, 変更: [], 修正列: {} };
-}
-
-// 列の投入日に近い（3日以内）サマリーのサイクルの終了。見つからなければ undefined
-//   温度集計表「9(7/10)」とサマリー「9(7/8)」のように日付が少し違うことがある
-function 温度CSV_終了を探す_(候補, d) {
-  var 近 = null;
-  (候補 || []).forEach(function (c) {
-    var 差 = Math.abs(c.開始 - d);
-    if (差 <= 3 * 24 * 3600 * 1000 && (!近 || 差 < Math.abs(近.開始 - d))) 近 = c;
-  });
-  return 近 ? 近.終了 : undefined;
-}
-
-// 号機別サマリー → 号機ごとの [{開始, 終了}]。終了は栽培終了日の翌日0時、栽培中（終了日＝今日以降）は null
-//   号機名に年が無いので、前年の同じ「1-6(9/28)」と混ざらないよう栽培開始日（年付き）で区別する
-function 温度CSV_終了日_(site) {
-  var out = {};
-  var src = SpreadsheetApp.openById(担当号機[site]).getSheetByName('号機別サマリー');
-  if (!src || src.getLastRow() < 4) return out;
-  var hd = src.getRange(3, 1, 1, src.getLastColumn()).getValues()[0]
-              .map(function (v) { return String(v).trim(); });
-  var c号機 = hd.indexOf('号機'), c開始 = hd.indexOf('栽培開始日');
-  var c終了 = -1;
-  hd.forEach(function (h, i) { if (c終了 < 0 && h.indexOf('栽培終了日') === 0) c終了 = i; });
-  if (c号機 < 0 || c開始 < 0 || c終了 < 0) return out;
-  var 今日 = new Date(); 今日.setHours(0, 0, 0, 0);
-  src.getRange(4, 1, src.getLastRow() - 3, src.getLastColumn()).getValues().forEach(function (r) {
-    var m = String(r[c号機]).trim().match(/^([^(]*)\(/);
-    var s = 温度集計表_日付_(r[c開始]);
-    if (!m || !s) return;
-    var k = 温度CSV_キー_(m[1]);
-    var d = 温度集計表_日付_(r[c終了]);
-    (out[k] = out[k] || []).push({
-      開始: s,
-      終了: (!d || d >= 今日) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
-    });
-  });
-  return out;
 }
 
 // 「1−6(9/28)」のようにハイフンや数字の文字種が違っても同じ号機として扱う

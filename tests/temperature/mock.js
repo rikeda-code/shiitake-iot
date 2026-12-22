@@ -40,7 +40,10 @@ class Sheet {
       this.rows.push(row);
     }
     this.ops = [];   // 何をしたかの記録（テストで見る）
+    this.meta = this.rows.map(r => r.map(() => ({ bg: '#ffffff', note: '' })));   // セルの背景色・メモ
   }
+  // 列の挿入・移動・削除を、値と色・メモの両方に同じようにする
+  _each(fn) { fn(this.rows, () => ''); fn(this.meta, () => ({ bg: '#ffffff', note: '' })); }
   getName() { return this.name; }
   width() { return this.rows[0].length; }
   getMaxRows() { return this.maxRows; }
@@ -56,34 +59,54 @@ class Sheet {
     return last;
   }
   ensure(row, col) {
-    while (this.rows.length < row) this.rows.push(new Array(this.width()).fill(''));
+    while (this.rows.length < row) {
+      this.rows.push(new Array(this.width()).fill(''));
+      this.meta.push(this.rows[0].map(() => ({ bg: '#ffffff', note: '' })));
+    }
     if (this.rows.length > this.maxRows) this.maxRows = this.rows.length;
-    if (col > this.width()) this.rows.forEach(r => { while (r.length < col) r.push(''); });
+    if (col > this.width()) {
+      this.rows.forEach(r => { while (r.length < col) r.push(''); });
+      this.meta.forEach(r => { while (r.length < col) r.push({ bg: '#ffffff', note: '' }); });
+    }
   }
   getRange(row, col, nr, nc) {
     if (typeof row === 'string') throw new Error('A1 表記は未対応');
+    if (this.strict && (row + (nr || 1) - 1 > this.maxRows || col + (nc || 1) - 1 > this.width())) {
+      throw new Error('範囲がシートの外: ' + this.name + ' ' + row + '行' + col + '列 から ' + (nr || 1) + '×' + (nc || 1) + '（シートは ' + this.maxRows + '×' + this.width() + '）');
+    }
     return new Range(this, row, col, nr || 1, nc || 1);
   }
   insertColumnBefore(col) {
-    this.rows.forEach(r => r.splice(col - 1, 0, ''));
+    this._each((g, e) => g.forEach(r => r.splice(col - 1, 0, e())));
     this.ops.push('insertColumnBefore(' + col + ')');
   }
   insertColumnAfter(col) {
-    this.rows.forEach(r => r.splice(col, 0, ''));
+    this._each((g, e) => g.forEach(r => r.splice(col, 0, e())));
     this.ops.push('insertColumnAfter(' + col + ')');
   }
   // Sheets の moveColumns：dest は動かす前の列番号で数える
   moveColumns(range, dest) {
     const s = range.col, n = range.nc;
-    this.rows.forEach(r => {
+    this._each(g => g.forEach(r => {
       const part = r.splice(s - 1, n);
       const at = dest > s ? dest - 1 - n : dest - 1;
       r.splice(at, 0, ...part);
-    });
+    }));
     this.ops.push('moveColumns(' + colName(s) + ' → ' + dest + ')');
   }
+  insertRowsAfter(row, n) { this.ensure(this.rows.length + n, 1); this.maxRows = this.rows.length; }
+  insertColumnsAfter(col, n) { this.ensure(1, this.width() + n); }
+  deleteColumn(col) {
+    this._each(g => g.forEach(r => r.splice(col - 1, 1)));
+    this.ops.push('deleteColumn(' + colName(col) + ')');
+  }
   clear() { this.rows.forEach(r => r.fill('')); }
+  clearContents() { this.rows.forEach(r => r.fill('')); }
   setFrozenRows() {}
+  setColumnWidth() {}
+  // テスト用：見出しのセルの色とメモ
+  headerBg(header) { const c = this.colOf(header); return c > 0 ? this.meta[0][c - 1].bg : undefined; }
+  headerNote(header) { const c = this.colOf(header); return c > 0 ? this.meta[0][c - 1].note : undefined; }
   // テスト用：1行目の見出し（C列から）
   headers() { return this.rows[0].slice(2).filter(v => v !== ''); }
   colOf(header) { return this.rows[0].indexOf(header) + 1; }
@@ -111,6 +134,31 @@ class Range {
     return out;
   }
   getValue() { return this.getValues()[0][0]; }
+  _meta(k) {
+    this.sheet.ensure(this.row + this.nr - 1, this.col + this.nc - 1);
+    const out = [];
+    for (let r = 0; r < this.nr; r++) {
+      const row = [];
+      for (let c = 0; c < this.nc; c++) row.push(this.sheet.meta[this.row - 1 + r][this.col - 1 + c][k]);
+      out.push(row);
+    }
+    return out;
+  }
+  _setMeta(k, v) {
+    this.sheet.ensure(this.row + this.nr - 1, this.col + this.nc - 1);
+    for (let r = 0; r < this.nr; r++) for (let c = 0; c < this.nc; c++) this.sheet.meta[this.row - 1 + r][this.col - 1 + c][k] = v;
+    return this;
+  }
+  getBackgrounds() { return this._meta('bg'); }
+  getNotes() { return this._meta('note'); }
+  getNote() { return this._meta('note')[0][0]; }
+  setBackground(v) { return this._setMeta('bg', v === null ? '#ffffff' : v); }
+  setNote(v) { return this._setMeta('note', v === null ? '' : String(v)); }
+  clearContent() {
+    this.sheet.ensure(this.row + this.nr - 1, this.col + this.nc - 1);
+    for (let r = 0; r < this.nr; r++) for (let c = 0; c < this.nc; c++) this.sheet.rows[this.row - 1 + r][this.col - 1 + c] = '';
+    return this;
+  }
   setValues(vals) {
     if (vals.length !== this.nr || vals[0].length !== this.nc) throw new Error('setValues の大きさが範囲と違う');
     this.sheet.ensure(this.row + this.nr - 1, this.col + this.nc - 1);
@@ -130,7 +178,12 @@ class Spreadsheet {
   constructor(sheets) { this.sheets = sheets; }
   getSheetByName(n) { return this.sheets.find(s => s.name === n) || null; }
   getSheets() { return this.sheets; }
-  insertSheet(n) { const s = new Sheet(n, [['']], 1); this.sheets.push(s); return s; }
+  // strictSize のときは本物と同じく 1000行・26列で作り、範囲がシートの外ならエラーにする
+  insertSheet(n) {
+    const s = this.strictSize ? new Sheet(n, [new Array(26).fill('')], 1000) : new Sheet(n, [['']], 1);
+    s.strict = !!this.strictSize;
+    this.sheets.push(s); return s;
+  }
   deleteSheet(s) { this.sheets = this.sheets.filter(x => x !== s); }
 }
 
@@ -161,9 +214,11 @@ function summarySheet(site, list, today) {
     ['菌床投入日の新しい順　／　B列 担当者名・I列 自社ロット は手入力　／　予定量 660g/菌床'],
     ['拠点', '担当者名', '栽培開始日', '栽培終了日/栽培日', '栽培日数', '号機', '栽培開始月', '栽培終了月', '自社ロット', '菌床数'],
   ];
-  list.forEach(([名, 開始, 終了]) => {
+  // 4つ目（省略可）は H列「栽培終了月」の値。省略すると、終了日があればその月の1日の日付（表示は「2026/11」）、無ければ空
+  list.forEach(([名, 開始, 終了, 終了月]) => {
     const s = d(開始), e = 終了 ? d(終了) : new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    rows.push([site, '', s, e, Math.round((e - s) / 86400000), 名, '', '', '', 2520]);
+    const h = 終了月 !== undefined ? 終了月 : (終了 ? new Date(e.getFullYear(), e.getMonth(), 1) : '');
+    rows.push([site, '', s, e, Math.round((e - s) / 86400000), 名, new Date(s.getFullYear(), s.getMonth(), 1), h, '', 2520]);
   });
   return new Sheet('号機別サマリー', rows, rows.length);
 }
@@ -233,6 +288,24 @@ function load(files, env) {
       },
     },
     記録: msg => logs.push(String(msg)),
+    PropertiesService: {
+      getScriptProperties() {
+        env.props = env.props || {};
+        return {
+          getProperty: k => (k in env.props ? env.props[k] : null),
+          setProperty: (k, v) => { env.props[k] = String(v); },
+          deleteProperty: k => { delete env.props[k]; },
+        };
+      },
+    },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'test@example.com' }) },
+    HtmlService: {
+      createHtmlOutput(html) {
+        return { html, getContent() { return html; }, setTitle() { return this; }, addMetaTag() { return this; } };
+      },
+    },
+    ContentService: { createTextOutput: s => ({ getContent: () => s }) },
   };
   vm.createContext(ctx);
   files.forEach(f => vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) }));
