@@ -474,14 +474,21 @@ const GUNMA_STOCK_FORECAST = {};
   {
     const page = await setupPage(browser, { query: '?site=' + encodeURIComponent('群馬'), actualDateOverride: new Date(2026, 9, 25) });
     await waitStable(page, '[data-harvest-actual="M"]');
-    // 実績日を変更前(10/27)のモックでは10/25の行が無いため、変更前は実績が「－」になる
+    // 収穫実績は実績日を含む14日分の平均（2026-12-22 に変更）。モックは10/25の行だけなので、
+    // 変更前(10/27)は 10/14〜10/27 の中の10/25の1日分が平均になる（以前は10/27の1日分だけを見て「－」だった）
+    const periodText = p => p.evaluate(() => document.querySelector('#table2 [data-harvest-actual-period]').textContent + '・' + document.querySelector('#table2 [data-harvest-actual-days]').textContent);
     const before = await text(page, '[data-harvest-actual="M"]');
-    check('実績日変更前(10/27指定だがモックは10/25のみ)はM実績が「－」', before === '－', before);
+    check('実績日変更前(10/27指定・モックは10/25のみ)はM実績が10/14〜10/27の1日分の平均(66.3)', before === fmt(GUNMA_ACTUAL.M) && (await periodText(page)) === '10/14〜10/27・1日分', [before, await periodText(page)]);
     await page.fill('#harvestRefDateInput', '2026-10-25');
     await page.dispatchEvent('#harvestRefDateInput', 'change');
     await waitStable(page, '[data-harvest-actual="M"]');
     const after = await text(page, '[data-harvest-actual="M"]');
-    check('実績日を2026-10-25に変更すると、その日の実績(66.3)に描き直される', after === fmt(GUNMA_ACTUAL.M), after);
+    check('実績日を2026-10-25に変更すると、10/12〜10/25の14日分に描き直される(66.3・1日分)', after === fmt(GUNMA_ACTUAL.M) && (await periodText(page)) === '10/12〜10/25・1日分', [after, await periodText(page)]);
+    await page.fill('#harvestRefDateInput', '2026-10-24');
+    await page.dispatchEvent('#harvestRefDateInput', 'change');
+    await waitStable(page, '[data-harvest-actual="M"]');
+    const after24 = await text(page, '[data-harvest-actual="M"]');
+    check('実績日を2026-10-24に変更すると、10/25が期間(10/11〜10/24)から外れてM実績が「－」・0日分', after24 === '－' && (await periodText(page)) === '10/11〜10/24・0日分', [after24, await periodText(page)]);
     await page.close();
   }
 
