@@ -6632,7 +6632,42 @@ function tempLineDatasetFrozen(c) {
   };
 }
 
+// 同じ線(データセット)の点が複数あるとき、カーソルの横位置(px)に一番近い点だけを残す。
+// items は { datasetIndex, element: { x } } の形(Chart.js の当たり判定の結果)。並びは元の順を保つ
+function tempNearestPerDataset(items, cursorX) {
+  const best = new Map();
+  items.forEach(it => {
+    const d = Math.abs(it.element.x - cursorX);
+    const cur = best.get(it.datasetIndex);
+    if (!cur || d < cur.d) best.set(it.datasetIndex, { it, d });
+  });
+  return items.filter(it => best.get(it.datasetIndex)?.it === it);
+}
+
+// 吹き出しの見出しに使う点：カーソルの横位置に一番近い点(同じ距離なら先の方)
+function tempTitleItem(items, cursorX) {
+  let best = null, bestD = Infinity;
+  items.forEach(it => {
+    const d = Math.abs(it.element.x - cursorX);
+    if (d < bestD) { best = it; bestD = d; }
+  });
+  return best;
+}
+
+// 温度分析専用の当たり判定。横幅が狭いと同じ線の隣り合う時刻(1時間ごと)が同じ位置に重なり、
+// 'x'モードだと1本の線から2行出てしまうため、'x'モードで集めた点を線ごとに1つ(一番近い点)にしぼる
+function tempEnsureInteractionMode() {
+  const modes = Chart.Interaction.modes;
+  if (modes.tempNearestPerDataset) return;
+  modes.tempNearestPerDataset = (chart, e, options, useFinalPosition) => {
+    const pos = Chart.helpers.getRelativePosition(e, chart);
+    chart.$tempCursorX = pos.x;
+    return tempNearestPerDataset(modes.x(chart, e, options, useFinalPosition), pos.x);
+  };
+}
+
 function tempChartConfig(items, frozen = false) {
+  tempEnsureInteractionMode();
   const datasets = items.map(c => (frozen ? tempLineDatasetFrozen(c) : tempLineDataset(c))).filter(d => d.data.length);
   return {
     type: 'line',
@@ -6640,15 +6675,20 @@ function tempChartConfig(items, frozen = false) {
     options: {
       responsive: true, maintainAspectRatio: false,
       // 'index'は配列上の位置で揃えてしまい、コンテナごとにデータ数が違うとx位置がずれる。
-      // 実際のx座標(栽培日数)が一致する点だけを集める'x'モードを使う。
-      interaction: { mode: 'x', intersect: false },
+      // 実際のx座標(栽培日数)が一致する点だけを集める'x'モードを元に、線ごとに一番近い点1つにしぼる。
+      interaction: { mode: 'tempNearestPerDataset', intersect: false },
       plugins: {
         legend: { labels: { color: '#8892a4', font: { size: 10 }, boxWidth: 12 } },
         tooltip: {
           ...tooltipDefaults,
           itemSort: (a, b) => b.parsed.y - a.parsed.y,
           callbacks: {
-            title: ctx => ctx.length ? tempFormatDayHour(ctx[0].parsed.x) : '',
+            title: ctx => {
+              if (!ctx.length) return '';
+              const cx = ctx[0].chart.$tempCursorX;
+              const it = cx == null ? ctx[0] : tempTitleItem(ctx, cx);
+              return tempFormatDayHour(it.parsed.x);
+            },
             label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}℃`,
           },
         },
