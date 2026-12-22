@@ -177,6 +177,8 @@
 
   /* ---------- Harvest actual column highlight (matches today-col) ---------- */
   .actual-col{ font-weight:700; }
+  /* 収穫予測の「収穫実績（14日平均）」の見出し：期間と数えた日数を小さく添える（列の幅は変えないので縦に並べる） */
+  thead th .actual-sub{ display:block; font-size:10px; font-weight:500; line-height:1.25; color:var(--ink-soft); }
 
   /* ---------- Panels ---------- */
   .panel{
@@ -609,7 +611,7 @@
         <thead>
           <tr>
             <th class="sticky-1">サイズ</th>
-            <th class="actual-col">収穫実績</th>
+            <th class="actual-col">収穫実績<span class="actual-sub">（14日平均）</span><span class="actual-sub" data-harvest-actual-period>－</span><span class="actual-sub" data-harvest-actual-days></span></th>
             <th class="ratio-col">収穫比率</th>
             <th class="dcol today-col" data-offset="0"></th>
           </tr>
@@ -666,7 +668,7 @@
           <thead>
             <tr>
               <th class="sticky-1">サイズ</th>
-              <th class="actual-col">収穫実績</th>
+              <th class="actual-col">収穫実績<span class="actual-sub">（14日平均）</span><span class="actual-sub" data-harvest-actual-period>－</span><span class="actual-sub" data-harvest-actual-days></span></th>
               <th class="ratio-col">収穫比率</th>
               <th class="dcol today-col" data-offset="0"></th>
             </tr>
@@ -714,7 +716,7 @@
         <span class="harvest-ratio-warn" id="harvestRatioWarn" role="alert"></span>
         <button type="button" class="harvest-ratio-reset" id="harvestRatioReset">収穫比率を元に戻す</button>
       </div>
-      <div class="note harvest-input-note" id="harvestDetailNote">収穫見込は直近工数計画の収穫見込と共通です。他の画面で変更した場合は再読み込みで反映されます。／<span class="harvest-manual">青字</span>＝手入力の見込で計算／収穫比率（M・L・2L・袋）は整数（%）で入力でき、4つの合計が100のとき保存して計算に使います（空欄のときは前日の収穫実績の比率）<span id="harvestDetailSaveStatus"></span></div>
+      <div class="note harvest-input-note" id="harvestDetailNote">収穫見込は直近工数計画の収穫見込と共通です。他の画面で変更した場合は再読み込みで反映されます。／<span class="harvest-manual">青字</span>＝手入力の見込で計算／収穫比率（M・L・2L・袋）は整数（%）で入力でき、4つの合計が100のとき保存して計算に使います（空欄のときは14日平均の収穫実績の比率）<span id="harvestDetailSaveStatus"></span></div>
     </details>
   </section>
 
@@ -1879,12 +1881,29 @@ window.ShipmentStockFaint = {
     return any ? sum : null;
   }
 
-  // 実績日1日分のM/L/2L/袋の収穫実績を取得する。「DB共有」ファイルの「URL_収穫管理表」
+  // 収穫実績は、実績日を含めてさかのぼった14日分（実績日が 12/21 なら 12/8〜12/21）のサイズ別の平均にする
+  var HARVEST_ACTUAL_DAYS = 14;
+
+  // 14日の期間（{from, to}）。to＝実績日
+  function harvestActualPeriod(date){
+    return {
+      from: new Date(date.getFullYear(), date.getMonth(), date.getDate() - (HARVEST_ACTUAL_DAYS - 1)),
+      to: new Date(date.getFullYear(), date.getMonth(), date.getDate()),
+    };
+  }
+
+  // 14日分の M/L/2L/袋 の収穫実績の平均を取得する。「DB共有」ファイルの「URL_収穫管理表」
   // タブ（1行目＝見出し：A1「収穫管理表」・B1「いなべ」・C1「群馬」・D1「南丹」）から、
-  // 見出しがharvestUrlColumn（拠点名）の列（列位置は固定しない）で、実績日の年月に
-  // 対応する外部スプレッドシートIDを引き、その「収獲目標値」シートからA列が実績日と
-  // 一致する行のサイズ列（findHarvestSizeCols()で見出しから特定）を読む
+  // 見出しがharvestUrlColumn（拠点名）の列（列位置は固定しない）で、各日の年月に
+  // 対応する外部スプレッドシートIDを引き、その「収獲目標値」シートからA列がその日と
+  // 一致する行のサイズ列（findHarvestSizeCols()で見出しから特定）を読む。
+  // ・期間が月をまたぐときは両方の月のシートを読む。同じシート（ID＋gid）は1回だけ読み、そこから日ごとに取り出す
+  // ・平均は収穫のあった日だけで出す。サイズ4つの合計が0、行が無い、値が「－」（空欄）の日は数えない
+  // ・サイズごとの平均＝数えた日のそのサイズの合計 ÷ 数えた日数
+  // 返す：{ M, L, 2L, 袋, days（数えた日数）, from, to }。収穫のあった日が1日も無ければ値はすべてnull
   async function fetchHarvestActual(date, harvestUrlColumn){
+    var period = harvestActualPeriod(date);
+    var empty = { 'M': null, 'L': null, '2L': null, '袋': null, days: 0, from: period.from, to: period.to };
     try {
       var urlJson = await fetchCsvSheet(DB_SHARE_SHEET_ID, HARVEST_URL_SHEET_GID);
       var rows = (urlJson.table && urlJson.table.rows) || [];
@@ -1895,39 +1914,73 @@ window.ShipmentStockFaint = {
           if (headerRow[h] && String(headerRow[h].v).trim() === harvestUrlColumn) { siteCol = h; break; }
         }
       }
-      var targetSheetId = null;
-      var targetGid = HARVEST_TARGET_GID;
-      if (siteCol !== -1) {
+      if (siteCol === -1) return empty;
+      // その日の年月の行のURLから {id, gid}。無ければnull
+      function sourceOf(d){
         for (var i = 1; i < rows.length; i++) {
           var c = rows[i] && rows[i].c;
           if (!c) continue;
-          var d = gvizCellToDate(c[0]);
-          if (d && d.getFullYear() === date.getFullYear() && d.getMonth() === date.getMonth()) {
+          var md = gvizCellToDate(c[0]);
+          if (md && md.getFullYear() === d.getFullYear() && md.getMonth() === d.getMonth()) {
             var url = c[siteCol] && c[siteCol].v;
-            if (url) {
-              var m = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
-              if (m) targetSheetId = m[1];
-              var gidMatch = String(url).match(/gid=(\d+)/);
-              if (gidMatch) targetGid = gidMatch[1];
-            }
-            break;
+            if (!url) return null;
+            var m = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
+            if (!m) return null;
+            var gidMatch = String(url).match(/gid=(\d+)/);
+            return { id: m[1], gid: gidMatch ? gidMatch[1] : HARVEST_TARGET_GID };
           }
         }
+        return null;
       }
-      if (!targetSheetId) return null;
-      var targetJson = await fetchCsvSheet(targetSheetId, targetGid);
-      var rowIdx = findRowIndexByDate(targetJson, date);
-      if (rowIdx < 0) return null;
-      var sizeCols = findHarvestSizeCols(targetJson);
-      return {
-        'M': sumHarvestCols(targetJson, rowIdx, sizeCols['M']),
-        'L': sumHarvestCols(targetJson, rowIdx, sizeCols['L']),
-        '2L': sumHarvestCols(targetJson, rowIdx, sizeCols['2L']),
-        '袋': sumHarvestCols(targetJson, rowIdx, sizeCols['袋']),
-      };
+      var sheets = {};   // 「ID|gid」→ 読み込み（同じシートは1回だけ読む）
+      var days = [];
+      for (var k = 0; k < HARVEST_ACTUAL_DAYS; k++) {
+        var d = new Date(period.from.getFullYear(), period.from.getMonth(), period.from.getDate() + k);
+        var src = sourceOf(d);
+        if (!src) continue;
+        var key = src.id + '|' + src.gid;
+        if (!sheets[key]) {
+          sheets[key] = fetchCsvSheet(src.id, src.gid).then(function(json){
+            return { json: json, cols: findHarvestSizeCols(json) };
+          }).catch(function(){ return null; });
+        }
+        days.push({ date: d, key: key });
+      }
+      var sizes = ['M', 'L', '2L', '袋'];
+      var sum = { 'M': 0, 'L': 0, '2L': 0, '袋': 0 }, count = 0;
+      for (var j = 0; j < days.length; j++) {
+        var sheet = await sheets[days[j].key];
+        if (!sheet) continue;
+        var rowIdx = findRowIndexByDate(sheet.json, days[j].date);
+        if (rowIdx < 0) continue;
+        var v = {}, total = 0;
+        sizes.forEach(function(size){
+          v[size] = sumHarvestCols(sheet.json, rowIdx, sheet.cols[size]);
+          if (v[size] !== null) total += v[size];
+        });
+        if (!(total > 0)) continue;   // 収穫の無い日（合計0・「－」・空欄）は数えない
+        count++;
+        sizes.forEach(function(size){ sum[size] += v[size] || 0; });
+      }
+      if (!count) return empty;
+      var out = { days: count, from: period.from, to: period.to };
+      sizes.forEach(function(size){ out[size] = sum[size] / count; });
+      return out;
     } catch (e) {
       return null;
     }
+  }
+
+  // 「収穫実績（14日平均）」の見出しに期間と数えた日数を書く（本体・詳細の両方）。
+  // period が null なら期間も「－」、days が null なら日数は出さない
+  function setHarvestActualPeriodLabel(period, days){
+    var md = function(d){ return (d.getMonth() + 1) + '/' + d.getDate(); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-harvest-actual-period]'), function(el){
+      el.textContent = period ? md(period.from) + '〜' + md(period.to) : STOCK_DASH;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-harvest-actual-days]'), function(el){
+      el.textContent = (days === null || days === undefined) ? '' : days + '日分';
+    });
   }
 
   // DB共有「ファーム売上高・収穫量」タブ（json）の column 列（1行目の見出しで探す）から、
@@ -2604,6 +2657,7 @@ window.ShipmentStockFaint = {
   // 収穫予測（table2）は、SITE_DATAに設定が無い拠点では未対応。その拠点を選んでいるときは、
   // 他の拠点の数字を出さないよう、すべて「－」にして見出し近くに注記する
   function showHarvestForecastUnsupported(site){
+    setHarvestActualPeriodLabel(null, null);
     ['M', 'L', '2L', '袋'].forEach(function(size){
       var actualCell = document.querySelector('[data-harvest-actual="' + size + '"]');
       var ratioCell = document.querySelector('[data-harvest-ratio="' + size + '"]');
@@ -2630,9 +2684,9 @@ window.ShipmentStockFaint = {
     recomputeTotalRow(document.getElementById('table2'), [0, 1]);
   }
 
-  // table2（収穫予測パネル）のM/L/2L/袋を実データで算出する。実績日1日分の
-  // 収穫実績から各サイズの比率を求め、将来日（翌日〜18日後）は「転写」タブの
-  // 日別収穫合計予測値をその比率で按分する
+  // table2（収穫予測パネル）のM/L/2L/袋を実データで算出する。実績日を含む14日分の
+  // 収穫実績の平均（収穫のあった日だけで平均）から各サイズの比率を求め、将来日（基準日〜18日後）は
+  // 「転写」タブの日別収穫合計予測値をその比率で按分する
   var harvestForecastRequestToken = 0;
   window.updateHarvestForecast = async function(harvestDate, baseDate){
     // 実績日・基準日の変更で短時間に複数回呼ばれた場合に、後から完了した古い
@@ -2652,6 +2706,8 @@ window.ShipmentStockFaint = {
       var ratioJsonPromise = fetchGradeRatios().catch(function(){ return null; });
 
       var actual = await actualPromise;
+      if (isStale()) return;
+      setHarvestActualPeriodLabel(harvestActualPeriod(harvestDate), actual ? actual.days : null);
       var total = actual ? (actual['M'] || 0) + (actual['L'] || 0) + (actual['2L'] || 0) + (actual['袋'] || 0) : 0;
       var ratio = {};
       if (isStale()) return;
@@ -3880,7 +3936,7 @@ window.ShipmentStockFaint = {
     return true;
   }
 
-  // 「収穫比率を元に戻す」：入力を消し、保存した比率も消して、元の比率（前日の収穫実績から求めた比率）に戻す
+  // 「収穫比率を元に戻す」：入力を消し、保存した比率も消して、元の比率（14日平均の収穫実績から求めた比率）に戻す
   function resetRatio(){
     var ctx = currentRatioContext();
     if (!ctx) return;

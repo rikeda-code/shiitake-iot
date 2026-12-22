@@ -427,11 +427,16 @@ async function viewState(page) {
       tr.grade-row td, tr.grade-row th{ padding-top:3px !important; padding-bottom:3px !important; }` });
     await page.waitForTimeout(50);
     const oldM = await measure();
-    const ratios = [], inputRatios = [];
+    const ratios = [], inputRatios = [], tallHeads = [];
     nowM.forEach((t, ti) => t.rows.forEach((h, ri) => {
       const isInputRow = t.id === 'table2detail' && ri === t.rows.length - 1;
-      (isInputRow ? inputRatios : ratios).push({ id: t.id, ri, now: Math.round(h * 10) / 10, old: Math.round(oldM[ti].rows[ri] * 10) / 10, ratio: Math.round(h / oldM[ti].rows[ri] * 1000) / 1000 });
+      // 収穫予測（本体・詳細）の見出しの行は「収穫実績（14日平均）」に期間・日数を小さく添えて4行の高さになった（2026-12-22）。
+      // 行が高いので比（0.88〜0.92倍）では余白を詰めたかを見られない。詰めた量（px）が1行の見出しの行と同じかで確かめる
+      const isTallHead = (t.id === 'table2' || t.id === 'table2detail') && ri === 0;
+      (isInputRow ? inputRatios : isTallHead ? tallHeads : ratios).push({ id: t.id, ri, now: Math.round(h * 10) / 10, old: Math.round(oldM[ti].rows[ri] * 10) / 10, ratio: Math.round(h / oldM[ti].rows[ri] * 1000) / 1000, cut: Math.round((oldM[ti].rows[ri] - h) * 10) / 10 });
     }));
+    const headCut = Math.round((oldM[0].rows[0] - nowM[0].rows[0]) * 10) / 10;   // table1 の見出しの行（1行）で詰めた量
+    check('収穫予測の見出しの行（4行の高さ）も、1行の見出しの行と同じ量（±0.3px）だけ詰めている', tallHeads.length === 2 && headCut > 1 && tallHeads.every(r => Math.abs(r.cut - headCut) <= 0.3), { headCut, tallHeads });
     console.log('    行の高さ（変更前→変更後, px）：' + nowM.map((t, ti) => t.id + '[' + t.rows.map((h, ri) => (Math.round(oldM[ti].rows[ri] * 10) / 10) + '→' + (Math.round(h * 10) / 10)).join(' ') + ']').join(' '));
     check('見出しの行・データの行とも、行の高さが変更前の約90%（0.88〜0.92倍）', ratios.every(r => r.ratio >= 0.88 && r.ratio <= 0.92), ratios.filter(r => r.ratio < 0.88 || r.ratio > 0.92));
     check('収穫予測の詳細の合計の行（入力欄）は縮み方が小さい（0.85〜0.95倍）', inputRatios.every(r => r.ratio >= 0.85 && r.ratio <= 0.95), inputRatios);
