@@ -323,6 +323,13 @@
   .stock tbody tr.site-breakdown-row:last-child td{ background:#f5f9f4; }
   .stock tbody tr.site-breakdown-row:last-child th{ background:#eef4ec; }
   table.hide-site-breakdown tr.site-breakdown-row{ display:none; }
+  /* ---------- 行の背景色（全体計＞サイズ計＞拠点の行。秀・優・2Lの内訳とその拠点の行はグレー） ----------
+     基準日の列（!important）・選んだセル（!important）はこれより上に出る */
+  .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:#f8f1e2; }
+  .harvest tbody tr.size-row td, .harvest tbody tr.size-row th{ background:#f8eed6; }
+  .stock tbody tr.size-row td, .stock tbody tr.size-row th{ background:#e9f1e7; }
+  table tbody tr.grade-row td, table tbody tr.grade-row th,
+  table tbody tr.grade-site-row td, table tbody tr.grade-site-row th{ background:#f4f4f2; }
   /* 3拠点：一部の拠点だけを足したマス（薄い色＋左上に小さく「2拠点」。title に足していない拠点） */
   table tbody td.partial-sum{ color:#b3a98f; }
   .stock tbody td.partial-sum.pos{ color:color-mix(in srgb, var(--green) 50%, transparent); }
@@ -350,9 +357,6 @@
     padding-top:1.9px;
     padding-bottom:1.9px;
   }
-  .harvest tr.grade-row td{ background:#fbf3e3; }
-  .sched tr.grade-row td{ background:#fbf7ee; }
-  .stock tr.grade-row td{ background:#eef4ec; }
   .sticky-1{ position:sticky; left:0; z-index:2; }
   .sticky-2{ position:sticky; left:96px; z-index:2; }
   /* 左の3列（サイズ・在庫や実績・比率）は横スクロールしても動かさない。背景は各行の色の
@@ -586,11 +590,11 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">M</th>
             <td data-stock-product="M">－</td><td data-stock-raw="M">－</td><td class="today-col" data-shipment="M" data-shipment-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">L</th>
             <td data-stock-product="L">－</td><td data-stock-raw="L">－</td><td class="today-col" data-shipment="L" data-shipment-offset="0">－</td>
           </tr>
@@ -602,7 +606,7 @@
             <th class="sticky-1">優</th>
             <td data-stock-product="優">－</td><td data-stock-raw="優">－</td><td class="today-col" data-shipment="優" data-shipment-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">2L</th>
             <td data-stock-product="2L">－</td><td data-stock-raw="2L">－</td><td class="today-col" data-shipment="2L" data-shipment-offset="0">－</td>
           </tr>
@@ -615,7 +619,7 @@
             <th class="sticky-1">3L</th>
             <td data-stock-product="sub3L">－</td><td data-stock-raw="sub3L">－</td><td class="today-col" data-shipment="sub3L" data-shipment-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">袋</th>
             <td data-stock-product="袋">－</td><td data-stock-raw="袋">－</td><td class="today-col" data-shipment="袋" data-shipment-offset="0">－</td>
           </tr>
@@ -662,12 +666,12 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">M</th>
             <td class="actual-col" data-harvest-actual="M">－</td><td class="ratio-col" data-harvest-ratio="M">－</td>
             <td class="today-col" data-harvest="M" data-harvest-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">L</th>
             <td class="actual-col" data-harvest-actual="L">－</td><td class="ratio-col" data-harvest-ratio="L">－</td>
             <td class="today-col" data-harvest="L" data-harvest-offset="0">－</td>
@@ -682,12 +686,12 @@
             <td class="actual-col" data-harvest-actual="優">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-harvest="優" data-harvest-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">2L</th>
             <td class="actual-col" data-harvest-actual="2L">－</td><td class="ratio-col" data-harvest-ratio="2L">－</td>
             <td class="today-col" data-harvest="2L" data-harvest-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">袋</th>
             <td class="actual-col" data-harvest-actual="袋">－</td><td class="ratio-col" data-harvest-ratio="袋">－</td>
             <td class="today-col" data-harvest="袋" data-harvest-offset="0">－</td>
@@ -719,12 +723,12 @@
             </tr>
           </thead>
           <tbody id="table2detailBody">
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">M</th>
               <td class="actual-col" data-harvest-detail-actual="M">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="M" aria-label="収穫比率 M（%）" value=""></td>
               <td class="today-col" data-harvest-detail="M" data-harvest-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">L</th>
               <td class="actual-col" data-harvest-detail-actual="L">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="L" aria-label="収穫比率 L（%）" value=""></td>
               <td class="today-col" data-harvest-detail="L" data-harvest-detail-offset="0">－</td>
@@ -739,12 +743,12 @@
               <td class="actual-col" data-harvest-detail-actual="優">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-harvest-detail="優" data-harvest-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">2L</th>
               <td class="actual-col" data-harvest-detail-actual="2L">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="2L" aria-label="収穫比率 2L（%）" value=""></td>
               <td class="today-col" data-harvest-detail="2L" data-harvest-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">袋</th>
               <td class="actual-col" data-harvest-detail-actual="袋">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="袋" aria-label="収穫比率 袋（%）" value=""></td>
               <td class="today-col" data-harvest-detail="袋" data-harvest-detail-offset="0">－</td>
@@ -788,12 +792,12 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">M</th>
             <td data-stock-forecast-actual="M">－</td><td class="ratio-col" data-stock-forecast-ratio="M">－</td>
             <td class="today-col" data-stock-forecast="M" data-stock-forecast-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">L</th>
             <td data-stock-forecast-actual="L">－</td><td class="ratio-col" data-stock-forecast-ratio="L">－</td>
             <td class="today-col" data-stock-forecast="L" data-stock-forecast-offset="0">－</td>
@@ -808,12 +812,12 @@
             <td data-stock-forecast-actual="優">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-stock-forecast="優" data-stock-forecast-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">2L</th>
             <td data-stock-forecast-actual="2L">－</td><td class="ratio-col" data-stock-forecast-ratio="2L">－</td>
             <td class="today-col" data-stock-forecast="2L" data-stock-forecast-offset="0">－</td>
           </tr>
-          <tr>
+          <tr class="size-row">
             <th class="sticky-1">袋</th>
             <td data-stock-forecast-actual="袋">－</td><td class="ratio-col" data-stock-forecast-ratio="袋">－</td>
             <td class="today-col" data-stock-forecast="袋" data-stock-forecast-offset="0">－</td>
@@ -845,12 +849,12 @@
             </tr>
           </thead>
           <tbody id="table3detailBody">
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">M</th>
               <td data-stock-detail-actual="M">－</td><td class="ratio-col" data-stock-detail-ratio="M">－</td>
               <td class="today-col" data-stock-detail="M" data-stock-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">L</th>
               <td data-stock-detail-actual="L">－</td><td class="ratio-col" data-stock-detail-ratio="L">－</td>
               <td class="today-col" data-stock-detail="L" data-stock-detail-offset="0">－</td>
@@ -865,12 +869,12 @@
               <td data-stock-detail-actual="優">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-stock-detail="優" data-stock-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">2L</th>
               <td data-stock-detail-actual="2L">－</td><td class="ratio-col" data-stock-detail-ratio="2L">－</td>
               <td class="today-col" data-stock-detail="2L" data-stock-detail-offset="0">－</td>
             </tr>
-            <tr>
+            <tr class="size-row">
               <th class="sticky-1">袋</th>
               <td data-stock-detail-actual="袋">－</td><td class="ratio-col" data-stock-detail-ratio="袋">－</td>
               <td class="today-col" data-stock-detail="袋" data-stock-detail-offset="0">－</td>
@@ -4842,7 +4846,8 @@ window.ShipmentStockFaint = {
   }
   function makeBreakdownRow(tr, site, cells){
     var row = document.createElement('tr');
-    row.className = 'site-breakdown-row';
+    // 秀・優・2Lの内訳の下の拠点の行は、その行と同じグレーにする（.grade-site-row）
+    row.className = 'site-breakdown-row' + (tr.classList.contains('grade-row') ? ' grade-site-row' : '');
     row.setAttribute('data-site-breakdown', site);
     row.setAttribute('data-row-label', rowLabel(tr));
     Array.prototype.forEach.call(tr.children, function(src, i){
