@@ -17,6 +17,9 @@
 //  ⑧ ?site=3拠点 で開く・3拠点 ⇄ いなべ の切り替えでURLと画面が変わる
 //  ⑨ 3拠点で基準日・実績日を変えると描き直す。セルの選択で、内訳の行を含むと「二重に数えています」が出る
 //  ⑩ 同じシートは1回だけ読む（3つの拠点の画面で使い回す）
+//  ⑪ 一部の拠点だけを足したマス（ふだん数字のある拠点が、そのマスだけ「－」）は薄い色・「2拠点」の印・title に足していない拠点名。
+//     いつも「－」の行（秀・優の南丹、2Lの内訳の3Lの群馬など）は印に入れない。収穫実績の日数は、3拠点とも同じなら「1日分」、
+//     違えば「いなべ1・群馬2・南丹1日分」
 // 実行：dashboard フォルダを 8812 番で配信してから
 //       node tests/shipment-plan/verify_shipment_plan_three_sites.js
 const { chromium } = require('playwright');
@@ -138,9 +141,12 @@ function buildStockUrlCsv() {
   const u = (id) => 'https://docs.google.com/spreadsheets/d/' + id + '/edit?gid=0#gid=0';
   return toCsvText([['出荷量', 'いなべ', '群馬', '南丹'], ['2025'], ['2026', u(INABE_STOCK_SHEET_ID), u(GUNMA_STOCK_SHEET_ID), u(NANTAN_STOCK_SHEET_ID)], ['2027']]);
 }
-function buildHarvestUrlCsv() {
+// opts.gunmaTwoDays：群馬だけ 10/31 にも収穫実績がある（10月の行に群馬の URL を置き、群馬の表に 10/31 の行を足す）
+// → 収穫実績の日数が いなべ1・群馬2・南丹1日分 と拠点で違う
+function buildHarvestUrlCsv(opts) {
   const u = (id) => 'https://docs.google.com/spreadsheets/d/' + id + '/edit?gid=' + HARVEST_TARGET_GID + '#gid=' + HARVEST_TARGET_GID;
-  return toCsvText([['収穫管理表', 'いなべ', '群馬', '南丹'], ['2026/10', '', '', ''], ['2026/11', u(INABE_HARVEST_SHEET_ID), u(GUNMA_HARVEST_SHEET_ID), u(NANTAN_HARVEST_SHEET_ID)]]);
+  const oct = opts && opts.gunmaTwoDays ? u(GUNMA_HARVEST_SHEET_ID) : '';
+  return toCsvText([['収穫管理表', 'いなべ', '群馬', '南丹'], ['2026/10', '', oct, ''], ['2026/11', u(INABE_HARVEST_SHEET_ID), u(GUNMA_HARVEST_SHEET_ID), u(NANTAN_HARVEST_SHEET_ID)]]);
 }
 function buildGradeRatioCsv() {
   return toCsvText([['パネル', '等級', '比率'], ['収穫予測', '秀', 40], ['', '優', 60], ['在庫予測', '秀', 40], ['', '優', 60]]);
@@ -149,9 +155,11 @@ function buildGradeRatioCsv() {
 function buildInabeHarvestTargetCsv() {
   return toCsvText([['日付', 'M', 'L', '2L', '袋'], [dstr(2026, 11, 1), 100, 200, 50, 50]]);
 }
-function buildGunmaHarvestTargetCsv() {
-  return toCsvText([[], [], ['日付', '目標値', '収穫実績値', '秀M', '優M', '秀L', '優L', '秀2L', '優2L', '袋1', '袋2', '累積目標値'],
-    [dstr(2026, 11, 1), '', '', 66.3, 0, 206.35, 0, 248.65, 0, 157.75, 0, '']]);
+function buildGunmaHarvestTargetCsv(opts) {
+  const rows = [[], [], ['日付', '目標値', '収穫実績値', '秀M', '優M', '秀L', '優L', '秀2L', '優2L', '袋1', '袋2', '累積目標値']];
+  if (opts && opts.gunmaTwoDays) rows.push([dstr(2026, 10, 31), '', '', 60, 0, 200, 0, 240, 0, 150, 0, '']);
+  rows.push([dstr(2026, 11, 1), '', '', 66.3, 0, 206.35, 0, 248.65, 0, 157.75, 0, '']);
+  return toCsvText(rows);
 }
 function buildNantanHarvestTargetCsv() {
   return toCsvText([
@@ -209,10 +217,10 @@ function buildNantanRawOrderCsv() {
   return toCsvText([header, mk('秀', 'L', ['', 40, 6]), mk('優', 'L', ['', 20, 8])]);
 }
 
-function csvFor(url) {
+function csvFor(url, opts) {
   const has = (id, gid) => url.includes(id) && url.includes('gid=' + gid);
   if (has(DB_SHARE_SHEET_ID, STOCK_URL_SHEET_GID)) return buildStockUrlCsv();
-  if (has(DB_SHARE_SHEET_ID, HARVEST_URL_SHEET_GID)) return buildHarvestUrlCsv();
+  if (has(DB_SHARE_SHEET_ID, HARVEST_URL_SHEET_GID)) return buildHarvestUrlCsv(opts);
   if (has(DB_SHARE_SHEET_ID, GRADE_RATIO_SHEET_GID)) return buildGradeRatioCsv();
   if (has(INABE_STOCK_SHEET_ID, '0')) return buildSimpleStockCsv(INABE_STOCK);
   if (has(INABE_STOCK_SHEET_ID, INABE_ALLOCATION_GID)) return buildAllocationCsv();
@@ -221,7 +229,7 @@ function csvFor(url) {
   if (has(NANTAN_STOCK_SHEET_ID, '0')) return buildNantanStockCsv();
   if (has(NANTAN_STOCK_SHEET_ID, NANTAN_MASTER_GID)) return buildNantanMasterCsv();
   if (has(INABE_HARVEST_SHEET_ID, HARVEST_TARGET_GID)) return buildInabeHarvestTargetCsv();
-  if (has(GUNMA_HARVEST_SHEET_ID, HARVEST_TARGET_GID)) return buildGunmaHarvestTargetCsv();
+  if (has(GUNMA_HARVEST_SHEET_ID, HARVEST_TARGET_GID)) return buildGunmaHarvestTargetCsv(opts);
   if (has(NANTAN_HARVEST_SHEET_ID, HARVEST_TARGET_GID)) return buildNantanHarvestTargetCsv();
   if (has(INABE_DAILY_TOTAL_SHEET_ID, INABE_DAILY_TOTAL_GID)) return buildInabeDailyTotalCsv();
   if (has(GUNMA_DAILY_TOTAL_SHEET_ID, GUNMA_DAILY_TOTAL_GID)) return buildGunmaDailyTotalCsv();
@@ -268,7 +276,7 @@ async function setupPage(browser, query, opts) {
   await page.route('**/export**', async route => {
     const url = decodeURIComponent(route.request().url());
     log.csv[url] = (log.csv[url] || 0) + 1;
-    await route.fulfill({ status: 200, contentType: 'text/csv; charset=utf-8', body: csvFor(url) });
+    await route.fulfill({ status: 200, contentType: 'text/csv; charset=utf-8', body: csvFor(url, opts) });
   });
   await page.goto(PAGE_URL + query);
   await page.waitForSelector('#table1');
@@ -540,6 +548,65 @@ async function main() {
   }
   await page.close();
 
+  console.log('=== ⑪ 一部の拠点だけを足したマスの印（薄い色・「2拠点」・title） ===');
+  {
+    // 期待：その拠点の画面で、このマスが「－」で、同じ行のほかの日の列に数字がある拠点＝足していない拠点
+    const p3 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
+    await waitThreeSites(p3.page);
+    const marks = await p3.page.evaluate(ids => {
+      const o = {};
+      ids.forEach(id => {
+        o[id] = [...document.getElementById(id).tBodies[0].rows].filter(tr => !tr.hasAttribute('data-site-breakdown')).map(tr => [...tr.querySelectorAll('td')].map(td => ({
+          mark: td.getAttribute('data-partial-mark'), title: td.title, partial: td.classList.contains('partial-sum'), text: td.textContent.trim(),
+          after: getComputedStyle(td, '::after').content, color: getComputedStyle(td).color, left: td.classList.contains('fix-col-2') || td.classList.contains('fix-col-3'), ratio: td.classList.contains('ratio-col'),
+        })));
+      });
+      return o;
+    }, TABLES);
+    let nMarked = 0; const bad = [];
+    TABLES.forEach(id => {
+      marks[id].forEach((cells, i) => cells.forEach((c, ci) => {
+        if (c.ratio) return;
+        const siteTexts = SITES.map(s => perSite[s][id][i].cells[ci].text);
+        const summed = SITES.filter((s, k) => num(siteTexts[k]) !== null);
+        const missing = SITES.filter((s, k) => {
+          if (num(siteTexts[k]) !== null) return false;
+          const row = perSite[s][id][i].cells;
+          if (c.left) return perSite[s][id].every(r => num(r.cells[ci].text) === null);
+          return row.some((x, k2) => k2 !== ci && !cells[k2].left && !cells[k2].ratio && num(x.text) !== null);
+        });
+        const expMark = summed.length > 0 && missing.length > 0;
+        if (expMark) nMarked++;
+        const expTitle = expMark ? missing.join('・') + 'は－のため、' + summed.join('＋') + 'の合計' : '';
+        if (c.partial !== expMark || (expMark && (c.mark !== summed.length + '拠点' || c.title !== expTitle))) bad.push([id, i, ci, c.mark, c.title, expTitle]);
+      }));
+    });
+    check('印の付くマス（' + nMarked + '）・付かないマスが、拠点の画面の「－」と同じ決まり（印は「N拠点」、title は「◯は－のため、△＋□の合計」）', bad.length === 0 && nMarked > 0, bad.slice(0, 5));
+    const t2 = marks.table2;
+    const mRow = t2[0];
+    // 11/13〜11/15（ci 13〜15）：南丹の月のシートが11/12まで → 2拠点。11/16〜（ci 16〜）：群馬の転写も11/15まで → 1拠点
+    check('収穫予測 M の 11/13：「2拠点」・title「南丹は－のため、いなべ＋群馬の合計」', mRow[13].mark === '2拠点' && mRow[13].title === '南丹は－のため、いなべ＋群馬の合計', mRow[13]);
+    check('収穫予測 M の 11/16：「1拠点」・title「群馬・南丹は－のため、いなべの合計」', mRow[16].mark === '1拠点' && mRow[16].title === '群馬・南丹は－のため、いなべの合計', mRow[16]);
+    check('収穫予測 M の 11/12（3拠点とも数字）には印が無い', !mRow[12].partial && !mRow[12].mark && mRow[12].title === '', mRow[12]);
+    check('印のマスは文字が薄い色・左上に CSS で「2拠点」（マスの文字は数字だけ）', mRow[13].color !== mRow[12].color && mRow[13].after.includes('2拠点') && /^\d+(\.\d)?$/.test(mRow[13].text), mRow[13]);
+    const syu = t2.findIndex((r, i) => /^秀/.test(three.table2.filter(x => !x.bd)[i].th));
+    check('収穫予測の秀：南丹（いつも「－」）は title に入らない（11/13 は印なし、11/16 は「群馬は－のため、いなべの合計」）', !t2[syu][13].partial && t2[syu][16].title === '群馬は－のため、いなべの合計', [t2[syu][13], t2[syu][16]]);
+    const r3L = mainRows(three.table1).findIndex(r => r.label === '内訳3L');
+    check('在庫・出荷予定の2Lの内訳の3L：群馬（いつも「－」）は title に入らない', marks.table1[r3L].every(c => !c.title.includes('群馬')), marks.table1[r3L].map(c => c.title).filter(Boolean));
+    const t1syu = mainRows(three.table1).findIndex(r => /^秀/.test(r.th));
+    check('在庫・出荷予定の秀の生在庫（南丹はいつも「－」）には印が無い', !marks.table1[t1syu][1].partial, marks.table1[t1syu][1]);
+    const agg = await p3.page.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum'); return window.__test.parseSelectionCellNumber(td.textContent) === parseFloat(td.textContent); });
+    check('印のマスも、集計ではマスの数字として読める', agg);
+    const days = await p3.page.evaluate(() => [...document.querySelectorAll('[data-harvest-actual-days]')].map(e => e.textContent));
+    check('収穫実績の日数：3拠点とも同じとき「1日分」だけ（本体・詳細）', days.length === 2 && days.every(d => d === '1日分'), days);
+    await p3.page.close();
+    const p4 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { gunmaTwoDays: true });
+    await waitThreeSites(p4.page);
+    const days2 = await p4.page.evaluate(() => ({ days: [...document.querySelectorAll('[data-harvest-actual-days]')].map(e => e.textContent), period: document.querySelector('[data-harvest-actual-period]').textContent }));
+    check('収穫実績の日数：拠点で違うとき「いなべ1・群馬2・南丹1日分」（期間 10/19〜11/1 はそのまま）', days2.days.every(d => d === 'いなべ1・群馬2・南丹1日分') && days2.period === '10/19〜11/1', days2);
+    await p4.page.close();
+  }
+
   console.log('=== ⑤ 拠点が読めなかったとき（南丹の画面が開けない） ===');
   {
     const { page: p2, log: log2 } = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { failSite: '南丹' });
@@ -547,6 +614,8 @@ async function main() {
     const d = await dump(p2);
     const notes = await p2.evaluate(() => ['table1SiteNote', 'table2SiteNote', 'table3SiteNote'].map(id => { const e = document.getElementById(id); return e.hidden ? '' : e.textContent; }));
     check('3つのパネルの見出しに「南丹を読めなかったため2拠点の合計」', notes.every(n => n.includes('南丹を読めなかったため2拠点の合計')), notes);
+    const failTitles = await p2.evaluate(() => [...document.querySelectorAll('td.partial-sum')].map(td => td.title));
+    check('読めなかった南丹は、マスの印（title）には出さない（見出しの注意だけ）', failTitles.every(t => !t.includes('南丹')), failTitles.filter(t => t.includes('南丹')).slice(0, 3));
     const bad = [], sumBad = [];
     TABLES.forEach(id => {
       const all = d[id];

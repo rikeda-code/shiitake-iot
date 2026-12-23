@@ -323,6 +323,12 @@
   .stock tbody tr.site-breakdown-row:last-child td{ background:#f5f9f4; }
   .stock tbody tr.site-breakdown-row:last-child th{ background:#eef4ec; }
   table.hide-site-breakdown tr.site-breakdown-row{ display:none; }
+  /* 3拠点：一部の拠点だけを足したマス（薄い色＋左上に小さく「2拠点」。title に足していない拠点） */
+  table tbody td.partial-sum{ color:#b3a98f; }
+  .stock tbody td.partial-sum.pos{ color:color-mix(in srgb, var(--green) 50%, transparent); }
+  .stock tbody td.partial-sum.neg{ color:color-mix(in srgb, var(--red) 50%, transparent); }
+  table tbody td.partial-sum:not(.fix-col-2):not(.fix-col-3){ position:relative; }
+  table tbody td.partial-sum::after{ content:attr(data-partial-mark); position:absolute; left:2px; top:0; font-size:9px; line-height:1.2; font-weight:400; color:var(--ink-soft); pointer-events:none; }
   .breakdown-toggle{
     margin-left:10px; vertical-align:middle;
     font:inherit; font-size:12px; font-weight:500; padding:1px 9px;
@@ -495,6 +501,16 @@
     font-size:11.5px; line-height:1.3; cursor:pointer;
   }
   .agg-bar .agg-clear:hover{ background:rgba(255,255,255,.12); }
+  /* 選んだセルのコピー（ボタン・結果の知らせ） */
+  .agg-bar .agg-copy-msg{ font-weight:600; white-space:nowrap; font-size:12px; }
+  .agg-bar .agg-copy-msg.error{ color:#ffd479; }
+  .agg-bar .agg-copy{
+    margin-left:auto; padding:2px 10px; border-radius:6px;
+    border:1px solid rgba(255,255,255,.45); background:rgba(255,255,255,.14); color:#fff;
+    font-size:11.5px; line-height:1.3; cursor:pointer;
+  }
+  .agg-bar .agg-copy:hover{ background:rgba(255,255,255,.24); }
+  .agg-bar .agg-copy + .agg-clear{ margin-left:0; }
 
   @media (max-width:640px){
     /* 1行に収まらずボタン・注意表示が折り返して2行になる場合があるため、
@@ -4153,6 +4169,8 @@ window.ShipmentStockFaint = {
   <span class="agg-warn" id="aggWarnGrade" style="display:none;">秀・優はLの内訳のため、二重に数えています</span>
   <span class="agg-warn" id="aggWarn2L" style="display:none;">2L・3Lの行は2Lの内訳のため、二重に数えています</span>
   <span class="agg-warn" id="aggWarnSite" style="display:none;">拠点の内訳の行を含むため、二重に数えています</span>
+  <span class="agg-copy-msg" id="aggCopyMsg" role="status" hidden></span>
+  <button type="button" class="agg-copy" id="aggCopyBtn" title="選んだセルをコピーする（Ctrl+C／⌘+C でも）。スプレッドシートにそのまま貼れる形（行は改行・列はタブ）">コピー</button>
   <button type="button" class="agg-clear" id="aggClearBtn">選択を解除</button>
 </div>
 
@@ -4235,6 +4253,8 @@ window.ShipmentStockFaint = {
     for (var r = r0; r <= r1; r++) {
       var tr = a.tbody.children[r];
       if (!tr) continue;
+      // 隠れている行（3拠点の画面で「内訳を隠す」にした内訳の行）は選ばない
+      if (tr.getClientRects().length === 0) continue;
       for (var c = c0; c <= c1; c++) {
         var cell = tr.cells[c];
         if (cell && cell.classList.contains('selectable-cell')) out.push(cell);
@@ -4424,6 +4444,119 @@ window.ShipmentStockFaint = {
 
   document.getElementById('aggClearBtn').addEventListener('click', clearCellSelection);
 
+  /* ---------- 選んだセルのコピー（スプレッドシートに貼れる形：行は改行・列はタブ） ---------- */
+  // 1つのセルの、コピーする文字：数字はカンマを外す（マイナス・「%」はそのまま）、「－」は空欄。
+  // 入力欄のセルは入力欄の値。印・添え字（data-copy-ignore の要素、CSS で出す「2拠点」）は入れない
+  function copyTextOf(cell){
+    var input = cell.querySelector('input');
+    var t;
+    if (input) t = String(input.value || '');
+    else {
+      var clone = cell.cloneNode(true);
+      clone.querySelectorAll('[data-copy-ignore]').forEach(function(el){ el.parentNode.removeChild(el); });
+      t = clone.textContent;
+    }
+    t = t.replace(/\s+/g, ' ').trim();
+    if (t === DASH || t === '-' || t === '—') return '';
+    if (/^[+\-−－]?[\d,]*\.?\d+%?$/.test(t)) t = t.replace(/,/g, '');
+    return t;
+  }
+  function isRendered(tr){ return tr.getClientRects().length > 0; }
+  // 選んだセルから、コピーする表（TSV）を作る。選んだセルを含む一番小さい四角にし、選ばれていないセルは空欄
+  // （入力欄のセルは選べないため、四角の中にあれば入力欄の値を入れる）。別の表のセルも選んでいるときは、
+  // 表を上から順に縦に並べる（列は同じ位置）。隠れている行（内訳を隠した行）は、選んだセルが無ければ入れない
+  function buildSelectionTsv(cells){
+    var selected = new Set(cells);
+    var byTable = {};
+    var c0 = Infinity, c1 = -Infinity;
+    cells.forEach(function(cell){
+      var rc = cellRowCol(cell);
+      if (!rc) return;
+      var id = rc.table.id;
+      if (!byTable[id]) byTable[id] = { tbody: rc.tbody, r0: Infinity, r1: -Infinity };
+      byTable[id].r0 = Math.min(byTable[id].r0, rc.row);
+      byTable[id].r1 = Math.max(byTable[id].r1, rc.row);
+      c0 = Math.min(c0, rc.col); c1 = Math.max(c1, rc.col);
+    });
+    var lines = [];
+    SELECTABLE_TABLE_IDS.forEach(function(id){
+      var b = byTable[id];
+      if (!b) return;
+      for (var r = b.r0; r <= b.r1; r++) {
+        var tr = b.tbody.children[r];
+        if (!tr) continue;
+        var vals = [], anySelected = false;
+        for (var c = c0; c <= c1; c++) {
+          var cell = tr.cells[c];
+          if (cell && selected.has(cell)) { vals.push(copyTextOf(cell)); anySelected = true; }
+          else if (cell && cell.querySelector('input')) vals.push(copyTextOf(cell));
+          else vals.push('');
+        }
+        if (!anySelected && !isRendered(tr)) continue;
+        lines.push(vals.join('\t'));
+      }
+    });
+    return { text: lines.join('\n'), rows: lines.length, cols: lines.length ? c1 - c0 + 1 : 0 };
+  }
+
+  var copyMsgTimer = null;
+  function showCopyMessage(text, isError){
+    var el = document.getElementById('aggCopyMsg');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('error', !!isError);
+    el.hidden = false;
+    clearTimeout(copyMsgTimer);
+    copyMsgTimer = setTimeout(function(){ el.hidden = true; el.textContent = ''; }, 2000);
+  }
+  // クリップボードに書く。navigator.clipboard が使えないときは、見えない入力欄＋コピーのコマンドで書く
+  function writeClipboard(text){
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      var active = document.activeElement;
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (active && active.focus) { try { active.focus({ preventScroll: true }); } catch (e) {} }
+      return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(fallback);
+    }
+    return fallback();
+  }
+  function copySelection(){
+    var cells = Array.from(cellSelection);
+    if (!cells.length) return Promise.resolve(false);
+    var tsv = buildSelectionTsv(cells);
+    return writeClipboard(tsv.text).then(function(){
+      showCopyMessage('コピーしました（' + tsv.rows + '行×' + tsv.cols + '列）');
+      return true;
+    }, function(){
+      showCopyMessage('コピーできませんでした', true);
+      return false;
+    });
+  }
+  // 入力欄（日付・収穫見込・比率など）にカーソルがあるときは、ふつうのコピーのまま
+  function isEditingField(el){
+    if (!el || el === document.body) return false;
+    var tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+  document.addEventListener('keydown', function(e){
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (String(e.key).toLowerCase() !== 'c') return;
+    if (!cellSelection.size || isEditingField(document.activeElement)) return;
+    e.preventDefault();
+    copySelection();
+  });
+  document.getElementById('aggCopyBtn').addEventListener('click', function(){ copySelection(); });
+
   // 「詳細」を閉じたら、その詳細の表で選んでいたセルだけを選択から外す（他の表の選択は残す）
   ['harvestDetailSection', 'stockDetailSection'].forEach(function(id){
     var details = document.getElementById(id);
@@ -4457,6 +4590,8 @@ window.ShipmentStockFaint = {
   Object.assign(window.__test, {
     parseSelectionCellNumber: parseCellNumber,
     computeSelectionAggregation: computeSelectionAggregation,
+    buildSelectionTsv: buildSelectionTsv,
+    copySelection: copySelection,
     clearCellSelection: clearCellSelection,
     getCellSelection: function(){ return Array.from(cellSelection); },
   });
@@ -4657,6 +4792,7 @@ window.ShipmentStockFaint = {
   }
   function setCellValue(td, text, cls){
     VALUE_CLASSES.forEach(function(c){ td.classList.remove(c); });
+    clearPartialMark(td);
     var input = td.querySelector('input');
     if (input) {
       // 入力欄のマス（収穫見込・収穫比率）：入力はできないようにして、合計は薄い元の値として見せる
@@ -4671,6 +4807,32 @@ window.ShipmentStockFaint = {
     td.textContent = text;
     (cls || []).forEach(function(c){ td.classList.add(c); });
   }
+  // 一部の拠点だけを足したマスの印（薄い色・「2拠点」の添え字・title）。添え字は CSS（::after）で出すので、
+  // マスの文字（集計・コピー・幅合わせで読む）には入らない
+  function clearPartialMark(td){
+    if (!td.classList.contains('partial-sum')) return;
+    td.classList.remove('partial-sum');
+    td.removeAttribute('data-partial-mark');
+    td.removeAttribute('title');
+  }
+  function setPartialMark(td, summed, missing){
+    td.classList.add('partial-sum');
+    td.setAttribute('data-partial-mark', summed.length + '拠点');
+    td.title = missing.join('・') + 'は－のため、' + summed.join('＋') + 'の合計';
+  }
+  // 左の列（製品在庫・生在庫、収穫実績・在庫実績）かどうか
+  function isLeftCol(td){ return td.classList.contains('fix-col-2') || td.classList.contains('fix-col-3'); }
+  // その拠点の画面で、このマスが「ふだんは数字があるのに、ここだけ「－」」か。
+  //  ・日の列：同じ行のほかの日の列に数字がある
+  //  ・左の列：同じ列のどの行も「－」（その拠点の在庫・実績が読めなかった）
+  //  秀・優の南丹・2Lの内訳の3Lの群馬など、拠点の画面でいつも「－」の行・マスは当てはまらない
+  function missingUsual(siteRows, i, c, leftCol, dayCols){
+    var row = siteRows[i];
+    if (!row || parseNum(row.cells[c] && row.cells[c].text) !== null) return false;
+    if (!leftCol) return dayCols.some(function(k){ return k !== c && row.cells[k] && parseNum(row.cells[k].text) !== null; });
+    return siteRows.every(function(r){ return !r.cells[c] || parseNum(r.cells[c].text) === null; });
+  }
+
   function rowLabel(tr){
     if (tr.dataset && tr.dataset.rowLabel) return tr.dataset.rowLabel;
     var th = tr.querySelector('th');
@@ -4727,6 +4889,18 @@ window.ShipmentStockFaint = {
         // どの拠点も空欄のマス（収穫見込の入力欄の、期間の外など）は空欄のまま
         var allBlank = texts.length > 0 && texts.every(function(t){ return t === ''; });
         setCellValue(td, allBlank ? '' : fmtKg(v, comma), cls);
+        // ふだん数字のある拠点がこのマスだけ「－」で、足せた拠点だけの合計になったとき：薄く・「2拠点」の印
+        if (v !== null) {
+          var dayCols = [];
+          Array.prototype.forEach.call(tds, function(x, k){ if (!isLeftCol(x) && !x.classList.contains('ratio-col')) dayCols.push(k); });
+          var summed = [], missing = [];
+          okList.forEach(function(r){
+            var row = bySite[r.site][i];
+            if (row && parseNum(row.cells[c] && row.cells[c].text) !== null) summed.push(r.site);
+            else if (missingUsual(bySite[r.site], i, c, isLeftCol(td), dayCols)) missing.push(r.site);
+          });
+          if (missing.length) setPartialMark(td, summed, missing);
+        }
         if (c === 0) actualSum[i] = v;
       });
     });
@@ -4762,6 +4936,18 @@ window.ShipmentStockFaint = {
       });
     });
     table.classList.toggle('hide-site-breakdown', !!hidden[TABLE_PANEL[id]]);
+  }
+
+  // 収穫実績の見出しの日数：3拠点とも同じなら「14日分」、違えば「いなべ14・群馬13・南丹14日分」（読めた拠点だけ）
+  function daysLabel(results, loadedSites){
+    var list = results.filter(function(r){ return r.ok && loadedSites.indexOf(r.site) >= 0; }).map(function(r){
+      var m = /(\d+)/.exec(r.snap.heads['data-harvest-actual-days'] || '');
+      return { site: r.site, days: m ? m[1] : null };
+    }).filter(function(x){ return x.days !== null; });
+    if (!list.length) return '';
+    var same = list.every(function(x){ return x.days === list[0].days; });
+    if (same) return list[0].days + '日分';
+    return list.map(function(x){ return x.site + x.days; }).join('・') + '日分';
   }
 
   function setNote(id, text){
@@ -4834,7 +5020,8 @@ window.ShipmentStockFaint = {
     var first = results.filter(function(r){ return r.ok; })[0];
     if (first) {
       Object.keys(first.snap.heads).forEach(function(a){
-        document.querySelectorAll('[' + a + ']').forEach(function(el){ el.textContent = first.snap.heads[a]; });
+        var text = a === 'data-harvest-actual-days' ? daysLabel(results, loadedByPanel[2]) : first.snap.heads[a];
+        document.querySelectorAll('[' + a + ']').forEach(function(el){ el.textContent = text; });
       });
       ['data-harvest-grade-label', 'data-stock-forecast-grade-label'].forEach(function(a){
         ['秀', '優'].forEach(function(g){
