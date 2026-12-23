@@ -323,6 +323,17 @@
   .stock tbody tr.site-breakdown-row:last-child td{ background:#f5f9f4; }
   .stock tbody tr.site-breakdown-row:last-child th{ background:#eef4ec; }
   table.hide-site-breakdown tr.site-breakdown-row{ display:none; }
+  /* 秀優・2L・3L のボタン（L・2L の行の見出しの中）。押すと秀・優の行／2Lの内訳の行（3拠点では下の拠点の行も）を隠す。
+     ボタンの文字は CSS（data-text）で出すので、見出しの文字（行の名前として読む）は「L」「2L」のまま */
+  body.hide-shuyu-rows tr.shuyu-row, body.hide-l2-rows tr.l2-row{ display:none; }
+  .row-toggle{
+    font:inherit; font-size:9px; font-weight:500; line-height:1.25; letter-spacing:0;
+    padding:0 2px; margin:0 3px 0 -7px; vertical-align:1px;
+    border:1px solid var(--line); border-radius:3px; background:#fff; color:var(--ink-soft); cursor:pointer;
+  }
+  .row-toggle::before{ content:attr(data-text); }
+  .row-toggle:hover{ background:var(--amber-soft); }
+  .row-toggle[aria-pressed="false"]{ background:var(--amber-soft); color:var(--brown-deep); }
   /* ---------- 行の背景色（全体計＞サイズ計＞拠点の行。秀・優・2Lの内訳とその拠点の行はグレー） ----------
      基準日の列（!important）・選んだセル（!important）はこれより上に出る */
   .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:#f8f1e2; }
@@ -595,27 +606,27 @@
             <td data-stock-product="M">－</td><td data-stock-raw="M">－</td><td class="today-col" data-shipment="M" data-shipment-offset="0">－</td>
           </tr>
           <tr class="size-row">
-            <th class="sticky-1">L</th>
+            <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th>
             <td data-stock-product="L">－</td><td data-stock-raw="L">－</td><td class="today-col" data-shipment="L" data-shipment-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1">秀</th>
             <td data-stock-product="秀">－</td><td data-stock-raw="秀">－</td><td class="today-col" data-shipment="秀" data-shipment-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1">優</th>
             <td data-stock-product="優">－</td><td data-stock-raw="優">－</td><td class="today-col" data-shipment="優" data-shipment-offset="0">－</td>
           </tr>
           <tr class="size-row">
-            <th class="sticky-1">2L</th>
+            <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="l2" aria-pressed="true" title="2L・3Lの行を隠す" data-text="2L・3L▾"></button>2L</th>
             <td data-stock-product="2L">－</td><td data-stock-raw="2L">－</td><td class="today-col" data-shipment="2L" data-shipment-offset="0">－</td>
           </tr>
           <!-- 2Lの内訳（2L・3L）。表示だけで、合計の行・在庫予測には使わない（.grade-rowは合計から除外） -->
-          <tr class="grade-row" data-row-label="内訳2L">
+          <tr class="grade-row l2-row" data-row-label="内訳2L">
             <th class="sticky-1">2L</th>
             <td data-stock-product="sub2L">－</td><td data-stock-raw="sub2L">－</td><td class="today-col" data-shipment="sub2L" data-shipment-offset="0">－</td>
           </tr>
-          <tr class="grade-row" data-row-label="内訳3L">
+          <tr class="grade-row l2-row" data-row-label="内訳3L">
             <th class="sticky-1">3L</th>
             <td data-stock-product="sub3L">－</td><td data-stock-raw="sub3L">－</td><td class="today-col" data-shipment="sub3L" data-shipment-offset="0">－</td>
           </tr>
@@ -672,16 +683,16 @@
             <td class="today-col" data-harvest="M" data-harvest-offset="0">－</td>
           </tr>
           <tr class="size-row">
-            <th class="sticky-1">L</th>
+            <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th>
             <td class="actual-col" data-harvest-actual="L">－</td><td class="ratio-col" data-harvest-ratio="L">－</td>
             <td class="today-col" data-harvest="L" data-harvest-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1" data-harvest-grade-label="秀">秀</th>
             <td class="actual-col" data-harvest-actual="秀">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-harvest="秀" data-harvest-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1" data-harvest-grade-label="優">優</th>
             <td class="actual-col" data-harvest-actual="優">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-harvest="優" data-harvest-offset="0">－</td>
@@ -729,16 +740,16 @@
               <td class="today-col" data-harvest-detail="M" data-harvest-detail-offset="0">－</td>
             </tr>
             <tr class="size-row">
-              <th class="sticky-1">L</th>
+              <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th>
               <td class="actual-col" data-harvest-detail-actual="L">－</td><td class="ratio-col ratio-input-col"><input class="ratio-input" type="text" inputmode="numeric" data-harvest-ratio-input="L" aria-label="収穫比率 L（%）" value=""></td>
               <td class="today-col" data-harvest-detail="L" data-harvest-detail-offset="0">－</td>
             </tr>
-            <tr class="grade-row">
+            <tr class="grade-row shuyu-row">
               <th class="sticky-1">秀</th>
               <td class="actual-col" data-harvest-detail-actual="秀">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-harvest-detail="秀" data-harvest-detail-offset="0">－</td>
             </tr>
-            <tr class="grade-row">
+            <tr class="grade-row shuyu-row">
               <th class="sticky-1">優</th>
               <td class="actual-col" data-harvest-detail-actual="優">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-harvest-detail="優" data-harvest-detail-offset="0">－</td>
@@ -798,16 +809,16 @@
             <td class="today-col" data-stock-forecast="M" data-stock-forecast-offset="0">－</td>
           </tr>
           <tr class="size-row">
-            <th class="sticky-1">L</th>
+            <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th>
             <td data-stock-forecast-actual="L">－</td><td class="ratio-col" data-stock-forecast-ratio="L">－</td>
             <td class="today-col" data-stock-forecast="L" data-stock-forecast-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1" data-stock-forecast-grade-label="秀">秀</th>
             <td data-stock-forecast-actual="秀">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-stock-forecast="秀" data-stock-forecast-offset="0">－</td>
           </tr>
-          <tr class="grade-row">
+          <tr class="grade-row shuyu-row">
             <th class="sticky-1" data-stock-forecast-grade-label="優">優</th>
             <td data-stock-forecast-actual="優">－</td><td class="ratio-col">－</td>
             <td class="today-col" data-stock-forecast="優" data-stock-forecast-offset="0">－</td>
@@ -855,16 +866,16 @@
               <td class="today-col" data-stock-detail="M" data-stock-detail-offset="0">－</td>
             </tr>
             <tr class="size-row">
-              <th class="sticky-1">L</th>
+              <th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th>
               <td data-stock-detail-actual="L">－</td><td class="ratio-col" data-stock-detail-ratio="L">－</td>
               <td class="today-col" data-stock-detail="L" data-stock-detail-offset="0">－</td>
             </tr>
-            <tr class="grade-row">
+            <tr class="grade-row shuyu-row">
               <th class="sticky-1">秀</th>
               <td data-stock-detail-actual="秀">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-stock-detail="秀" data-stock-detail-offset="0">－</td>
             </tr>
-            <tr class="grade-row">
+            <tr class="grade-row shuyu-row">
               <th class="sticky-1">優</th>
               <td data-stock-detail-actual="優">－</td><td class="ratio-col">－</td>
               <td class="today-col" data-stock-detail="優" data-stock-detail-offset="0">－</td>
@@ -4373,8 +4384,8 @@ window.ShipmentStockFaint = {
     var cell = e.target.closest && e.target.closest('.selectable-cell');
     if (!cell) {
       // 表の外のクリックで選択を解除する。ただし集計の帯と、「詳細」の開閉（summary）では
-      // 解除しない（詳細を開閉しても他の表の選択は残す）
-      if (!e.target.closest('.agg-bar') && !e.target.closest('summary')) clearCellSelection();
+      // 解除しない（詳細を開閉しても他の表の選択は残す）。秀優・2L・3L のボタンも解除しない（隠した行のマスだけ外す）
+      if (!e.target.closest('.agg-bar') && !e.target.closest('summary') && !e.target.closest('.row-toggle')) clearCellSelection();
       return;
     }
     e.preventDefault(); // ドラッグ中に文字列選択（青い反転）が起きないようにする
@@ -4560,6 +4571,17 @@ window.ShipmentStockFaint = {
     copySelection();
   });
   document.getElementById('aggCopyBtn').addEventListener('click', function(){ copySelection(); });
+
+  // 秀優・2L・3L のボタンで隠した行のマスを選択から外す（隠した行は合計・コピーに入れない）
+  window.__pruneHiddenSelection = function(){
+    var changed = false;
+    Array.from(cellSelection).forEach(function(c){
+      var tr = c.closest('tr');
+      if (tr && tr.getClientRects().length === 0) { cellSelection.delete(c); changed = true; }
+    });
+    if (lastAnchorCell && lastAnchorCell.closest('tr') && lastAnchorCell.closest('tr').getClientRects().length === 0) lastAnchorCell = null;
+    if (changed) updateSelectionVisuals();
+  };
 
   // 「詳細」を閉じたら、その詳細の表で選んでいたセルだけを選択から外す（他の表の選択は残す）
   ['harvestDetailSection', 'stockDetailSection'].forEach(function(id){
@@ -4848,6 +4870,8 @@ window.ShipmentStockFaint = {
     var row = document.createElement('tr');
     // 秀・優・2Lの内訳の下の拠点の行は、その行と同じグレーにする（.grade-site-row）
     row.className = 'site-breakdown-row' + (tr.classList.contains('grade-row') ? ' grade-site-row' : '');
+    // 秀優・2L・3L のボタンで一緒に隠すための印
+    ['shuyu-row', 'l2-row'].forEach(function(c){ if (tr.classList.contains(c)) row.classList.add(c); });
     row.setAttribute('data-site-breakdown', site);
     row.setAttribute('data-row-label', rowLabel(tr));
     Array.prototype.forEach.call(tr.children, function(src, i){
@@ -5122,6 +5146,50 @@ window.ShipmentStockFaint = {
     window.__threeSitesPendingRender = false;
     window.__shipmentPlanLastRender = refresh();
   }
+})();
+</script>
+<script>
+// ===================== 秀優・2L・3L のボタン（内訳の行をまとめて隠す／表示する） =====================
+// ・秀優：すべての表の秀・優の行（3拠点では下の拠点の行も）。2L・3L：在庫・出荷予定の2Lの内訳の行（同じく）
+// ・隠すかどうかは localStorage に覚える（読めないときは表示）。3拠点の計算に使う見えない枠（embed=3sites）では隠さない
+// ・隠した行のマスは選択から外す（合計・コピーに入れない）。表示に戻したら数字の幅を測り直す
+(function(){
+  var KINDS = {
+    shuyu: { key: 'shiitakeShipmentPlan.hideShuyuRows', bodyClass: 'hide-shuyu-rows', name: '秀優', what: '秀・優の行' },
+    l2:    { key: 'shiitakeShipmentPlan.hideL2Rows',    bodyClass: 'hide-l2-rows',    name: '2L・3L', what: '2L・3Lの行' }
+  };
+  var embedded = window.parent !== window && /[?&]embed=3sites(&|$)/.test(location.search);
+  function load(kind){
+    try { return window.localStorage.getItem(KINDS[kind].key) === '1'; } catch (e) { return false; }
+  }
+  function save(kind, hide){
+    try { window.localStorage.setItem(KINDS[kind].key, hide ? '1' : '0'); } catch (e) {}
+  }
+  function isHidden(kind){ return document.body.classList.contains(KINDS[kind].bodyClass); }
+  function apply(kind, hide){
+    var k = KINDS[kind];
+    document.body.classList.toggle(k.bodyClass, !!hide);
+    document.querySelectorAll('.row-toggle[data-row-toggle="' + kind + '"]').forEach(function(b){
+      b.setAttribute('data-text', k.name + (hide ? '▸' : '▾'));
+      b.setAttribute('aria-pressed', hide ? 'false' : 'true');
+      b.title = k.what + (hide ? 'を表示する' : 'を隠す');
+    });
+    if (hide && typeof window.__pruneHiddenSelection === 'function') window.__pruneHiddenSelection();
+    if (!hide && window.ShipmentFitNumbers) window.ShipmentFitNumbers.schedule();
+  }
+  document.querySelectorAll('.row-toggle').forEach(function(b){
+    b.addEventListener('click', function(ev){
+      ev.preventDefault();
+      ev.stopPropagation();
+      var kind = b.getAttribute('data-row-toggle');
+      var hide = !isHidden(kind);
+      apply(kind, hide);
+      save(kind, hide);
+    });
+  });
+  Object.keys(KINDS).forEach(function(kind){ apply(kind, embedded ? false : load(kind)); });
+  window.__test = window.__test || {};
+  window.__test.rowToggleApply = apply;
 })();
 </script>
 </body>
