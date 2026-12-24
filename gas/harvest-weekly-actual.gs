@@ -69,6 +69,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🔴収穫予実')
     .addItem('取込', 'hwaImport')
+    .addItem('最盛期の更新', 'hwrUpdate') // gas/harvest-rampup.gs
     .addToUi();
 }
 

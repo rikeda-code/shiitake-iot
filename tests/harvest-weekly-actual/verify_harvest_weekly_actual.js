@@ -25,8 +25,9 @@ const FROM_SOURCE = {
 {
   const env = makeEnv();
   env.context.onOpen();
-  check('1-1 メニュー「🔴収穫予実」に「取込」（hwaImport）がある',
-    env.menus.length === 1 && env.menus[0].name === '🔴収穫予実' && JSON.stringify(env.menus[0].items) === JSON.stringify([['取込', 'hwaImport']]), env.menus);
+  // 2026-12-24：「最盛期の更新」（gas/harvest-rampup.gs の hwrUpdate）を2つ目に足した
+  check('1-1 メニュー「🔴収穫予実」に「取込」（hwaImport）と「最盛期の更新」（hwrUpdate）がこの順にある',
+    env.menus.length === 1 && env.menus[0].name === '🔴収穫予実' && JSON.stringify(env.menus[0].items) === JSON.stringify([['取込', 'hwaImport'], ['最盛期の更新', 'hwrUpdate']]), env.menus);
 }
 
 // ── 2. 11/9・11/16・11/23 週が今の値と同じになる（11/29 日曜に押した場合）──
