@@ -16,6 +16,9 @@
  *   一部の日だけ読めないときは、その日だけ予備の値を使う
  * 実績：DB共有「号機別_収穫実績集計」（無ければ古い名前「URL_号機別_収穫実績集計」）で、拠点・今日の年の URL
  *   （空なら前の年）から各拠点の「担当号機収穫管理」を開き、「経過日×号機」タブを読む。
+ *   今日から59日前が前の年に入るとき（1月〜2月の終わりごろ）は、前の年のファイルも読んで足す。
+ *   同じ号機・同じ投入日が両方にあれば今日の年のファイルの分を使う。前の年のファイルが読めなくても止めず、
+ *   今日の年の分だけで作って、終わりの案内に「前の年のファイルを読めませんでした」と出す。
  *   上から10行の中で「号機」「菌床投入日」「菌床数」がある行を見出しとする（2026-12-24 に読み取った形では4行目）。
  *   日ごとの kg：見出し「日別kg(内部)」から右の60列（1日目〜60日目。上の「表示→」の切り替えで変わらない）。
  *     この見出しが無いときは「1日目」〜「60日目」の列を読む。ただしそのときは「表示→」の右が「1日の収穫量(kg)」のときだけ
@@ -100,6 +103,7 @@ function hwrUpdate() {
       const x = sites.sites[s];
       if (x.noBeds.length) notes.push(s + '：菌床数が無いので出していない号機 ' + x.noBeds.join('・'));
       if (x.full) notes.push(s + '：「' + HWR_SOURCE_TAB + '」が上限の' + HWR_SOURCE_MAX_UNITS + '台まで入っています。古い号機が抜けているかもしれません');
+      (x.notes || []).forEach(function (n) { notes.push(n); });
     });
     hwrWriteLog_(ss, '最盛期の更新：' + counts + '（目標：' + target.from + '）' + (notes.length ? '／' + notes.join('／') : ''));
     ui.alert('最盛期を更新しました（「' + HWR_SHEET_NAME + '」）\n' + counts + '\n目標：' + target.from +
@@ -180,13 +184,49 @@ function hwrReadSites_(today, target) {
       const url = row ? String(row[col] == null ? '' : row[col]).trim() : '';
       return (url.match(/\/d\/([a-zA-Z0-9_-]+)/) || [])[1] || '';
     };
-    const id = idOf(year) || idOf(year - 1);
+    const curId = idOf(year);
+    const prevId = idOf(year - 1);
+    const id = curId || prevId; // 今日の年の URL が空なら前の年のファイル
     if (!id) return { error: 'DB共有の「' + urlSheet.getName() + '」に、' + site + 'の ' + year + ' 年（または前の年）の URL がありません。何も変えていません' };
     const got = hwrReadSiteFile_(id, site, today, target);
     if (got.error) return { error: got.error };
+    got.notes = [];
+    // 60日前が前の年に入るとき（1月〜2月の終わりごろ）は、前の年のファイルも読む。
+    // 読めなくても止めず、今日の年の分だけで作る（案内に出す）
+    if (curId && prevId !== curId && hwrNeedPrevYear_(today)) {
+      const prev = prevId ? hwrReadSiteFile_(prevId, site, today, target) : { error: 'DB共有の「' + urlSheet.getName() + '」に ' + (year - 1) + ' 年の URL がありません' };
+      if (prev.error) {
+        got.notes.push(site + '：前の年（' + (year - 1) + '）のファイルを読めませんでした（' + prev.error.replace(/。?何も変えていません$/, '') + '）。今日の年のファイルの分だけで作りました');
+      } else {
+        hwrMergePrev_(got, prev);
+      }
+    }
     out[site] = got;
   }
   return { sites: out };
+}
+
+/** 今日から59日前（60日以内の号機の最初の投入日）が、前の年に入るか */
+function hwrNeedPrevYear_(today) {
+  return hwaAddDays_(today, -(HWR_DAYS - 1)).slice(0, 4) < today.slice(0, 4);
+}
+
+/**
+ * 前の年のファイルの号機を足す。同じ号機・同じ投入日が両方にあれば、今日の年のファイルの分を使う。
+ * 足したときは投入日の新しい順に並べ直す（同じ投入日は今日の年のファイル → 前の年のファイルの順）
+ */
+function hwrMergePrev_(got, prev) {
+  const key = function (u) { return u.unit + '|' + u.start; };
+  const have = {};
+  got.units.forEach(function (u) { have[key(u)] = true; });
+  const add = prev.units.filter(function (u) { return !have[key(u)]; });
+  prev.noBeds.forEach(function (n) { if (got.noBeds.indexOf(n) < 0) got.noBeds.push(n); });
+  got.full = got.full || prev.full;
+  if (!add.length) return;
+  const all = got.units.concat(add);
+  const order = all.map(function (u, i) { return { u: u, i: i }; });
+  order.sort(function (a, b) { return a.u.start === b.u.start ? a.i - b.i : (a.u.start < b.u.start ? 1 : -1); });
+  got.units = order.map(function (x) { return x.u; });
 }
 
 /** 担当号機収穫管理のファイル1つの「経過日×号機」から、60日以内の号機を読む */

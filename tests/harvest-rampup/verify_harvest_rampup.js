@@ -2,7 +2,7 @@
 // 実行：node tests/harvest-rampup/verify_harvest_rampup.js
 const fs = require('fs');
 const path = require('path');
-const { makeEnv, jst, REAL, ROW, TARGET_ROWS, SITES, UNIT_IDS, PREV_YEAR_IDS, TARGET_ID } = require('./mock');
+const { makeEnv, jst, REAL, ROW, TARGET_ROWS, SITES, UNIT_IDS, PREV_YEAR_IDS, Y2027_IDS, TARGET_ID } = require('./mock');
 
 let ok = 0; let ng = 0;
 function check(name, cond, detail) {
@@ -343,6 +343,78 @@ stops('10-4 ほかの人が動かしているときは止める', { lockBusy: tr
   const opened = [...new Set(e.opened)];
   check('10-6 開くのは DB共有・目標・3拠点のその年のファイルだけ', opened.length === 5 && opened.includes(TARGET_ID) && SITES.every((s) => opened.includes(UNIT_IDS[s])) &&
     !SITES.some((s) => opened.includes(PREV_YEAR_IDS[s])), opened.concat(ids));
+}
+
+// ── 11. 年の切り替わり（前の年のファイルも読む）──────────────────
+// 2027 年のファイルの号機（[号機, 投入日, ロット名, 菌床数, 廃棄日, 状態, 実効終了日, 表示日数, 日ごとの kg]）。
+// いなべ 39(12/19) は 2026 年のファイルにもある（2026 年のファイルでは 12/24 までの 6日分で 0kg、2027 年のファイルでは 23日分・毎日 10kg）
+const Y27 = {
+  'いなべ': [
+    ['37', '2027-01-08', '七河L3', 2520, '', '栽培中', '2027-01-10', 3, [0, 0, 5]],
+    ['3', '2027-01-05', '七河L3', 2520, '', '栽培中', '2027-01-10', 6, [1, 2, 3, 4, 5, 6]],
+    ['39', '2026-12-19', '七河L3', 2520, '', '栽培中', '2027-01-10', 23, Array(23).fill(10)],
+  ],
+  '群馬': [['3-1', '2027-01-06', '七河L3', 2520, '', '栽培中', '2027-01-10', 5, [0, 0, 0, 0, 8]]],
+  '南丹': [['1-1', '2027-01-07', '七河L3', 2520, '', '栽培中', '2027-01-10', 4, [0, 0, 0, 2]]],
+};
+const inWindow = (site, today) => REAL[site].rows.filter((r) => { const n = nthOf(r[ROW.start], today); return n >= 1 && n <= 60; });
+{
+  const e = makeEnv({ now: jst(2027, 1, 10, 9, 0), year2027: Y27 });
+  e.context.hwrUpdate();
+  const gg = grid(e);
+  const ina = compareRows(gg, 'いなべ').rows;
+  const prevIna = inWindow('いなべ', '2027-01-10').filter((r) => !(r[ROW.unit] === '39' && r[ROW.start] === '2026-12-19'));
+  check('11-1 1/10：2027 年のファイルと前の年（2026）のファイルの両方を開く', SITES.every((x) => e.opened.includes(Y2027_IDS[x]) && e.opened.includes(UNIT_IDS[x])));
+  check('11-2 1/10：前の年に投入した号機（11/12〜12/24 投入）も入る（いなべ ' + (3 + prevIna.length) + '台）',
+    ina.length === 3 + prevIna.length && prevIna.every((r) => ina.some((x) => x[0] === r[ROW.unit] && x[1] === r[ROW.start].replace(/-/g, '/'))) &&
+    !ina.some((x) => x[1] === '2026/11/11'), ina.map((x) => x[0] + ' ' + x[1]));
+  const st = sourceTable(gg, 'いなべ');
+  check('11-3 両方にある 39(12/19) は1つにまとめる（列も行も1つ）', st.head.filter((h) => h === '39(12/19)').length === 1 && ina.filter((x) => x[0] === '39' && x[1] === '2026/12/19').length === 1, st.head);
+  const c39 = st.col('39(12/19)');
+  check('11-4 まとめたときは新しい年（2027）のファイルの値を使う（23日目 ＝ 230kg×1000÷2520）', c39[23] === r1(230000 / 2520) && c39[24] === '', [c39[6], c39[23], c39[24]]);
+  check('11-5 並びは投入日の新しい順（1/8・1/5 の号機が先、同じ投入日は 2027 年のファイルが先）',
+    ina[0][0] === '37' && ina[0][1] === '2027/01/08' && ina[1][1] === '2027/01/05' && ina[2][0] === '39' && ina[2][1] === '2026/12/19' &&
+    ina.every((x, i) => i === 0 || ina[i - 1][1] >= x[1]), ina.slice(0, 5).map((x) => x[0] + ' ' + x[1]));
+  check('11-6 群馬・南丹も前の年の号機が入る', compareRows(gg, '群馬').rows.length === 1 + inWindow('群馬', '2027-01-10').length &&
+    compareRows(gg, '南丹').rows.length === 1 + inWindow('南丹', '2027-01-10').length);
+  const msg = e.alerts[e.alerts.length - 1].msg;
+  check('11-7 両方読めたときは「前の年のファイルを読めませんでした」と出さない', !msg.includes('前の年') && /^最盛期を更新しました/.test(msg), msg);
+}
+{
+  // 群馬：前の年（2026）のファイルに「経過日×号機」が無い。南丹：2026 の URL が無い → 止めずに今日の年の分だけで作る
+  const e = makeEnv({ now: jst(2027, 1, 10, 9, 0), year2027: Y27, dropTabIds: [UNIT_IDS['群馬']], drop2026Url: ['南丹'] });
+  e.context.hwrUpdate();
+  const gg = grid(e);
+  const msg = e.alerts[e.alerts.length - 1].msg;
+  check('11-8 前の年のファイルが読めなくても止めない（シートを作り、グラフ3つ）', !!gg.sh && gg.sh.charts.length === 3 && /^最盛期を更新しました/.test(msg), msg);
+  check('11-9 案内に「群馬：前の年（2026）のファイルを読めませんでした」（理由つき）',
+    /群馬：前の年（2026）のファイルを読めませんでした（.*「経過日×号機」シートが見つかりません.*）。今日の年のファイルの分だけで作りました/.test(msg), msg);
+  check('11-10 案内に「南丹：前の年（2026）のファイルを読めませんでした」（URL が無い）', /南丹：前の年（2026）のファイルを読めませんでした（.*2026 年の URL がありません）/.test(msg), msg);
+  check('11-11 読めた いなべ は案内に出さない', !/いなべ：前の年/.test(msg), msg);
+  check('11-12 群馬・南丹は今日の年のファイルの号機だけ。いなべは前の年の号機も入る',
+    compareRows(gg, '群馬').rows.map((x) => x[0]).join() === '3-1' && compareRows(gg, '南丹').rows.map((x) => x[0]).join() === '1-1' &&
+    compareRows(gg, 'いなべ').rows.length > 3);
+  const log = e.book.getSheetByName('実績取込ログ');
+  check('11-13 ログのメモにも残す', /群馬：前の年（2026）のファイルを読めませんでした/.test(log.cell(log.getLastRow(), 7).v), log.cell(log.getLastRow(), 7).v);
+}
+{
+  // 12/24：60日前（10/26）も同じ年 → 前の年（2025）のファイルは開かない
+  const e = makeEnv({ prevYearUrls: true });
+  e.context.hwrUpdate();
+  check('11-14 12/24：2025 の URL があっても前の年のファイルは開かない', !SITES.some((x) => e.opened.includes(PREV_YEAR_IDS[x])) && !e.alerts[e.alerts.length - 1].msg.includes('前の年'));
+  // 2/28：59日前は 2026/12/31 → 前の年も読む。3/1：59日前は 2027/1/1 → 読まない
+  const e2 = makeEnv({ now: jst(2027, 2, 28, 9, 0), year2027: Y27 });
+  e2.context.hwrUpdate();
+  check('11-15 2/28（59日前が 12/31）：前の年のファイルも開く', SITES.every((x) => e2.opened.includes(UNIT_IDS[x])));
+  const e3 = makeEnv({ now: jst(2027, 3, 1, 9, 0), year2027: Y27 });
+  e3.context.hwrUpdate();
+  check('11-16 3/1（59日前が 1/1）：前の年のファイルは開かない', !SITES.some((x) => e3.opened.includes(UNIT_IDS[x])) && SITES.every((x) => e3.opened.includes(Y2027_IDS[x])));
+  // 1/10 で 2027 の URL が空：今の決まりどおり前の年（2026）のファイルだけ。2025 は開かない・案内も出さない
+  const e4 = makeEnv({ now: jst(2027, 1, 10, 9, 0), prevYearUrls: true });
+  e4.context.hwrUpdate();
+  check('11-17 1/10 で今日の年の URL が空：前の年（2026）のファイルだけを使う（2025 は開かない。案内も出さない）',
+    SITES.every((x) => e4.opened.includes(UNIT_IDS[x])) && !SITES.some((x) => e4.opened.includes(PREV_YEAR_IDS[x])) &&
+    !e4.alerts[e4.alerts.length - 1].msg.includes('前の年') && compareRows(grid(e4), 'いなべ').rows.length === inWindow('いなべ', '2027-01-10').length);
 }
 
 console.log(`\n${ok} OK / ${ng} NG`);

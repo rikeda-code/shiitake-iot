@@ -150,6 +150,8 @@ const UNIT_IDS = {
   '南丹': '1bAdmTLPGtwn6JH6C16m2nzr3RJhZpgAuSMaVtIL1aRc',
 };
 const PREV_YEAR_IDS = { 'いなべ': 'PREV_INABE', '群馬': 'PREV_GUNMA', '南丹': 'PREV_NANTAN' };
+// 2027 年の担当号機収穫管理（opts.year2027 で中身を渡したときだけ、DB共有の 2027 の行に URL を入れる）
+const Y2027_IDS = { 'いなべ': 'Y2027_INABE', '群馬': 'Y2027_GUNMA', '南丹': 'Y2027_NANTAN' };
 // 号機の行：[号機, 菌床投入日, ロット名, 菌床数, 廃棄日, 状態, 実効終了日, 表示日数, 日ごとの kg（1日目〜。表示日数まで）]
 const ROW = { unit: 0, start: 1, lot: 2, beds: 3, discard: 4, state: 5, end: 6, shown: 7, daily: 8 };
 
@@ -173,7 +175,8 @@ function buildDb(log, opts) {
   [2025, 2026, 2027].forEach((y, i) => {
     u.put(2 + i, 1, { v: y });
     SITES.forEach((site, j) => {
-      if (y === 2026) u.put(2 + i, 2 + j, { v: 'https://docs.google.com/spreadsheets/d/' + UNIT_IDS[site] + '/edit?gid=378282486#gid=378282486' });
+      if (y === 2026 && !(opts.drop2026Url || []).includes(site)) u.put(2 + i, 2 + j, { v: 'https://docs.google.com/spreadsheets/d/' + UNIT_IDS[site] + '/edit?gid=378282486#gid=378282486' });
+      if (y === 2027 && opts.year2027 && opts.year2027[site]) u.put(2 + i, 2 + j, { v: 'https://docs.google.com/spreadsheets/d/' + Y2027_IDS[site] + '/edit?gid=1#gid=1' });
       if (y === 2025 && opts.prevYearUrls) u.put(2 + i, 2 + j, { v: 'https://docs.google.com/spreadsheets/d/' + PREV_YEAR_IDS[site] + '/edit' });
     });
   });
@@ -226,8 +229,9 @@ function buildUnitTab(ss, site, rows, opts) {
 function buildUnit(id, site, log, opts) {
   const ss = new Spreadsheet(id, '26/' + site + '担当号機収穫管理', log);
   ss.add('号機別サマリー', 220, 25);
-  const rows = ((opts.rows && opts.rows[site]) || REAL[site].rows).concat((opts.extraRows && opts.extraRows[site]) || []);
-  if (!(opts.dropTab && opts.dropTab[site])) buildUnitTab(ss, site, rows, opts);
+  const rows = id === Y2027_IDS[site] ? opts.year2027[site]
+    : ((opts.rows && opts.rows[site]) || REAL[site].rows).concat((opts.extraRows && opts.extraRows[site]) || []);
+  if (!(opts.dropTab && opts.dropTab[site]) && !(opts.dropTabIds || []).includes(id)) buildUnitTab(ss, site, rows, opts);
   ss.add('経過日×号機(旧)', 100, 30).put(1, 1, { v: '古い表' });
   ss.add('_取込_明細', 100, 23).put(1, 1, { v: '日付' });
   ss.add('_取込_台帳', 100, 15).put(1, 1, { v: '拠点' });
@@ -253,7 +257,8 @@ function buildBook(log, opts) {
 /**
  * 環境を作り、2つの GAS を読み込む。
  * opts: now(Date), lockBusy, targetFails, targetTab, targetRows, rows/extraRows {拠点: [...]}, view {拠点: 表示},
- *       dropDailyHead {拠点: true}, renameHead {拠点: {列: 見出し}}, dropTab {拠点: true}, tabName, noProgress, prevYearUrls
+ *       dropDailyHead {拠点: true}, renameHead {拠点: {列: 見出し}}, dropTab {拠点: true}, tabName, noProgress, prevYearUrls,
+ *       year2027 {拠点: 2027 年のファイルの号機の行}, drop2026Url [拠点], dropTabIds [ファイルの ID]
  */
 function makeEnv(opts = {}) {
   const log = [];
@@ -262,6 +267,7 @@ function makeEnv(opts = {}) {
   if (!opts.targetFails) files[TARGET_ID] = buildTargetFile(log, opts);
   SITES.forEach((site) => { files[UNIT_IDS[site]] = buildUnit(UNIT_IDS[site], site, log, opts); });
   SITES.forEach((site) => { files[PREV_YEAR_IDS[site]] = buildUnit(PREV_YEAR_IDS[site], site, log, opts); });
+  SITES.forEach((site) => { if (opts.year2027 && opts.year2027[site]) files[Y2027_IDS[site]] = buildUnit(Y2027_IDS[site], site, log, opts); });
   const opened = [];
   const alerts = [];
   const menus = [];
@@ -307,4 +313,4 @@ function makeEnv(opts = {}) {
   return { context, book, files, sources, opened, alerts, menus, log, lockReleased: () => lockReleased };
 }
 
-module.exports = { makeEnv, jst, colLetter, REAL, ROW, TARGET_ROWS, SITES, UNIT_IDS, PREV_YEAR_IDS, TARGET_ID, DB_ID };
+module.exports = { makeEnv, jst, colLetter, REAL, ROW, TARGET_ROWS, SITES, UNIT_IDS, PREV_YEAR_IDS, Y2027_IDS, TARGET_ID, DB_ID };
