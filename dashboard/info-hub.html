@@ -201,6 +201,14 @@ legend { padding: 0 6px; font-weight: 700; }
 /* 詳細のツール：ほかにも出ているパネル */
 .shown-in { font-size: 12px; color: var(--muted); }
 @media (hover: none) { .bizpick label { min-height: 40px; } }
+/* スクロールの決まり：内側の枠は端まで動かしても、外側（ページ・窓）を動かさない（スマホの指でも同じ）。
+   .fits（中身が全部入っていて動かせない枠。fitWatch が付ける）には付けない：付けると、その上ではホイールも指も何も動かせなくなるブラウザがある。
+   タブの並びは横だけ（縦は詳細の欄を動かす） */
+#detail.side:not(.fits), dialog, #listDlg .scroll, .bizpick .list:not(.fits), textarea:not(.fits) { overscroll-behavior: contain; }
+.tabs { overscroll-behavior-x: contain; }
+/* 窓を開いているあいだ（lockPage が付ける）：後ろの画面を動かさない。.bar はスクロールバーが出ていたとき（バーの幅を空けておき、横にずれないように） */
+html.dlg-lock { overflow: hidden; }
+html.dlg-lock.bar { scrollbar-gutter: stable; }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: calc(100vw - 32px); }
 #toast.bad { background: var(--danger); }
 #login { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 40; padding: 20px; }
@@ -497,6 +505,10 @@ function renderCards() {
 }
 
 function renderDetail() {
+  renderDetailBody();
+  $('detail').querySelectorAll('textarea').forEach(e => fitWatch.observe(e));
+}
+function renderDetailBody() {
   const b = D.businesses.find(x => x.id === S.sel);
   if (!b) { $('detail').innerHTML = '<div class="pane"><div class="empty">業務がありません</div></div>'; return; }
   const tabs = [['tools', 'ツール'], ['spec', '仕様'], ['history', '履歴'], ['memo', 'メモ']];
@@ -607,6 +619,27 @@ function paneMemo(b) {
 // 1つのツールを複数のパネルに出せるか：GAS が「ツール_業務」タブで動いていて（linkTab）、業務を複数受け取れる版（multiPanel）のとき。
 // そうでなければ、出すパネルは1つだけ選べる（レ点を付けると、ほかのレ点は外れる）
 const multiPanel = () => !!(D && D.linkTab && D.multiPanel);
+/* ---------- スクロール（内側の枠・窓を開いているあいだの後ろの画面） ---------- */
+// 中身が全部入っている枠に .fits を付ける（CSS の overscroll-behavior は、本当にスクロールできる枠だけに効かせる）。
+// 枠の大きさが変わったとき（見え始めたときも）と、文字を入れたときに見直す
+const markFit = el => el.classList.toggle('fits', el.scrollHeight <= el.clientHeight);
+const fitWatch = new ResizeObserver(es => es.forEach(e => markFit(e.target)));
+document.querySelectorAll('#detail, #bizPickList, #toolForm textarea').forEach(e => fitWatch.observe(e));
+document.addEventListener('input', ev => { if (ev.target.tagName === 'TEXTAREA') markFit(ev.target); });
+
+// 窓が1つでも開いていれば後ろの画面を止め、全部閉じたら元に戻す（スクロールの位置は開いたときのまま）。
+// 閉じたときは窓の close で呼ぶので、×・キャンセル・Esc・保存・削除のどの閉じ方でも戻る。
+// ツール一覧の上に開いた変更の窓を閉じたときは、一覧がまだ開いているので止めたまま
+let pageY = 0;
+function lockPage() {
+  const root = document.documentElement, on = !!document.querySelector('dialog[open]');
+  if (on === root.classList.contains('dlg-lock')) return;
+  if (on) { pageY = window.scrollY; root.classList.toggle('bar', window.innerWidth > root.clientWidth); }
+  root.classList.toggle('dlg-lock', on);
+  if (!on) { root.classList.remove('bar'); if (window.scrollY !== pageY) window.scrollTo(window.scrollX, pageY); }
+}
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', lockPage));
+
 // 窓の「出すパネル」：PK.before は変更の窓を開いたときに出ていたパネル（登録の窓では null）、PK.here は今開いているパネル
 const PK = { before: null, here: '', fromList: false };
 const pickedBiz = () => [...document.querySelectorAll('#bizPickList input:checked')].map(i => i.value);
@@ -663,6 +696,7 @@ function openToolDlg(toolId, opt) {
   $('toolDelBtn').hidden = !t;
   $('toolErr').textContent = '';
   $('toolDlg').showModal();
+  lockPage();
 }
 $('toolForm').addEventListener('submit', async ev => {
   ev.preventDefault();
@@ -915,6 +949,7 @@ function openList() {
     : 'GAS がまだ新しい版ではないので、ここでは ✓ の付け外しはできません（GAS の再デプロイが必要です）。ツール名を押すと「変更」の窓が開きます。';
   renderList();
   $('listDlg').showModal();
+  lockPage();
 }
 // シートのつながりで、そのマスが今（送っている分を足すと）出ているか
 const sheetHas = k => LS.inflight && LS.inflight.has(k) ? LS.inflight.get(k) : LS.sheetLinks.some(l => l.key === k);
