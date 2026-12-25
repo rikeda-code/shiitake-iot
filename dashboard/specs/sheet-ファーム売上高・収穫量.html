@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書：ファーム売上高・収穫量</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="wrap">
+<header class="spec-head">
+  <div class="kicker">ツールの仕様書</div>
+  <h1>2026年ファーム売上高・収穫量<span class="kind sheet">スプレッドシート</span></h1>
+  <dl class="meta">
+    <dt>種類</dt><dd>スプレッドシート（Google スプレッドシート）。リポジトリにはファイルが無いので、この仕様書は「シートを書き出して読んだ見出しと式」と「リポジトリのコード」から書いている</dd>
+    <dt>ソースの場所</dt><dd><code>sheet/<wbr>ファーム売上高・収穫量</code>（K_情報管理に登録した名前。リポジトリのファイルではない）</dd>
+    <dt>この仕様書を書いた日</dt><dd>2026-12-25（コードの版：main 78dda45）</dd>
+  </dl>
+  <p class="purpose">3拠点（いなべ・群馬・南丹）の、日ごとの出荷の目標・修正目標・実績と、収穫の見込・実績、在庫を月ごとにまとめるスプレッドシートです。在庫チェック・直近工数計画ダッシュボード・日々の過不足確認シートがここを読みます。</p>
+</header>
+
+<p class="warn">シートの形と式は 2026-12-25 に 12月のタブの実物を見て書きました。式が入っていない欄は「値」と書いています（手で打ったのか、ほかから値で貼ったのか、だれが入れるのかは、シートからもコードからも分からない）。</p>
+
+<nav class="toc">目次<ol>
+  <li><a href="#role">役割とファイルの分かれ方</a></li>
+  <li><a href="#tabs">タブの種類と名前</a></li>
+  <li><a href="#taimi">「◯月対見込」の形（12月）</a></li>
+  <li><a href="#site">拠点ごとの「売上高 ＆ 収穫量」の形（12月）</a></li>
+  <li><a href="#readers">このファイルを読んでいるもの</a></li>
+  <li><a href="#flow">取り込みの流れ</a></li>
+  <li><a href="#monthly">毎月やること・年が変わったとき</a></li>
+  <li><a href="#timing">反映・動くタイミング</a></li>
+  <li><a href="#notes">全体の注意点</a></li>
+</ol></nav>
+
+<section id="role">
+<h2>1. 役割とファイルの分かれ方</h2>
+<div class="tbl"><table><thead><tr><th>何を</th><th>中身</th></tr></thead><tbody>
+<tr><th>役割</th><td><ul><li>出荷：目標（月初の計画）・修正目標（MRP）・実績を、日ごと・拠点ごとに比べる</li><li>収穫：見込と実績を、日ごと・拠点ごとに比べる</li><li>在庫：未加工・製品の在庫と、廃棄・在庫日数を出す</li></ul></td></tr>
+<tr><th>ファイルの分かれ方</th><td>年ごとに1ファイル。このファイルは2026年（1月〜12月のタブがある）</td></tr>
+<tr><th>月の分かれ方</th><td>1か月に4タブ（対見込と、拠点ごとに1つずつ）</td></tr>
+<tr><th>場所の引き方</th><td>画面は、このファイルを直接ではなく、DB共有の「ファーム売上高・収穫量」タブ（gid 1551878149）に書いた月ごとの URL から探す（5章）</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="tabs">
+<h2>2. タブの種類と名前</h2>
+
+<h3>2-1. 月ごとの4つのタブ</h3>
+<div class="tbl"><table><thead><tr><th>タブの名前</th><th>中身</th><th>名前の書き方の違い</th><th>12月の gid</th></tr></thead><tbody>
+<tr><th>◯月対見込</th><td>3拠点の出荷の目標・修正目標・実績・見込（買取・市場・委託ごと）。下に拠点の間の移動の表</td><td>4月から。1〜3月は無い（かわりに「◯月週間MRP」）</td><td>2142588144</td></tr>
+<tr><th>いなべ◯月売上高 ＆ 収穫量</th><td>いなべの出荷・収穫・在庫</td><td>「＆」の前後に半角スペースがある。8月だけ、最後にもスペースがある</td><td>422395622</td></tr>
+<tr><th>群馬◯月売上高＆収穫量</th><td>群馬の出荷・収穫・在庫</td><td>「＆」の前後にスペースが無い</td><td>961170751</td></tr>
+<tr><th>南丹◯月売上高 ＆ 収穫量</th><td>南丹の出荷・収穫・在庫</td><td>「＆」の前後に半角スペースがある</td><td>1275227854</td></tr>
+</tbody></table></div>
+<p class="note">画面は gid で読むので、タブの名前のスペースの違いは画面には影響しない。</p>
+
+<h3>2-2. 古い月だけにあるタブ</h3>
+<p>どれもリポジトリの画面・GAS は読まない（DB共有の一覧に載っていない）。人が見るために使っているかは不明。</p>
+<div class="tbl"><table><thead><tr><th>タブ</th><th>中身</th><th>ファイルの中の式から参照されているか</th><th>今も使われているか</th></tr></thead><tbody>
+<tr><th>在庫見込（5月分）・6月在庫見込・7月在庫見込</th><td>拠点ごとの、在庫の実績と「前の日の在庫＋収穫見込−出荷見込」</td><td>されていない</td><td>不明。8月からは作られていない。「7月在庫見込」の式は6月のタブを指したまま</td></tr>
+<tr><th>在庫差異（5月分）・6月在庫差異・7月在庫差異</th><td>在庫の実績と、収穫・出荷の実績から計算した在庫（適正在庫）の差</td><td>されていない</td><td>不明。8月からは作られていない</td></tr>
+<tr><th>1月〜4月週間MRP</th><td>「対見込」の前の形（見込の列が無い）</td><td><ul><li>2月・3月：同じころの「週間MRP予実」から</li><li><span class="warn">4月：4〜10月の拠点ごとのタブの「出荷MRP」から（消すと壊れる）</span></li></ul></td><td>4月は古い月の表示に必要。ほかは不明</td></tr>
+<tr><th>1月〜4月週間MRP予実</th><td>出荷・収穫の、当初計画・MRP・実績を3拠点で並べた表</td><td>されていない</td><td>不明。5月からは作られていない</td></tr>
+<tr><th>3月週間MRP予実 のコピー・3月週間MRP予実 のコピー 1</th><td>「3月週間MRP予実」の写し</td><td>されていない</td><td>不明</td></tr>
+<tr><th>シート16</th><td>空（値も式も無い）</td><td>されていない</td><td>使われていないと思われる</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="taimi">
+<h2>3. 「◯月対見込」の形（12月）</h2>
+
+<h3>3-1. 行</h3>
+<div class="tbl"><table><thead><tr><th>行</th><th>中身</th><th>値か式か</th></tr></thead><tbody>
+<tr><th>1行目</th><td>拠点の名前（B列 いなべ・AH列 群馬・BN列 南丹）。ところどころに一部の日だけの合計がある</td><td>名前は値、合計は式</td></tr>
+<tr><th>2行目</th><td>見出し。いなべは「(い)」、群馬は「(ぐ)」、南丹は「(な)」が付く列が多いが、付いていない列もある</td><td>値</td></tr>
+<tr><th>3〜33行目</th><td>1日〜31日（A列が日付）</td><td>A3 だけ値。A4 からは「上の行＋1」の式</td></tr>
+<tr><th>合計の行</th><td>表の全部の列を足す「合計」の行は無い。月の合計は、累計の列の最後の日を見る</td><td>—</td></tr>
+<tr><th>34〜56行目（AM〜AW列）</th><td>当初計画・MRP・実績を拠点ごと・売り方ごとに比べる小さなまとめ</td><td>式。<span class="warn">25行目（23日）までの累計を指したままで、「2/23時点」などの文字も残っている</span></td></tr>
+<tr><th>107行目から（A〜P列）</th><td>拠点の間の移動の表（3-3）</td><td>値（J列の合計の一部だけ式）</td></tr>
+</tbody></table></div>
+
+<h3>3-2. 列（3〜33行目）</h3>
+<p>どの拠点も同じ並びで32列。「買取・市場・委託・合計」の4列ずつのまとまりが8つ並ぶ。</p>
+<div class="tbl"><table><thead><tr><th>まとまり</th><th>いなべ</th><th>群馬</th><th>南丹</th><th>値か式か</th></tr></thead><tbody>
+<tr><th>出荷目標</th><td>B〜E</td><td>AH〜AK</td><td>BN〜BQ</td><td>値（合計の列も値）</td></tr>
+<tr><th>出荷修正目標</th><td>F〜I</td><td>AL〜AO</td><td>BR〜BU</td><td>値（合計の列も値）</td></tr>
+<tr><th>出荷実績</th><td>J〜M</td><td>AP〜AS</td><td>BV〜BY</td><td>買取・市場・委託は IMPORTRANGE（販売予実抽出シート）、合計は式</td></tr>
+<tr><th>出荷目標の累計</th><td>N〜Q</td><td>AT〜AW</td><td>BZ〜CC</td><td>式</td></tr>
+<tr><th>修正目標の累計</th><td>R〜U</td><td>AX〜BA</td><td>CD〜CG</td><td>式</td></tr>
+<tr><th>出荷実績の累計</th><td>V〜Y</td><td>BB〜BE</td><td>CH〜CK</td><td>式。実績がある最後の日より後は空</td></tr>
+<tr><th>出荷見込</th><td>Z〜AC</td><td>BF〜BI</td><td>CL〜CO</td><td>値（合計の列も値）</td></tr>
+<tr><th>出荷見込の累計</th><td>AD〜AG</td><td>BJ〜BM</td><td>CP〜CS</td><td>式。実績がある日までは実績の累計、その後は出荷見込を足していく</td></tr>
+</tbody></table></div>
+
+<h3>3-3. 移動の表（107行目が見出し）</h3>
+<div class="tbl"><table><thead><tr><th>列</th><th>見出し</th><th>注意</th></tr></thead><tbody>
+<tr><th>A〜C</th><td>日付・出荷元拠点・出荷先拠点</td><td rowspan="4">在庫チェックが見出しの名前で読む（5章）。2026-12-25 の時点で、12月の表には値が無い</td></tr>
+<tr><th>D〜F</th><td>規格1・規格2・規格3</td></tr>
+<tr><th>G〜J</th><td>規格1重量(kg)・規格2重量(kg)・規格3重量(kg)・輸送数量合計 (kg)</td></tr>
+<tr><th>K〜P</th><td>規格1〜3加工状況・規格1〜3配送手段</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="site">
+<h2>4. 拠点ごとの「売上高 ＆ 収穫量」の形（12月）</h2>
+
+<h3>4-1. タブの中のまとまり</h3>
+<div class="tbl"><table><thead><tr><th>まとまり</th><th>いなべ</th><th>群馬</th><th>南丹</th></tr></thead><tbody>
+<tr><th>サイズ別の合計と比率（M・L・2L・袋）</th><td>L〜O列の1〜3行目</td><td>L〜O列の1〜3行目と、K〜N列の39〜41行目</td><td>K〜N列の1〜3行目と、K〜N列の39〜41行目</td></tr>
+<tr><th>上の表（出荷と収穫）の見出し</th><td>11行目</td><td>5行目</td><td>4行目</td></tr>
+<tr><th>上の表の1日〜31日</th><td>12〜42行目</td><td>6〜36行目</td><td>5〜35行目</td></tr>
+<tr><th>下の表（在庫）の見出し</th><td>52行目</td><td>44行目</td><td>42行目</td></tr>
+<tr><th>下の表の1日〜31日</th><td>53〜83行目</td><td>45〜75行目</td><td>43〜73行目</td></tr>
+<tr><th>表の外の計算・メモ</th><td>表のまわりに少し</td><td>76行目から下</td><td>74行目から下</td></tr>
+<tr><th>グラフ</th><td>8つ</td><td>8つ</td><td>8つ</td></tr>
+</tbody></table></div>
+
+<h3>4-2. サイズ別の合計と比率</h3>
+<div class="tbl"><table><thead><tr><th>行</th><th>中身</th><th>値か式か</th><th>注意</th></tr></thead><tbody>
+<tr><th>1行目（39行目）</th><td>サイズの名前</td><td>値</td><td></td></tr>
+<tr><th>2行目（40行目）</th><td>サイズ別の合計</td><td>値</td><td class="warn">9月〜12月のタブで同じ値のまま。その月の合計ではない</td></tr>
+<tr><th>3行目（41行目）</th><td>比率（サイズの合計 ÷ 4サイズの合計）</td><td>式</td><td>南丹は合計が K〜N列にあるのに、割る方の式は L〜O列を足している（M が入らない）</td></tr>
+</tbody></table></div>
+
+<h3>4-3. 上の表（出荷と収穫）の列</h3>
+<div class="tbl"><table><thead><tr><th>見出し</th><th>いなべ</th><th>群馬・南丹</th><th>値か式か</th><th>どこから</th></tr></thead><tbody>
+<tr><th>日付</th><td>AG</td><td>AE</td><td>1日だけ値、あとは式</td><td>上の行＋1</td></tr>
+<tr><th>出荷目標・出荷目標累計</th><td>AH・AI</td><td>AF・AG</td><td>式</td><td>同じ月の「対見込」の出荷目標の合計</td></tr>
+<tr><th>月初計画 M・L・2L・3L・袋</th><td>AJ〜AN</td><td>AH〜AL</td><td>値</td><td>分からない</td></tr>
+<tr><th>出荷MRP・出荷MRP累計</th><td>AO・AP</td><td>AM・AN</td><td>式</td><td>「対見込」の出荷修正目標の合計</td></tr>
+<tr><th>収穫月初・月初累計</th><td>AQ・AR</td><td>AO・AP</td><td>式</td><td>出荷目標に決まった割合（5%）を足したもの</td></tr>
+<tr><th>収穫見込</th><td>AS</td><td>AQ</td><td>値</td><td>分からない。<strong>南丹は2つの画面が読む（5章）</strong></td></tr>
+<tr><th>収穫見込累計</th><td>AT</td><td>AR</td><td>式</td><td>収穫見込</td></tr>
+<tr><th>出荷実績・出荷実績累計</th><td>AU・AV</td><td>AS・AT</td><td>式</td><td>「対見込」の出荷実績の合計</td></tr>
+<tr><th>収穫量（合計）</th><td>AW</td><td>AU</td><td>IMPORTRANGE</td><td>その月の収穫管理表</td></tr>
+<tr><th>収穫累計（合計）</th><td>AX</td><td>AV</td><td>式</td><td>収穫量（合計）</td></tr>
+<tr><th>秀M・優M・秀L・優L・秀2L・優2L・袋1・袋2</th><td>AY〜BF</td><td>AW〜BD</td><td>IMPORTRANGE</td><td>その月の収穫管理表。南丹は7列しか取り込まないので、袋2（BD）は空</td></tr>
+<tr><th>1+2回目達成率・収穫→出荷ロス・収穫前月比・出荷前月比</th><td>無い</td><td>群馬だけ CC〜CF</td><td>式</td><td>列がずれて別の列を指している。前月比は #REF!（4-5）</td></tr>
+</tbody></table></div>
+<p>月によって列の並びが違う。画面が見出しの名前で列を探しているのはこのため。</p>
+<div class="tbl"><table><thead><tr><th>月</th><th>上の表の違い</th></tr></thead><tbody>
+<tr><th>8月まで</th><td>「月初計画」の列が無い。サイズは M・L・2L・袋 の4列</td></tr>
+<tr><th>9月</th><td>「月初計画」の M・L・2L・袋 が増えた</td></tr>
+<tr><th>10月・11月</th><td>サイズが 秀・優 と 袋1・袋2 の8列になった</td></tr>
+<tr><th>12月</th><td>「月初計画」に 3L が増え、出荷MRP から右が1列ずつ右にずれた</td></tr>
+</tbody></table></div>
+
+<h3>4-4. 下の表（在庫）の列</h3>
+<div class="tbl"><table><thead><tr><th>見出し</th><th>いなべ</th><th>群馬</th><th>南丹</th><th>値か式か・どこから</th></tr></thead><tbody>
+<tr><th>日付</th><td>AG</td><td>AD</td><td>AD</td><td>式</td></tr>
+<tr><th>収穫量累計・出荷量累計・出荷量</th><td>AH〜AJ</td><td>AE〜AG</td><td>AE〜AG</td><td>式（上の表から）。群馬・南丹の収穫量累計は注意（4-5）</td></tr>
+<tr><th>サイズごとの生在庫・袋在庫・パック在庫・未加工在庫・製品在庫</th><td>AK〜AT</td><td>AH〜AQ</td><td>AH〜AP</td><td>IMPORTRANGE（拠点の椎茸在庫管理表）</td></tr>
+<tr><th>出荷場廃棄</th><td>AU</td><td>AR</td><td>AR</td><td>いなべは IMPORTRANGE（注意 4-5）、群馬・南丹は値</td></tr>
+<tr><th>出荷場規格外（群馬・南丹は「規格外」）</th><td>AV</td><td>AS</td><td>AS</td><td>式は無い。12月は空</td></tr>
+<tr><th>出荷量差異・在庫増減・廃棄・その他 と、それぞれの構成比</th><td>AX〜BE（AW はロス累計）</td><td>AT〜BB</td><td>AT〜BA</td><td>式</td></tr>
+<tr><th>合計在庫</th><td>BF</td><td>BC</td><td>BB</td><td>式（未加工在庫＋製品在庫）</td></tr>
+<tr><th>平均出荷量・在庫日数</th><td>BG・BH</td><td>BD・BE</td><td>BC・BD</td><td>式（出荷目標の平均で割る）</td></tr>
+<tr><th>前月の出荷量（いなべの見出しは「出荷実績」）</th><td>BI</td><td>BF</td><td>BE</td><td>式（前の月の拠点のタブの出荷実績）</td></tr>
+<tr><th>平均出荷量・在庫日数(実績)</th><td>BJ・BK</td><td>BG・BH</td><td>BF・BG</td><td>式（直近の出荷実績の平均で割る）</td></tr>
+<tr><th>前月末在庫（見出しの1行上）</th><td>AS51</td><td>AN43</td><td>AL41</td><td>式。<span class="warn">4月のタブを指したまま</span></td></tr>
+</tbody></table></div>
+
+<h3>4-5. 12月のタブで、式が合っていないように見えるところ</h3>
+<p>式を読んで見つけたもの。シートは直していない。意図した式かどうかは、シートの担当者に確かめる必要がある。</p>
+<div class="tbl"><table><thead><tr><th>場所</th><th>見つけたこと</th><th>影響</th></tr></thead><tbody>
+<tr><th>3拠点の前月末在庫</th><td>前の月ではなく、4月のタブのセルを指している</td><td>在庫増減・その他とその構成比</td></tr>
+<tr><th>群馬・南丹の下の表「収穫量累計」</th><td>上の表の「収穫累計（合計）」ではなく、その右の「秀M」の列を指している（11月も同じ）</td><td>出荷量差異・構成比</td></tr>
+<tr><th>いなべの「出荷場廃棄」</th><td>取り込み元が6月の収穫管理表のまま（6月〜12月のタブで同じ）。12月は数字が1日も入っていない</td><td>いなべの廃棄の構成比・在庫チェックのいなべの廃棄</td></tr>
+<tr><th>南丹の「在庫増減」</th><td>「未加工在庫」ではなく「袋在庫(製品)」から前月末在庫を引いている（いなべ・群馬は未加工在庫）</td><td>南丹の在庫増減・その他</td></tr>
+<tr><th>群馬の CC〜CF列</th><td>達成率・ロスは「秀M」など別の列を使っている。前月比は #REF!</td><td>この4列だけ</td></tr>
+<tr><th>群馬・南丹の表の下の計算</th><td>#REF! がある。10月の日付の文字も残っている</td><td>その計算だけ</td></tr>
+</tbody></table></div>
+<p class="note">在庫チェックが読む「出荷実績」「収穫量（合計）」「合計在庫」と、南丹の「収穫見込」は、上のずれの影響を受けない。</p>
+</section>
+
+<section id="readers">
+<h2>5. このファイルを読んでいるもの</h2>
+
+<h3>5-1. 画面</h3>
+<div class="tbl"><table><thead><tr><th>画面</th><th>どのタブ</th><th>どの欄</th><th>何に使う</th><th>探し方</th></tr></thead><tbody>
+<tr><th rowspan="3"><a href="stock-check.html">在庫チェック</a><br><code>dashboard/<wbr>stock-check.html</code></th><td>3拠点のタブの上の表</td><td>日付・出荷実績・収穫量（合計）</td><td>在庫の計算（日ごとの出荷と収穫）</td><td>見出しで探す（先頭20行以内）</td></tr>
+<tr><td>3拠点のタブの下の表</td><td>日付・合計在庫・出荷場廃棄・規格外（無ければ出荷場規格外）</td><td>実際の在庫と廃棄。前の月の最後の日の在庫は、始まりの在庫に使う</td><td>見出しで探す（「合計在庫」がある行）</td></tr>
+<tr><td>対見込</td><td>移動の表の 日付・出荷元拠点・出荷先拠点・規格1〜3とその重量・加工状況</td><td>拠点の間の移動。加工状況が「直接出荷」のものは在庫を動かさない</td><td>見出しで探す（「出荷元拠点」「出荷先拠点」がある行）</td></tr>
+<tr><th><a href="work-hours-forecast.html">直近工数計画ダッシュボード</a><br><code>dashboard/<wbr>work-hours-<wbr>forecast.html</code></th><td>南丹のタブの上の表</td><td>日付・収穫見込</td><td>南丹の収穫計画（kg）と、収穫の標準工数</td><td>見出しで探す（先頭10行以内）</td></tr>
+<tr><th><a href="shiitake-shipment-plan.html">椎茸 日々の過不足確認シート</a><br><code>dashboard/<wbr>shiitake-<wbr>shipment-<wbr>plan.html</code></th><td>南丹のタブの上の表</td><td>日付・収穫見込</td><td>南丹の収穫予測の、日ごとの合計</td><td>見出しで探す（先頭10行以内）</td></tr>
+</tbody></table></div>
+<ul class="points">
+<li>3つとも、列や行の番号では読んでいない。列を足しても、見出しの名前が同じなら読める。</li>
+<li>直近工数計画と過不足確認シートの、いなべ・群馬の収穫見込は、このファイルではなく別の収穫計画のファイルから読む。</li>
+<li>ビジネスKPI（<code>dashboard/<wbr>business-kpi.html</code>）は、このファイルを読まない。2026年10月の収穫量だけ、このファイルの値を手で写してある（コードのコメント）。</li>
+<li>リポジトリの GAS で、このファイルを読む・書くものは無い。</li>
+</ul>
+
+<h3>5-2. 場所の引き方（DB共有の「ファーム売上高・収穫量」タブ・gid 1551878149）</h3>
+<div class="tbl"><table><thead><tr><th>場所</th><th>中身</th><th>注意</th></tr></thead><tbody>
+<tr><th>1行目</th><td>見出し（対見込・いなべ・群馬・南丹）</td><td>画面は見出しの名前で列を探す</td></tr>
+<tr><th>A列</th><td>年月（「2026/12」の形）</td><td>2026/6 から 2026/12 まで登録済み。2027/1 は行だけあって URL が空（2026-12-25）</td></tr>
+<tr><th>ほかのセル</th><td>その月のタブの URL</td><td>URL からファイルの ID と gid を取り出す。gid が無い URL は「登録なし」になる</td></tr>
+</tbody></table></div>
+<div class="tbl"><table><thead><tr><th>画面</th><th>その月の URL が無いとき</th><th>DB共有が読めないとき（コードに書いた予備の一覧）</th></tr></thead><tbody>
+<tr><th>在庫チェック</th><td>その月は選べない。3拠点の URL がそろっていない月も「登録なし」。対見込だけ空なら、移動なしとして扱う</td><td>2026年6月〜11月</td></tr>
+<tr><th>直近工数計画・過不足確認シート</th><td>南丹のその月の収穫見込が出ない</td><td>2026年10月〜12月の南丹</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="flow">
+<h2>6. 取り込みの流れ</h2>
+
+<h3>6-1. 全体の流れ</h3>
+<div class="tbl"><table><thead><tr><th>数字</th><th>① もと</th><th>② 取り込み元のファイル</th><th>③ このファイル</th><th>④ 画面</th></tr></thead><tbody>
+<tr><th>出荷実績</th><td>販売管理など（何から・どうやって②に入るかは分からない。6-4）</td><td>→ 販売予実抽出シートの月のタブ</td><td>→ 対見込の出荷実績 → 拠点のタブの出荷実績</td><td>→ 在庫チェック</td></tr>
+<tr><th>収穫の実績</th><td>拠点の収穫の記録</td><td>→ ◯月の収穫管理表（拠点ごと）</td><td>→ 拠点のタブの収穫量（合計）・サイズ別</td><td>→ 在庫チェック</td></tr>
+<tr><th>在庫</th><td>拠点の在庫の記録</td><td>→ 椎茸在庫管理表（拠点ごと）</td><td>→ 拠点のタブの下の表 → 合計在庫</td><td>→ 在庫チェック</td></tr>
+<tr><th>収穫見込</th><td>分からない</td><td>（取り込みは無い）</td><td>拠点のタブに値で入っている</td><td>→ 直近工数計画・過不足確認シート（南丹だけ）</td></tr>
+<tr><th>出荷目標・修正目標・出荷見込</th><td>分からない</td><td>（取り込みは無い）</td><td>対見込に値で入っている → 拠点のタブ</td><td>（画面は読まない）</td></tr>
+<tr><th>拠点の間の移動</th><td>分からない</td><td>（取り込みは無い）</td><td>対見込の移動の表に値で入れる</td><td>→ 在庫チェック</td></tr>
+</tbody></table></div>
+
+<h3>6-2. 12月のタブの IMPORTRANGE（全部で13か所）</h3>
+<div class="tbl"><table><thead><tr><th>タブ</th><th>セル</th><th>取り込み元のファイル</th><th>ID の先頭</th><th>タブと範囲</th><th>何の数字か</th></tr></thead><tbody>
+<tr><th rowspan="3">12月対見込</th><td>J3</td><td rowspan="3">販売予実抽出シート</td><td rowspan="3">18zyC0…</td><td>2026.12 の AD4:AF34</td><td>いなべの出荷実績（買取・市場・委託）</td></tr>
+<tr><td>AP3</td><td>2026.12 の BI4:BK34</td><td>群馬の出荷実績（同じ）</td></tr>
+<tr><td>BV3</td><td>2026.12 の CN4:CP34</td><td>南丹の出荷実績（同じ）</td></tr>
+<tr><th rowspan="4">いなべ12月</th><td>AW12</td><td rowspan="2">12月いなべ収穫管理表</td><td rowspan="2">1eoaBM…</td><td>収獲目標値(合計) の C4:C34</td><td>収穫量（合計）</td></tr>
+<tr><td>AY12</td><td>収獲目標値(合計) の I4:P34</td><td>サイズ別の収穫量（秀M〜袋2）</td></tr>
+<tr><td>AK53</td><td>椎茸在庫管理表(いなべ)</td><td>1ecjNS…</td><td>椎茸在庫 の 1行目（日付）と 51〜60行目</td><td>生在庫・袋在庫・パック在庫・製品在庫</td></tr>
+<tr><td>AU53</td><td class="warn">6月いなべ収穫管理表</td><td>1Prstf…</td><td>収獲目標値 の H4:H34</td><td>出荷場廃棄（6月のファイルのまま）</td></tr>
+<tr><th rowspan="3">群馬12月</th><td>AU6</td><td rowspan="2">12月群馬収穫管理表</td><td rowspan="2">1BiptW…</td><td>収獲目標値(合計) の C4:C34</td><td>収穫量（合計）</td></tr>
+<tr><td>AW6</td><td>収獲目標値(合計) の I4:P34</td><td>サイズ別の収穫量（秀M〜袋2）</td></tr>
+<tr><td>AH45</td><td>椎茸在庫管理表(安中)</td><td>1aSu49…</td><td>椎茸在庫 の 1行目と、「生在庫」で始まる行から10行</td><td>生在庫・袋在庫・パック在庫・製品在庫</td></tr>
+<tr><th rowspan="3">南丹12月</th><td>AU5</td><td rowspan="2">12月南丹収穫管理表</td><td rowspan="2">1hLK_4…</td><td>収獲目標値(合計) の C4:C34</td><td>収穫量（合計）</td></tr>
+<tr><td>AW5</td><td>収獲目標値(合計) の J4:P34</td><td>サイズ別の収穫量（秀M〜袋1）</td></tr>
+<tr><td>AH43</td><td>椎茸在庫管理表(南丹)</td><td>1hjwEe…</td><td>椎茸在庫 の 1行目と、「製品在庫」で始まる行の前後の9行</td><td>生在庫・袋在庫・パック在庫・製品在庫</td></tr>
+</tbody></table></div>
+<ul class="points">
+<li>在庫の3か所は、式の中の日付（2026年12月1日〜31日）で日を絞っている。</li>
+<li>販売予実抽出シートの式の URL に付いている gid は9月のタブのものだが、範囲にタブの名前（2026.12）が書いてあるので、読むのは12月のタブ。</li>
+<li>いなべの在庫だけ、行を番号（51〜60行目）で決めている。在庫管理表に行を足すと、ずれるおそれがある。</li>
+</ul>
+
+<h3>6-3. 11月までのタブの取り込み元</h3>
+<div class="tbl"><table><thead><tr><th>数字</th><th>月</th><th>取り込み元</th></tr></thead><tbody>
+<tr><th rowspan="2">出荷実績</th><td>9月〜11月</td><td>販売予実抽出シートの「2026.9」〜「2026.11」タブ（列は12月と同じ）</td></tr>
+<tr><td>8月まで</td><td>拠点ごと・月ごとの「出荷・販売予実管理表」の「転写」タブ</td></tr>
+<tr><th rowspan="2">収穫の実績</th><td>10月・11月</td><td>その月の収穫管理表の「収獲目標値(合計)」タブ</td></tr>
+<tr><td>9月まで</td><td>その月の収穫管理表の「収獲目標値」タブ（1月〜4月は「総計」タブも）</td></tr>
+<tr><th rowspan="2">在庫</th><td>11月</td><td>椎茸在庫管理表の「椎茸在庫」タブ</td></tr>
+<tr><td>10月まで</td><td>椎茸在庫管理表や工程表の「転写」タブ</td></tr>
+</tbody></table></div>
+
+<h3>6-4. 販売予実抽出シートには、だれが書いているか</h3>
+<div class="tbl"><table><thead><tr><th>調べたこと</th><th>分かったこと</th></tr></thead><tbody>
+<tr><th>シートの中身</th><td>12月のタブの日ごとの数字は、式ではなく値（式は35行目の「合計」だけ）。月初計画・修正計画・受注計画・出荷実績が拠点ごとに並ぶ</td></tr>
+<tr><th>リポジトリの <code>gas/</code></th><td class="warn">販売予実抽出シートや、売上・出荷実績を書き込む GAS はリポジトリには無い</td></tr>
+<tr><th>自動で書かれている可能性</th><td>シートの「変更内容_20261118」タブに「動的ロジックに修正」とあり、外のプログラムが書いている可能性がある。Apps Script のトリガーで確かめる必要がある（確かめ方は9章）</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="monthly">
+<h2>7. 毎月やること・年が変わったとき</h2>
+
+<h3>7-1. 新しい月のタブを作るとき</h3>
+<p>前の月のタブをコピーして作る場合。コピーしても、式の中の月やファイルは自動では変わらない。</p>
+<div class="tbl"><table><thead><tr><th>順</th><th>やること</th><th>場所</th><th>しないとどうなるか</th></tr></thead><tbody>
+<tr><th>1</th><td>日付の1日目を、新しい月の1日に直す</td><td>対見込の A3、拠点のタブの上の表の1日目</td><td>日付が前の月のまま。画面はその月の日だけ使うので、数字が出ない</td></tr>
+<tr><th>2</th><td>IMPORTRANGE の月の名前（「2026.12」など）を直す。列の範囲は同じでよい（2027.1 のタブも同じ並び）</td><td>対見込の 出荷実績 3か所</td><td>前の月の出荷実績が出る</td></tr>
+<tr><th>3</th><td>収穫管理表の ID を、新しい月のファイルに直す</td><td>拠点のタブの収穫量（合計）とサイズ別 各2か所。いなべは出荷場廃棄も</td><td>前の月の収穫量が出る</td></tr>
+<tr><th>4</th><td>在庫の式の中の日付（月の初めと終わり）を直す</td><td>拠点のタブの下の表 各1か所</td><td>前の月の在庫が出る</td></tr>
+<tr><th>5</th><td>新しい月の「対見込」を見るように直す</td><td>拠点のタブの出荷目標・出荷MRP・出荷実績</td><td>前の月の目標・実績が出る</td></tr>
+<tr><th>6</th><td>前の月の拠点のタブを見るように直す。<span class="warn">12月は列がずれているので、出荷実績は いなべ AU列・群馬と南丹 AS列</span>（11月は AT列・AR列）</td><td>下の表の前月の出荷量、前月末在庫</td><td>在庫日数(実績)・在庫増減が合わない</td></tr>
+<tr><th>7</th><td>IMPORTRANGE のファイルが新しいときは「アクセスを許可」を押す</td><td>#REF! になったセル</td><td>取り込めない</td></tr>
+<tr><th>8</th><td>前の月の値（目標・見込・月初計画・廃棄・移動の表など）を消して、新しい月の値を入れる</td><td>「値」の欄（3章・4章）</td><td>前の月の値が残る</td></tr>
+<tr><th>9</th><td class="warn">DB共有の「ファーム売上高・収穫量」タブに、その月の行と4つのタブの URL（gid 付き）を足す</td><td>DB共有（gid 1551878149）</td><td>画面がその月を読めない</td></tr>
+</tbody></table></div>
+
+<h3>7-2. 年が変わったとき（2027年の新しいファイル）</h3>
+<ul class="points">
+<li class="warn">DB共有の「2027/1」の行には、2027年の新しいファイルのタブの URL を入れる。画面は URL のファイルを読むので、コードは直さなくてよい。</li>
+<li>2026/12 の行は消さない。在庫チェックが1月の始まりの在庫（12月の最後の日）に使う。</li>
+<li>新しいファイルも、画面から読める共有の設定（リンクを知っている人が見られる）にする。画面はログインせずに読む。</li>
+<li>1月のタブの「前の月」は別のファイルになる。前月の出荷量・前月末在庫は、同じファイルの中の参照では読めないので、IMPORTRANGE などに直す。</li>
+<li>IMPORTRANGE の月の名前は「2027.1」。販売予実抽出シートには「2027.1」のタブがもうある（2026-12-25）。</li>
+<li>画面の予備の一覧は2026年の月だけなので、DB共有が読めないときは2027年の月は出ない。</li>
+<li>新しいファイルを K_情報管理に登録する。形が変わったら、この仕様書も直す。</li>
+</ul>
+</section>
+
+<section id="timing">
+<h2>8. 反映・動くタイミング</h2>
+<div class="tbl"><table><thead><tr><th>きっかけ</th><th>このファイル</th><th>画面</th></tr></thead><tbody>
+<tr><th>取り込み元のファイルが変わる</th><td>IMPORTRANGE が自動で読み直す（少し時間がかかることがある）</td><td>次に読んだとき</td></tr>
+<tr><th>このファイルを手で直す</th><td>すぐ変わる</td><td>次に読んだとき（ページを開き直すと確実）</td></tr>
+<tr><th>DB共有に月の行を足す</th><td>—</td><td>ページを開き直したとき（開いている間は1回だけ読む）</td></tr>
+<tr><th>販売予実抽出シートの更新</th><td>更新されたあとに取り込む</td><td>いつ更新されるかは、リポジトリからは分からない（9章）</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="notes">
+<h2>9. 全体の注意点</h2>
+<ul class="points">
+<li>画面は見出しの名前で探している。次の文字を変えると、画面が読めなくなるおそれがある：
+  <ul><li>拠点のタブ：日付・出荷実績・収穫量（合計）・合計在庫・出荷場廃棄・規格外（出荷場規格外）・収穫見込</li>
+  <li>対見込の移動の表：日付・出荷元拠点・出荷先拠点・規格1〜3・規格1〜3重量(kg)・規格1〜3加工状況</li>
+  <li>DB共有：対見込・いなべ・群馬・南丹</li></ul></li>
+<li>上の表の見出しを下へずらしすぎない（南丹は先頭10行以内、ほかは20行以内で探す）。日付は「12/1」のように「月/日」で始まる見え方にしておく。</li>
+<li>画面は見出しで探すが、このファイルの中の式は列と行の番号で参照している。列を足したら、次の月の式（前の月を見る式）も確かめる（7-1 の6）。</li>
+<li>取り込み元（販売予実抽出シート・収穫管理表・いなべの在庫管理表）の列や行を足すと、IMPORTRANGE の範囲がずれるおそれがある。</li>
+<li>「4月週間MRP」と4月の拠点のタブは、ほかの月のタブの式が参照している。消さないこと。</li>
+<li>販売予実抽出シートを何が更新しているかの確かめ方（リポジトリには無い）：
+  <ul><li>販売予実抽出シートを開き、拡張機能 → Apps Script → 左の「トリガー」で、決まった時刻に動く関数があるかを見る</li>
+  <li>ファイル → 変更履歴 → 変更履歴を表示 で、だれが（どのアカウントが）何時ごろ書いているかを見る</li>
+  <li>トリガーはほかの人のものは中身が見えないことがある。また、別のファイルの Apps Script や外のプログラムが書いている場合は、このシートの Apps Script には出ない。そのときは変更履歴の時刻とアカウントから探す</li></ul></li>
+<li>式が合っていないように見えるところは 4-5 にまとめた。</li>
+</ul>
+</section>
+
+<footer>この仕様書は dashboard/specs/ にあります。シートの形やシートを読み書きするツールを直したときは、この仕様書も一緒に直します。<span class="note">ファイルの ID 1VtDcG…</span></footer>
+</div></body></html>
