@@ -417,7 +417,7 @@ async function main() {
   const gradeSite = await p3.evaluate(() => [...document.querySelectorAll('#table1 tr.grade-site-row')].map(tr => tr.dataset.rowLabel + '/' + tr.dataset.siteBreakdown));
   check('3拠点：秀・優とその拠点の行が同じグレー（行の印 grade-site-row が秀・優・内訳の下だけ）', gradeSite.length === 12 && gradeSite.every(s => /^(秀|優|内訳2L|内訳3L)\//.test(s)), gradeSite);
   const partial = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum, #table1 td.partial-sum'); return td ? getComputedStyle(td).color : null; });
-  check('3拠点：「2拠点」の薄い字の色は変わらない（#b3a98f）', partial === rgb('#b3a98f'), partial);
+  check('3拠点：一部の拠点だけの合計の薄い字の色は変わらない（#b3a98f）', partial === rgb('#b3a98f'), partial);
   // 選んだ色：グレーの拠点の行・サイズ計・拠点の行
   const gIdx = await p3.evaluate(() => [...document.getElementById('table1').tBodies[0].rows].findIndex(tr => tr.classList.contains('grade-site-row')));
   for (const [id, r, c] of [['table1', gIdx, 5], ['table1', 0, 5], ['table1', 1, 5], ['table3', 1, 4]]) {

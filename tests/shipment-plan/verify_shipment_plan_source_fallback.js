@@ -233,7 +233,8 @@ const fmt = v => v === '' || v === null ? '－' : Number(v).toFixed(1);
 const num = t => t === '－' ? null : Number(String(t).replace(/,/g, ''));
 const dayOf = o => addDays(baseline, o);
 const CHAINS = { order: ['受注計画', '修正計画', '月初計画'], revised: ['修正計画', '月初計画'], monthly: ['月初計画'] };
-const SHORT = { '受注計画': '受注', '修正計画': '修正', '月初計画': '月初' };
+const SHORT = { '受注計画': '受注', '修正計画': 'MRP', '月初計画': '月初' };
+const LABEL = { '受注計画': '受注計画', '修正計画': 'MRP修正計画', '月初計画': '月初計画' };
 // テスト側の決まり：その日に使う計画（全部空欄なら null）。drop＝{ 月: [見出しの無い計画] }
 function usedPlan(site, src, o, drop) {
   const d = dayOf(o), m = d.getMonth() + 1, day = d.getDate();
@@ -251,6 +252,17 @@ function expectShip(site, ver, o) {
   return { M: fmt(v('M')), L: fmt(v('L')), '袋': fmt(v('袋')), sub2L: fmt(l2), sub3L: fmt(l3), '2L': l2 === '' && l3 === '' ? '－' : fmt((Number(l2) || 0) + (Number(l3) || 0)) };
 }
 async function note(page) { return page.evaluate(() => { const e = document.getElementById('table1ShipmentNote'); return e.hidden ? '' : e.textContent; }); }
+// 3拠点の在庫・出荷予定の内訳の行：{ '拠点|行': [19日分の { text, mark, after, title }] }
+async function breakdownMarks(page) {
+  return page.evaluate(() => {
+    const o = {};
+    [...document.getElementById('table1').tBodies[0].rows].filter(r => r.hasAttribute('data-site-breakdown')).forEach(r => {
+      const tds = [...r.querySelectorAll('td')];
+      o[r.getAttribute('data-site-breakdown') + '|' + r.dataset.rowLabel] = tds.slice(tds.length - 19).map(td => ({ text: td.textContent.trim(), mark: td.getAttribute('data-plan-mark'), after: getComputedStyle(td, '::after').content, title: td.title }));
+    });
+    return o;
+  });
+}
 async function marks(page) {
   return page.evaluate(() => [...document.querySelector('#table1 thead tr:not(.weekday)').cells].slice(3).map(th => ({ mark: th.getAttribute('data-plan-mark'), title: th.title, after: getComputedStyle(th, '::after').content })));
 }
@@ -264,7 +276,7 @@ async function checkSite(page, site, src, label, drop) {
     ['M', 'L', '2L', 'sub2L', 'sub3L', '袋'].forEach(s => { if (got[s][o] !== e[s]) bad.push([o, s, got[s][o], e[s], ver]); });
     const gradeOk = ver === '受注計画' ? got['秀'][o] === '6.0' && got['優'][o] === '4.0' : got['秀'][o] === '－' && got['優'][o] === '－';
     if (!gradeOk) bad.push([o, '秀優', got['秀'][o], got['優'][o], ver]);
-    const markOk = ver ? mk[o].mark === SHORT[ver] && mk[o].after === '"' + SHORT[ver] + '"' && mk[o].title === '出荷予定：' + ver : mk[o].mark === null && mk[o].after === 'none';
+    const markOk = ver ? mk[o].mark === SHORT[ver] && mk[o].after === '"' + SHORT[ver] + '"' && mk[o].title === '出荷予定：' + LABEL[ver] : mk[o].mark === null && mk[o].after === 'none';
     if (!markOk) bad.push([o, '印', mk[o], ver]);
   }
   check(label, bad.length === 0, bad.slice(0, 5));
@@ -328,7 +340,7 @@ async function main() {
   {
     const t = await setupPage(browser, Q('南丹'), { jan: { drop: { '南丹': ['受注計画'] } } });
     await waitSiteRender(t.page);
-    await checkSite(t.page, '南丹', 'order', '南丹：1月の受注計画の見出しが無い → 1/4〜 は修正計画（印「修正」・秀優「－」）', { 1: ['受注計画'] });
+    await checkSite(t.page, '南丹', 'order', '南丹：1月の受注計画の見出しが無い → 1/4〜 は修正計画（印「MRP」・title「MRP修正計画」・秀優「－」）', { 1: ['受注計画'] });
     check('南丹：受注計画を飛ばしても、ほかの計画が読めるので注意は出ない', (await note(t.page)) === '', await note(t.page));
     await t.page.context().close();
   }
@@ -367,14 +379,37 @@ async function main() {
     const cands = ['い:月初 群:月初 南:受注', 'い月 群月 南受', '混在'];
     check('3拠点の印：1/4 は拠点で違う → 「い:月初 群:月初 南:受注」か、入らなければ短くした印', cands.includes(mk[10].mark), mk[10]);
     check('3拠点の印：1/4 の title に全部の拠点の計画', mk[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝受注計画', mk[10].title);
+    // 内訳の行の印：サイズの行（M・L・2L・袋）と合計の行の内訳（いなべ・群馬・南丹）の、数字のあるマスだけ。
+    // 秀・優と2Lの内訳（2L・3L）の行には出さない
+    const bd = await breakdownMarks(t.page);
+    const badBd = [];
+    let nBd = 0;
+    Object.keys(bd).forEach(key => {
+      const [site, label] = key.split('|');
+      bd[key].forEach((c, o) => {
+        const ver = usedPlan(site, 'order', o);
+        const want = ['M', 'L', '2L', '袋', '合計'].includes(label) && c.text !== '－' && ver ? SHORT[ver] : null;
+        if (want) nBd++;
+        const ok = want ? c.mark === want && c.after === '"' + want + '"' && c.title === site + 'の出荷予定：' + LABEL[ver] : c.mark === null && c.after === 'none';
+        if (!ok) badBd.push([key, o, c, ver]);
+      });
+    });
+    const labels = [...new Set(Object.keys(bd).map(k => k.split('|')[1]))];
+    check('内訳の行の印（' + nBd + 'マス）：サイズの行と合計の行の内訳の、数字のあるマスだけに「受注」「月初」（行：' + labels.join('・') + '）', badBd.length === 0 && nBd > 0 && ['秀', '優', '内訳2L', '内訳3L'].every(l => labels.includes(l)), badBd.slice(0, 4));
+    check('内訳の行の印：1/4 いなべ・群馬「月初」、南丹「受注」（M の行と合計の行）', ['M', '合計'].every(l => bd['いなべ|' + l][10].mark === '月初' && bd['群馬|' + l][10].mark === '月初' && bd['南丹|' + l][10].mark === '受注'), ['いなべ', '群馬', '南丹'].map(s => bd[s + '|M'][10]));
+    check('内訳の行の印：1/1（数字なし「－」）には出さない', ['いなべ', '群馬', '南丹'].every(s => bd[s + '|M'][7].mark === null && bd[s + '|M'][7].text === '－'), bd['群馬|M'][7]);
+    check('内訳の行のマスの文字は数字だけ（印は CSS で重ねる）', Object.values(bd).every(cs => cs.every(c => !/受注|MRP|月初/.test(c.text))));
+    check('合計の行（3拠点の合計）には内訳の印を出さない', await t.page.evaluate(() => [...document.getElementById('table1').tBodies[0].rows].filter(r => !r.hasAttribute('data-site-breakdown')).every(r => ![...r.cells].some(c => c.hasAttribute('data-plan-mark')))));
     const fit = await t.page.evaluate(() => { const th = document.querySelector('#table1 thead tr:not(.weekday)').cells[13]; const r = th.getBoundingClientRect(); return { w: r.width }; });
     check('3拠点の印：見出しのマスの幅は変わらない（74px）', Math.abs(fit.w - 74) < 1.5, fit);
     // MRP修正：12/28 いなべ・群馬・南丹とも修正が空欄 → 月初（同じなので1つ）
     await t.page.click('#shipSourceToggle button[data-ship-source="revised"]');
     await waitThreeSites(t.page, await t.page.evaluate(() => window.__threeSitesLoadMs));
     const mk2 = await marks(t.page);
-    check('3拠点（MRP修正）：12/28 は3拠点とも月初 → 「月初」1つ、12/25 は「修正」', mk2[3].mark === '月初' && mk2[0].mark === '修正', [mk2[0], mk2[3]]);
-    check('3拠点（MRP修正）：1/4 は い:月初 群:月初 南:修正', ['い:月初 群:月初 南:修正', 'い月 群月 南修', '混在'].includes(mk2[10].mark) && mk2[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝修正計画', mk2[10]);
+    check('3拠点（MRP修正）：12/28 は3拠点とも月初 → 「月初」1つ、12/25 は「MRP」（title は MRP修正計画）', mk2[3].mark === '月初' && mk2[0].mark === 'MRP' && mk2[0].title === '出荷予定：いなべ＝MRP修正計画　群馬＝MRP修正計画　南丹＝MRP修正計画', [mk2[0], mk2[3]]);
+    check('3拠点（MRP修正）：1/4 は拠点で違う → 「混在」など・title「いなべ＝月初計画　群馬＝月初計画　南丹＝MRP修正計画」', ['い:月初 群:月初 南:MRP', 'い月 群月 南M', '混在'].includes(mk2[10].mark) && mk2[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝MRP修正計画', mk2[10]);
+    const bd2 = await breakdownMarks(t.page);
+    check('3拠点（MRP修正）：内訳の行の印も MRP・月初（12/25 南丹「MRP」、1/4 南丹「MRP」・いなべ「月初」）', bd2['南丹|M'][0].mark === 'MRP' && bd2['南丹|M'][0].title === '南丹の出荷予定：MRP修正計画' && bd2['南丹|合計'][10].mark === 'MRP' && bd2['いなべ|合計'][10].mark === '月初', [bd2['南丹|M'][0], bd2['南丹|合計'][10], bd2['いなべ|合計'][10]]);
     if (shotDir) await t.page.screenshot({ path: shotDir + '/three_1280.png', clip: { x: 0, y: 0, width: 1280, height: 520 } });
     check('3拠点：エラーが出ない', t.log.errors.length === 0, t.log.errors);
     await t.page.context().close();
@@ -406,6 +441,34 @@ async function main() {
       check(vp.width + 'px・' + site + '：印（' + m.out.length + '日）は見出しのマスの幅に入る', m.out.length > 0 && tooWide.length === 0, tooWide.slice(0, 3));
       check(vp.width + 'px・' + site + '：印と見出しの文字（基準日・翌日…）が重ならない', m.overlap.length === 0, m.overlap);
       check(vp.width + 'px・' + site + '：日の列の幅は 74px のまま（19列）', m.widths.length === 19 && m.widths.every(w => Math.abs(w - 74) < 1.5), m.widths);
+      if (site === '3拠点') {
+        // 内訳の行の印（左上）と数字（右寄せ）が重ならない。印の有無で行の高さが変わらない
+        const measure = () => t.page.evaluate(() => {
+          const res = { n: 0, overlap: [], outside: [], heights: [], small: 0, minFs: 99, plainFs: [...new Set([...document.querySelectorAll('#table1 tr.site-breakdown-row td:not([data-plan-mark])')].map(td => getComputedStyle(td).fontSize))] };
+          [...document.getElementById('table1').tBodies[0].rows].forEach(r => res.heights.push(Math.round(r.getBoundingClientRect().height * 10) / 10));
+          document.querySelectorAll('#table1 tr.site-breakdown-row td[data-plan-mark]').forEach(td => {
+            res.n++;
+            const fs = parseFloat(getComputedStyle(td).fontSize); if (fs < 12) res.small++; res.minFs = Math.min(res.minFs, fs);
+            const a = getComputedStyle(td, '::after');
+            const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-size:' + a.fontSize + ';font-weight:' + a.fontWeight + ';font-family:' + a.fontFamily; s.textContent = td.getAttribute('data-plan-mark'); document.body.appendChild(s);
+            const w = s.getBoundingClientRect().width, h = s.getBoundingClientRect().height; s.remove();
+            const cr = td.getBoundingClientRect();
+            const markRight = cr.left + parseFloat(a.left) + w, markBottom = cr.top + parseFloat(a.top) + h;
+            const rg = document.createRange(); rg.selectNodeContents(td); const tr = rg.getBoundingClientRect();
+            if (tr.left < markRight + 1) res.overlap.push(td.textContent.trim() + '/' + td.getAttribute('data-plan-mark') + ' 数字の左' + tr.left.toFixed(1) + ' 印の右' + markRight.toFixed(1));
+            if (markRight > cr.right || markBottom > cr.bottom + 0.5) res.outside.push(td.getAttribute('data-plan-mark'));
+          });
+          return res;
+        });
+        const b1 = await measure();
+        check(vp.width + 'px・3拠点：内訳の行の印（' + b1.n + 'マス）が数字と重ならない（数字の左端が印の右端より右）', b1.n > 0 && b1.overlap.length === 0, b1.overlap.slice(0, 4));
+        check(vp.width + 'px・3拠点：内訳の行の印がマスの中に入る', b1.outside.length === 0, b1.outside.slice(0, 4));
+        check(vp.width + 'px・3拠点：数字が長いマス（' + b1.small + '）だけ数字を小さくする（' + b1.minFs + 'px 以上 9.5px まで。ほかの内訳のマスは ' + b1.plainFs.join('・') + '）', b1.minFs >= 9.5 && b1.small < b1.n && b1.plainFs.join() === '12px', b1);
+        await t.page.evaluate(() => document.querySelectorAll('#table1 tr.site-breakdown-row td[data-plan-mark]').forEach(td => { td.dataset.keepMark = td.getAttribute('data-plan-mark'); td.removeAttribute('data-plan-mark'); }));
+        const b0 = await measure();
+        check(vp.width + 'px・3拠点：内訳の行の印があっても行の高さは同じ', JSON.stringify(b0.heights) === JSON.stringify(b1.heights), [b1.heights.slice(0, 6), b0.heights.slice(0, 6)]);
+        await t.page.evaluate(() => document.querySelectorAll('#table1 tr.site-breakdown-row td[data-keep-mark]').forEach(td => { td.setAttribute('data-plan-mark', td.dataset.keepMark); delete td.dataset.keepMark; }));
+      }
       await t.page.evaluate(() => window.__setShipmentPlanMarks(null));
       const h2 = await t.page.evaluate(() => [...document.getElementById('table1').tHead.rows].map(r => Math.round(r.getBoundingClientRect().height * 10) / 10));
       check(vp.width + 'px・' + site + '：印があっても見出しの高さは同じ', JSON.stringify(h2) === JSON.stringify(m.heads), [m.heads, h2]);
