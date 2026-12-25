@@ -9,10 +9,12 @@
 // 確かめること：
 //  ① 受注：日ごとに 受注 → 修正 → 月初 とさかのぼる（0 はさかのぼらない）。秀・優は受注計画の日だけ
 //  ② MRP修正：修正 → 月初。月初計画：月初だけ（今のまま）
-//  ③ 見出し（列の名前）の印：拠点の画面は「受注」「修正」「月初」、数字が無い日は出さない。見出しの高さは変わらない
+//  ③ 見出し（列の名前）の印：さかのぼった日だけ「MRP」「月初」（ボタンの最初の計画の日・数字が無い日は出さない）。
+//     title は数字のある日は全部。見出しの高さは変わらない
 //  ④ 在庫予測も、さかのぼったあとの出荷予定で計算する
 //  ⑤ ある計画の見出しが無い拠点は、その計画を飛ばす。どれも無いときだけ「－」と注意
-//  ⑥ 3拠点：拠点ごとに違う計画を足す。印は同じなら1つ、違えば「い:月初 群:月初 南:受注」（入らなければ短く）・title に全部
+//  ⑥ 3拠点：拠点ごとに違う計画を足す。見出しの印は、どこもさかのぼらない日は無し・さかのぼった拠点の計画が同じならその1つ・
+//     違えば「混在」。title は全拠点。内訳の行の印もさかのぼったマスだけ
 //  ⑦ PC（1280px）・スマホ（390px）で印が見出しのマスの中に入り、見出しの高さが変わらない
 // SHOT_DIR を指定すると、画面の写しを保存する。
 // 実行：dashboard フォルダを 8812 番で配信してから
@@ -106,6 +108,9 @@ function planValue(site, ver, size, month, day) {
     if (ver === '受注計画' && day === 30) return size === 'M' ? 0 : '';    // 12/30 受注は M＝0 だけ
     if (ver === '受注計画' && day === 31) return '';                       // 12/31 受注は空欄
     if (ver === '修正計画' && day === 28) return '';                       // 12/28 修正は空欄
+    // 12/29：いなべは受注が空欄（→ 修正）、群馬は受注・修正とも空欄（→ 月初）。3拠点の見出しは「混在」になる
+    if (day === 29 && ver === '受注計画' && site !== '南丹') return '';
+    if (day === 29 && ver === '修正計画' && site === '群馬') return '';
     return v;
   }
   if (day <= 3) return '';                                                  // 1/1〜1/3 お正月
@@ -166,7 +171,7 @@ function csvFor(url, opts) {
 
 async function setupPage(browser, query, opts) {
   opts = opts || {};
-  const context = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   await fixTodayTo(page, 2026, 11, 25);
   const log = { errors: [], frames: [] };
@@ -276,7 +281,11 @@ async function checkSite(page, site, src, label, drop) {
     ['M', 'L', '2L', 'sub2L', 'sub3L', '袋'].forEach(s => { if (got[s][o] !== e[s]) bad.push([o, s, got[s][o], e[s], ver]); });
     const gradeOk = ver === '受注計画' ? got['秀'][o] === '6.0' && got['優'][o] === '4.0' : got['秀'][o] === '－' && got['優'][o] === '－';
     if (!gradeOk) bad.push([o, '秀優', got['秀'][o], got['優'][o], ver]);
-    const markOk = ver ? mk[o].mark === SHORT[ver] && mk[o].after === '"' + SHORT[ver] + '"' && mk[o].title === '出荷予定：' + LABEL[ver] : mk[o].mark === null && mk[o].after === 'none';
+    // 印はさかのぼった日（ボタンの最初の計画でない日）だけ。title は数字のある日は全部
+    const fell = ver && ver !== CHAINS[src][0];
+    const markOk = fell ? mk[o].mark === SHORT[ver] && mk[o].after === '"' + SHORT[ver] + '"' && mk[o].title === '出荷予定：' + LABEL[ver]
+      : ver ? mk[o].mark === null && mk[o].after === 'none' && mk[o].title === '出荷予定：' + LABEL[ver]
+      : mk[o].mark === null && mk[o].after === 'none' && mk[o].title === '';
     if (!markOk) bad.push([o, '印', mk[o], ver]);
   }
   check(label, bad.length === 0, bad.slice(0, 5));
@@ -293,7 +302,7 @@ async function main() {
   await waitSiteRender(page);
   const vers = [0, 3, 5, 6, 7, 10].map(o => usedPlan('いなべ', 'order', o));
   check('（テストの前提）受注のとき 12/25 受注・12/28 受注・12/30 受注（M＝0）・12/31 修正・1/1 なし・1/4 月初', vers.join() === '受注計画,受注計画,受注計画,修正計画,,月初計画', vers);
-  const ord = await checkSite(page, 'いなべ', 'order', '受注：19日分 受注 → 修正 → 月初 とさかのぼる・秀優は受注の日だけ・見出しに印（数字の無い日は印なし）');
+  const ord = await checkSite(page, 'いなべ', 'order', '受注：19日分 受注 → 修正 → 月初 とさかのぼる・秀優は受注の日だけ・見出しの印はさかのぼった日だけ「MRP」「月初」（受注の日・数字の無い日は印なし、title は数字のある日全部）');
   check('受注：12/30 は M＝0 だけ → 受注計画のまま（0 はさかのぼらない。ほかのサイズは「－」）', ord.M[5] === '0.0' && ord.L[5] === '－' && ord['秀'][5] === '6.0', [ord.M[5], ord.L[5], ord['秀'][5]]);
   check('受注：お正月（1/1〜1/3）は「－」のまま・印なし', ['M', 'L', '2L', '袋'].every(s => ord[s].slice(7, 10).every(v => v === '－')), ord.M.slice(7, 10));
   check('受注：注意は出ない', (await note(page)) === '');
@@ -305,9 +314,9 @@ async function main() {
   check('印があっても見出しの行の高さ・表の位置は同じ', JSON.stringify(hWith) === JSON.stringify(hWithout), [hWith, hWithout]);
   const stOrd = await stockForecast(page);
   await clickShip(page, 'revised');
-  await checkSite(page, 'いなべ', 'revised', 'MRP修正：修正 → 月初（12/28 修正が空欄 → 月初・1/4〜 月初）・秀優「－」・印');
+  await checkSite(page, 'いなべ', 'revised', 'MRP修正：修正 → 月初（12/28 修正が空欄 → 月初・1/4〜 月初）・秀優「－」・印は「月初」の日だけ（「MRP」は出ない）');
   await clickShip(page, 'monthly');
-  const mon = await checkSite(page, 'いなべ', 'monthly', '月初計画：月初だけ（今のまま）・秀優「－」・印「月初」');
+  const mon = await checkSite(page, 'いなべ', 'monthly', '月初計画：月初だけ（今のまま）・秀優「－」・印は出ない（title は残る）');
   // ④ 在庫予測：受注と月初計画の差＝出荷予定の差の積み上げ（1月の日も、受注は月初にさかのぼるので差は 0）
   const stMon = await stockForecast(page);
   const badSt = [];
@@ -374,11 +383,11 @@ async function main() {
     }
     check('3拠点（受注）：拠点ごとにさかのぼった M を足す（1/4〜 いなべ・群馬は月初、南丹は受注）', bad.length === 0, bad.slice(0, 3));
     const mk = await marks(t.page);
-    check('3拠点の印：12/25（3拠点とも受注）は「受注」1つ', mk[0].mark === '受注' && /いなべ＝受注計画/.test(mk[0].title) && /南丹＝受注計画/.test(mk[0].title), mk[0]);
-    check('3拠点の印：1/1（数字なし）は出さない', mk[7].mark === null, mk[7]);
-    const cands = ['い:月初 群:月初 南:受注', 'い月 群月 南受', '混在'];
-    check('3拠点の印：1/4 は拠点で違う → 「い:月初 群:月初 南:受注」か、入らなければ短くした印', cands.includes(mk[10].mark), mk[10]);
-    check('3拠点の印：1/4 の title に全部の拠点の計画', mk[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝受注計画', mk[10].title);
+    check('3拠点の見出し：12/25（全拠点が指定どおりの受注）は印なし・title は全拠点', mk[0].mark === null && mk[0].after === 'none' && mk[0].title === '出荷予定：いなべ＝受注計画　群馬＝受注計画　南丹＝受注計画', mk[0]);
+    check('3拠点の見出し：1/1（数字なし）は印も title も無し', mk[7].mark === null && mk[7].title === '', mk[7]);
+    check('3拠点の見出し：1/4（いなべ・群馬がさかのぼって月初、南丹は指定どおり受注）は「月初」・title は全拠点', mk[10].mark === '月初' && mk[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝受注計画', mk[10]);
+    check('3拠点の見出し：12/31（3拠点ともさかのぼって MRP）は「MRP」', mk[6].mark === 'MRP' && mk[6].title === '出荷予定：いなべ＝MRP修正計画　群馬＝MRP修正計画　南丹＝MRP修正計画', mk[6]);
+    check('3拠点の見出し：12/29（いなべ MRP・群馬 月初にさかのぼり、南丹は受注）は「混在」・title は全拠点', mk[4].mark === '混在' && mk[4].title === '出荷予定：いなべ＝MRP修正計画　群馬＝月初計画　南丹＝受注計画', mk[4]);
     // 内訳の行の印：サイズの行（M・L・2L・袋）と合計の行の内訳（いなべ・群馬・南丹）の、数字のあるマスだけ。
     // 秀・優と2Lの内訳（2L・3L）の行には出さない
     const bd = await breakdownMarks(t.page);
@@ -388,17 +397,38 @@ async function main() {
       const [site, label] = key.split('|');
       bd[key].forEach((c, o) => {
         const ver = usedPlan(site, 'order', o);
-        const want = ['M', 'L', '2L', '袋', '合計'].includes(label) && c.text !== '－' && ver ? SHORT[ver] : null;
+        const showRow = ['M', 'L', '2L', '袋', '合計'].includes(label) && c.text !== '－' && ver;
+        const want = showRow && ver !== CHAINS.order[0] ? SHORT[ver] : null;
         if (want) nBd++;
-        const ok = want ? c.mark === want && c.after === '"' + want + '"' && c.title === site + 'の出荷予定：' + LABEL[ver] : c.mark === null && c.after === 'none';
+        const ok = want ? c.mark === want && c.after === '"' + want + '"' && c.title === site + 'の出荷予定：' + LABEL[ver]
+          : c.mark === null && c.after === 'none' && (showRow ? c.title === site + 'の出荷予定：' + LABEL[ver] : true);
         if (!ok) badBd.push([key, o, c, ver]);
       });
     });
     const labels = [...new Set(Object.keys(bd).map(k => k.split('|')[1]))];
-    check('内訳の行の印（' + nBd + 'マス）：サイズの行と合計の行の内訳の、数字のあるマスだけに「受注」「月初」（行：' + labels.join('・') + '）', badBd.length === 0 && nBd > 0 && ['秀', '優', '内訳2L', '内訳3L'].every(l => labels.includes(l)), badBd.slice(0, 4));
-    check('内訳の行の印：1/4 いなべ・群馬「月初」、南丹「受注」（M の行と合計の行）', ['M', '合計'].every(l => bd['いなべ|' + l][10].mark === '月初' && bd['群馬|' + l][10].mark === '月初' && bd['南丹|' + l][10].mark === '受注'), ['いなべ', '群馬', '南丹'].map(s => bd[s + '|M'][10]));
+    check('内訳の行の印（' + nBd + 'マス）：サイズの行と合計の行の内訳の、数字のあるマスで、さかのぼったマスだけに「MRP」「月初」（受注のマスは印なし・title あり。行：' + labels.join('・') + '）', badBd.length === 0 && nBd > 0 && ['秀', '優', '内訳2L', '内訳3L'].every(l => labels.includes(l)), badBd.slice(0, 4));
+    check('内訳の行の印：1/4 いなべ・群馬「月初」、南丹（指定どおりの受注）は印なし・title「南丹の出荷予定：受注計画」（M の行と合計の行）', ['M', '合計'].every(l => bd['いなべ|' + l][10].mark === '月初' && bd['群馬|' + l][10].mark === '月初' && bd['南丹|' + l][10].mark === null && bd['南丹|' + l][10].title === '南丹の出荷予定：受注計画'), ['いなべ', '群馬', '南丹'].map(s => bd[s + '|M'][10]));
+    check('内訳の行の印：12/25（全拠点が受注）は印なし', ['いなべ', '群馬', '南丹'].every(s => bd[s + '|M'][0].mark === null && bd[s + '|合計'][0].mark === null), bd['いなべ|M'][0]);
+    check('内訳の行の印：12/29 いなべ「MRP」・群馬「月初」・南丹は印なし', bd['いなべ|M'][4].mark === 'MRP' && bd['群馬|M'][4].mark === '月初' && bd['南丹|M'][4].mark === null, ['いなべ', '群馬', '南丹'].map(s => bd[s + '|M'][4]));
+    // 印の無いマスは、長い数字でも文字を小さくしない（12px のまま）
+    const plainFs = await t.page.evaluate(() => [...new Set([...document.querySelectorAll('#table1 tr.site-breakdown-row td:not([data-plan-mark])')].map(td => td.style.fontSize || getComputedStyle(td).fontSize))]);
+    check('印の無い内訳のマスは文字を小さくしない（' + plainFs.join('・') + '）', plainFs.join() === '12px', plainFs);
     check('内訳の行の印：1/1（数字なし「－」）には出さない', ['いなべ', '群馬', '南丹'].every(s => bd[s + '|M'][7].mark === null && bd[s + '|M'][7].text === '－'), bd['群馬|M'][7]);
     check('内訳の行のマスの文字は数字だけ（印は CSS で重ねる）', Object.values(bd).every(cs => cs.every(c => !/受注|MRP|月初/.test(c.text))));
+    // 印のあるマスをコピー（Ctrl+C）・合計の帯 → 数字だけ（印の文字は入らない）
+    const pm = await t.page.evaluate(() => { const rows = [...document.getElementById('table1').tBodies[0].rows]; for (let r = 0; r < rows.length; r++) for (let c = 1; c < rows[r].cells.length; c++) { const td = rows[r].cells[c]; if (td.hasAttribute('data-plan-mark') && td.textContent.includes('.')) return [r, c, td.textContent.trim(), td.getAttribute('data-plan-mark')]; } return null; });
+    if (!pm) check('内訳の行に印のマスがある（テストの前提）', false);
+    else {
+      const loc = t.page.locator('#table1 tbody tr').nth(pm[0]).locator('th, td').nth(pm[1]);
+      await loc.scrollIntoViewIfNeeded();
+      await loc.click();
+      await t.page.keyboard.press('Control+c'); await t.page.waitForTimeout(250);
+      const clip = (await t.page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
+      check('印「' + pm[3] + '」のマスをコピー → 数字だけ（' + clip + '）', clip === pm[2].replace(/,/g, '') && !/受注|MRP|月初/.test(clip), { clip, pm });
+      const sum = await t.page.evaluate(() => document.getElementById('aggSum').textContent.trim());
+      check('印「' + pm[3] + '」のマスを選ぶ → 合計の帯は数字だけ（' + sum + '）', parseFloat(sum.replace(/,/g, '')) === parseFloat(pm[2].replace(/,/g, '')) && !/受注|MRP|月初/.test(sum), { sum, pm });
+      await t.page.evaluate(() => window.__test.clearCellSelection());
+    }
     check('合計の行（3拠点の合計）には内訳の印を出さない', await t.page.evaluate(() => [...document.getElementById('table1').tBodies[0].rows].filter(r => !r.hasAttribute('data-site-breakdown')).every(r => ![...r.cells].some(c => c.hasAttribute('data-plan-mark')))));
     const fit = await t.page.evaluate(() => { const th = document.querySelector('#table1 thead tr:not(.weekday)').cells[13]; const r = th.getBoundingClientRect(); return { w: r.width }; });
     check('3拠点の印：見出しのマスの幅は変わらない（74px）', Math.abs(fit.w - 74) < 1.5, fit);
@@ -406,10 +436,17 @@ async function main() {
     await t.page.click('#shipSourceToggle button[data-ship-source="revised"]');
     await waitThreeSites(t.page, await t.page.evaluate(() => window.__threeSitesLoadMs));
     const mk2 = await marks(t.page);
-    check('3拠点（MRP修正）：12/28 は3拠点とも月初 → 「月初」1つ、12/25 は「MRP」（title は MRP修正計画）', mk2[3].mark === '月初' && mk2[0].mark === 'MRP' && mk2[0].title === '出荷予定：いなべ＝MRP修正計画　群馬＝MRP修正計画　南丹＝MRP修正計画', [mk2[0], mk2[3]]);
-    check('3拠点（MRP修正）：1/4 は拠点で違う → 「混在」など・title「いなべ＝月初計画　群馬＝月初計画　南丹＝MRP修正計画」', ['い:月初 群:月初 南:MRP', 'い月 群月 南M', '混在'].includes(mk2[10].mark) && mk2[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝MRP修正計画', mk2[10]);
+    check('3拠点（MRP修正）：12/28 は3拠点ともさかのぼって月初 → 「月初」、12/25（全拠点が指定どおりの MRP修正）は印なし・title は全拠点', mk2[3].mark === '月初' && mk2[0].mark === null && mk2[0].title === '出荷予定：いなべ＝MRP修正計画　群馬＝MRP修正計画　南丹＝MRP修正計画', [mk2[0], mk2[3]]);
+    check('3拠点（MRP修正）：1/4（いなべ・群馬がさかのぼって月初、南丹は指定どおり）は「月初」・title は全拠点', mk2[10].mark === '月初' && mk2[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝MRP修正計画', mk2[10]);
+    check('3拠点（MRP修正）：「MRP」の印はどの日にも出ない', mk2.every(m => m.mark !== 'MRP'), mk2.map(m => m.mark));
     const bd2 = await breakdownMarks(t.page);
-    check('3拠点（MRP修正）：内訳の行の印も MRP・月初（12/25 南丹「MRP」、1/4 南丹「MRP」・いなべ「月初」）', bd2['南丹|M'][0].mark === 'MRP' && bd2['南丹|M'][0].title === '南丹の出荷予定：MRP修正計画' && bd2['南丹|合計'][10].mark === 'MRP' && bd2['いなべ|合計'][10].mark === '月初', [bd2['南丹|M'][0], bd2['南丹|合計'][10], bd2['いなべ|合計'][10]]);
+    check('3拠点（MRP修正）：内訳の行は 12/25 南丹「MRP」を出さない（title は MRP修正計画）、1/4 いなべ「月初」・南丹は印なし', bd2['南丹|M'][0].mark === null && bd2['南丹|M'][0].title === '南丹の出荷予定：MRP修正計画' && bd2['南丹|合計'][10].mark === null && bd2['いなべ|合計'][10].mark === '月初', [bd2['南丹|M'][0], bd2['南丹|合計'][10], bd2['いなべ|合計'][10]]);
+    check('3拠点（MRP修正）：内訳の行に「MRP」の印は無い', Object.values(bd2).every(cs => cs.every(c => c.mark !== 'MRP')));
+    // 月初計画：印はどこにも出ない（title は残る）
+    await t.page.click('#shipSourceToggle button[data-ship-source="monthly"]');
+    await waitThreeSites(t.page, await t.page.evaluate(() => window.__threeSitesLoadMs));
+    const mk3 = await marks(t.page), bd3 = await breakdownMarks(t.page);
+    check('3拠点（月初計画）：見出し・内訳の行とも印は出ない（title は残る）', mk3.every(m => m.mark === null) && Object.values(bd3).every(cs => cs.every(c => c.mark === null)) && mk3[10].title === '出荷予定：いなべ＝月初計画　群馬＝月初計画　南丹＝月初計画', [mk3[10], mk3.map(m => m.mark).filter(Boolean)]);
     if (shotDir) await t.page.screenshot({ path: shotDir + '/three_1280.png', clip: { x: 0, y: 0, width: 1280, height: 520 } });
     check('3拠点：エラーが出ない', t.log.errors.length === 0, t.log.errors);
     await t.page.context().close();

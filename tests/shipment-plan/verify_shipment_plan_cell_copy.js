@@ -460,19 +460,8 @@ async function main() {
     clip = await readClip(p3);
     check('薄いマス（' + mark[3] + '）は数字だけ（' + clip + '）', clip === mark[2] && !clip.includes('拠点'), { clip, mark });
   }
-  // 在庫・出荷予定の内訳の行の計画の印（受注・MRP・月初）は、コピー・合計の帯に入らない
-  const pm = await p3.evaluate(() => { const rows = [...document.getElementById('table1').tBodies[0].rows]; for (let r = 0; r < rows.length; r++) for (let c = 1; c < rows[r].cells.length; c++) { const td = rows[r].cells[c]; if (td.hasAttribute('data-plan-mark')) return [r, c, td.textContent.trim(), td.getAttribute('data-plan-mark')]; } return null; });
-  if (!pm) check('内訳の行に計画の印のマスがある（テストの前提）', false);
-  else {
-    await clearSel(p3);
-    await cellLoc(p3, 'table1', pm[0], pm[1]).scrollIntoViewIfNeeded();
-    await cellLoc(p3, 'table1', pm[0], pm[1]).click();
-    await pressCopy(p3);
-    clip = await readClip(p3);
-    check('計画の印「' + pm[3] + '」のマスをコピー → 数字だけ（' + clip + '）', clip === expectedOf(pm[2]) && !/受注|MRP|月初/.test(clip), { clip, pm });
-    const sum = await p3.evaluate(() => { const e = document.getElementById('aggSum'); return e ? e.textContent.trim() : null; });
-    check('計画の印のマスを選ぶ → 合計の帯は数字だけ（' + sum + '）', sum !== null && parseFloat(String(sum).replace(/,/g, '')) === parseFloat(pm[2].replace(/,/g, '')) && !/受注|MRP|月初/.test(sum), { sum, pm });
-  }
+  // 在庫・出荷予定の内訳の行の計画の印（さかのぼった日だけ出る）がコピー・合計の帯に入らないことは、
+  // さかのぼる日のあるモックで verify_shipment_plan_source_fallback.js が確かめる
   await p3.click('.breakdown-toggle[data-breakdown-panel="1"]');
   await clearSel(p3);
   const lRow = await p3.evaluate(() => [...document.getElementById('table1').tBodies[0].rows].findIndex(tr => !tr.hasAttribute('data-site-breakdown') && tr.querySelector('th').textContent.trim() === 'L'));

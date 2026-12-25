@@ -165,7 +165,7 @@
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
-  /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日に使った計画（受注・MRP・月初）を小さく出す。
+  /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日にさかのぼって使った計画（MRP・月初。受注計画はいつも最初の計画なので「受注」は出ない）を小さく出す。指定どおりの計画の日は出さない。
      ::after で重ねるので、見出しの高さは変わらない。印のあるマスは右の余白を広げ、見出しの文字を少し左へ寄せて
      印と重ならないようにする（列の幅 74px は変わらない） */
   #table1 thead tr:not(.weekday) th[data-plan-mark]{ position:relative; padding-left:3px; padding-right:22px; }
@@ -353,7 +353,7 @@
   table tbody td.partial-sum{ color:#b3a98f; }
   .stock tbody td.partial-sum.pos{ color:color-mix(in srgb, var(--green) 50%, transparent); }
   .stock tbody td.partial-sum.neg{ color:color-mix(in srgb, var(--red) 50%, transparent); }
-  /* 3拠点の在庫・出荷予定の内訳の行（いなべ・群馬・南丹）の日のマスに、その拠点・その日に使った計画（受注・MRP・月初）を
+  /* 3拠点の在庫・出荷予定の内訳の行（いなべ・群馬・南丹）の日のマスに、その拠点がその日にさかのぼって使った計画（MRP・月初）を
      左上に小さく出す。::after で重ねるので、マスの文字（コピー・合計の帯で読む）には入らず、行の高さも変わらない。
      数字が長くて印と重なるマスだけ、数字の文字を少し小さくする（fitBreakdownMarks。列の幅・行の高さは変わらない） */
   #table1 tbody tr.site-breakdown-row td[data-plan-mark]{ position:relative; }
@@ -2637,8 +2637,9 @@ window.ShipmentStockFaint = {
     }
   };
 
-  // 在庫・出荷予定の表の見出し（基準日・翌日・2日後…の行）に、その日に使った計画を小さく出す（受注・MRP・月初）。
-  // marks[offset]＝{ text: 印, title: 説明, version: 拠点の画面で使った計画 } か null。印は CSS（::after）で出すので見出しの高さは変わらない
+  // 在庫・出荷予定の表の見出し（基準日・翌日・2日後…の行）に、その日にさかのぼって使った計画を小さく出す（MRP・月初。ボタンの最初の計画の日は出さない）。
+  // marks[offset]＝{ text: 印（さかのぼった日だけ。指定どおりの日は ''）, title: 説明, version: 拠点の画面で使った計画 } か null。
+  // 印は CSS（::after）で出すので見出しの高さは変わらない
   function setPlanMarks(marks){
     var row = document.querySelector('#table1 thead tr:not(.weekday)');
     if (!row) return;
@@ -2646,8 +2647,8 @@ window.ShipmentStockFaint = {
       var th = row.cells[3 + offset];
       if (!th) continue;
       var m = marks && marks[offset];
-      if (m && m.text) {
-        th.setAttribute('data-plan-mark', m.text);
+      if (m && (m.text || m.title)) {
+        if (m.text) th.setAttribute('data-plan-mark', m.text); else th.removeAttribute('data-plan-mark');
         th.setAttribute('data-plan-version', m.version || '');
         th.title = m.title || '';
       } else {
@@ -2754,7 +2755,9 @@ window.ShipmentStockFaint = {
           plan = null;
         }
         // 使った計画の印（数字が無い日・読めない日は出さない）
-        planMarks[offset] = plan && plan.version ? { text: SALES_PLAN_SHORT[plan.version], title: '出荷予定：' + SALES_PLAN_LABEL[plan.version], version: plan.version } : null;
+        // 印は、ボタンの最初の計画（指定どおり）でない計画へさかのぼった日だけ出す。title と使った計画は数字のある日は全部
+        var fellBack = !!(plan && plan.version && plan.version !== (SALES_PLAN_CHAINS[source] || SALES_PLAN_CHAINS.order)[0]);
+        planMarks[offset] = plan && plan.version ? { text: fellBack ? SALES_PLAN_SHORT[plan.version] : '', title: '出荷予定：' + SALES_PLAN_LABEL[plan.version], version: plan.version } : null;
         var gradePlan = gradeJson ? await fetchShipmentGradeForDate(gradeJson, d) : { '秀': null, '優': null };
         // 受注計画以外（修正計画・月初計画にさかのぼった日・全部空欄の日）は、秀・優を「－」にする
         if (plan && plan.revised) gradePlan = { '秀': null, '優': null };
@@ -4854,6 +4857,8 @@ window.ShipmentStockFaint = {
     // 在庫・出荷予定の見出しの印（その日に使った計画）
     var markRow = doc.querySelector('#table1 thead tr:not(.weekday)');
     out.planVersions = !markRow ? [] : Array.prototype.slice.call(markRow.cells, 3).map(function(th){ return th.getAttribute('data-plan-version') || null; });
+    // さかのぼった日（指定どおりの計画でない日）は、拠点の画面の見出しに印がある
+    out.planFallback = !markRow ? [] : Array.prototype.slice.call(markRow.cells, 3).map(function(th){ return !!th.getAttribute('data-plan-mark'); });
     ['data-harvest-actual-period', 'data-harvest-actual-days'].forEach(function(a){
       var el = doc.querySelector('#table2 [' + a + ']');
       out.heads[a] = el ? el.textContent : '';
@@ -4956,12 +4961,12 @@ window.ShipmentStockFaint = {
     return row;
   }
 
-  // 在庫・出荷予定の内訳の行：その拠点・その日に使った計画の印（受注・MRP・月初）を、数字のあるマスに出す。
+  // 在庫・出荷予定の内訳の行：その拠点がその日にさかのぼったとき、使った計画の印（MRP・月初）を数字のあるマスに出す。
   // サイズの行（M・L・2L・袋）と合計の行の内訳だけ。秀・優と2Lの内訳（2L・3L）の行（.grade-row）には出さない
   function markBreakdownPlans(row, tr, site, results){
     if (tr.classList.contains('grade-row')) return;
     var r = results.filter(function(x){ return x.site === site && x.ok; })[0];
-    var vers = (r && r.snap.planVersions) || [];
+    var vers = (r && r.snap.planVersions) || [], falls = (r && r.snap.planFallback) || [];
     var SHORT = window.__salesPlanShort || {}, LABEL = window.__salesPlanLabel || {};
     var tds = row.querySelectorAll('td');
     var left = tds.length - DAY_COUNT; // 左の列（製品在庫・生在庫）の数
@@ -4969,7 +4974,8 @@ window.ShipmentStockFaint = {
       if (c < left) return;
       var v = vers[c - left];
       if (!v || !SHORT[v] || parseNum(td.textContent) === null) return;
-      td.setAttribute('data-plan-mark', SHORT[v]);
+      // 印はさかのぼった日だけ。title は数字のあるマス全部
+      if (falls[c - left]) td.setAttribute('data-plan-mark', SHORT[v]);
       td.title = site + 'の出荷予定：' + (LABEL[v] || v);
     });
   }
@@ -5140,8 +5146,8 @@ window.ShipmentStockFaint = {
     });
   }
 
-  // 3拠点の在庫・出荷予定の見出しの印：読めた拠点がみな同じ計画ならその1つ、違えば「い:月初 群:月初 南:受注」
-  // （見出しの幅に入らないときは「い月 群月 南受」→「混在」と短くする。MRP は「M」）。全部の拠点の計画は title に出す
+  // 3拠点の在庫・出荷予定の見出しの印：さかのぼった拠点の計画がみな同じならその1つ、違えば「混在」。
+  // どの拠点も指定どおりの計画の日は印なし。全部の拠点の計画は title に出す
   function planMarksOf(results, loadedSites){
     var SHORT = window.__salesPlanShort || {}, LABEL = window.__salesPlanLabel || {};
     var list = results.filter(function(r){ return r.ok && loadedSites.indexOf(r.site) >= 0; });
@@ -5150,42 +5156,18 @@ window.ShipmentStockFaint = {
       var vers = list.map(function(r){ return (r.snap.planVersions || [])[o] || null; });
       if (!vers.some(Boolean)) { marks.push(null); continue; }
       var title = '出荷予定：' + list.map(function(r, i){ return r.site + '＝' + (vers[i] ? (LABEL[vers[i]] || vers[i]) : '数字なし'); }).join('　');
+      // 印はさかのぼった拠点だけで決める：どこもさかのぼっていない → 印なし、さかのぼった計画がみな同じ → その計画、違う → 「混在」
+      var fell = [];
+      list.forEach(function(r, i){ if (vers[i] && (r.snap.planFallback || [])[o] && fell.indexOf(vers[i]) < 0) fell.push(vers[i]); });
+      var text = !fell.length ? '' : fell.length === 1 ? SHORT[fell[0]] : '混在';
       var same = vers.every(function(v){ return v === vers[0]; });
-      if (same) { marks.push({ text: SHORT[vers[0]], title: title, version: vers[0] }); continue; }
-      var full = list.map(function(r, i){ return r.site.charAt(0) + ':' + (vers[i] ? SHORT[vers[i]] : '－'); }).join(' ');
-      var short = list.map(function(r, i){ return r.site.charAt(0) + (vers[i] ? SHORT[vers[i]].charAt(0) : '－'); }).join(' ');
-      marks.push({ text: full, shorter: [short, '混在'], title: title, version: '' });
+      marks.push({ text: text, title: title, version: same ? vers[0] : '' });
     }
     return marks;
   }
-  // 印が見出しの文字（基準日・翌日…）と重ならないか測って、重なるなら短い印にする
+  // 3拠点の見出しに印を出す（印は「受注」「MRP」「月初」「混在」のどれかで、見出しのマスに入る）
   function fitPlanMarks(marks){
-    if (typeof window.__setShipmentPlanMarks !== 'function') return;
-    window.__setShipmentPlanMarks(marks);
-    var row = document.querySelector('#table1 thead tr:not(.weekday)');
-    if (!row) return;
-    marks.forEach(function(m, o){
-      if (!m || !m.shorter) return;
-      var th = row.cells[3 + o];
-      if (!th || !th.clientWidth) return;
-      var cs = getComputedStyle(th), after = getComputedStyle(th, '::after');
-      var meter = document.createElement('span');
-      meter.style.cssText = 'position:absolute; visibility:hidden; white-space:nowrap; font-family:' + cs.fontFamily + ';';
-      document.body.appendChild(meter);
-      meter.style.fontSize = cs.fontSize; meter.style.fontWeight = cs.fontWeight; meter.textContent = th.textContent;
-      var labelW = meter.getBoundingClientRect().width;
-      meter.style.fontSize = after.fontSize; meter.style.fontWeight = after.fontWeight;
-      // 見出しの文字は（左右の余白の内側で）真ん中寄せ。文字の右端から、印の右端（マスの右から2px）までに入る一番長い印にする
-      // （どれも入らなければ一番短いもの）
-      var pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
-      var labelRight = pl + (th.clientWidth - pl - pr + labelW) / 2;
-      var room = th.clientWidth - 2 - labelRight - 1;
-      var cands = [m.text].concat(m.shorter);
-      var pick = cands[cands.length - 1];
-      for (var k = 0; k < cands.length; k++) { meter.textContent = cands[k]; if (meter.getBoundingClientRect().width <= room) { pick = cands[k]; break; } }
-      document.body.removeChild(meter);
-      th.setAttribute('data-plan-mark', pick);
-    });
+    if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(marks);
   }
 
   function apply(results){
