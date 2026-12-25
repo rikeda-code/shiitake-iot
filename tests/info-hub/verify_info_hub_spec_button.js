@@ -168,6 +168,19 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
       await page.close();
     }
 
+    /* ---- GAS「売上高・収穫量 月次タブ作成・対見込週次更新」（gas/farm-sales-monthly/live/Code.js）---- */
+    {
+      const page = await open(ctx, { canEdit: true, extraTools: [['t33', 'GAS', '売上高・収穫量 月次タブ作成・対見込週次更新', '', 'gas/farm-sales-monthly/live/Code.js']] });
+      const b = await specBtns(page);
+      check('ソースの場所が gas/farm-sales-monthly/live/Code.js のツールに「仕様を見る」が出る', JSON.stringify(b.filter(x => x[0] === 't33')) === JSON.stringify([['t33', 'specs/gas-farm-sales-monthly.html']]), b);
+      const [pop] = await Promise.all([page.waitForEvent('popup'), page.click('#detail .tbox[data-tool="t33"] a.open.spec')]);
+      await pop.waitForLoadState();
+      const h1 = await pop.$eval('h1', e => e.textContent).catch(() => '');
+      check('押すと新しいタブで月次タブ作成・対見込週次更新の仕様書が開く', pop.url().endsWith('/specs/gas-farm-sales-monthly.html') && h1.includes('月次タブ作成・対見込週次更新'), [pop.url(), h1]);
+      await pop.close();
+      await page.close();
+    }
+
     /* ---- 見るだけの人 ---- */
     {
       const page = await open(ctx, { canEdit: false });
@@ -202,12 +215,12 @@ const specBtns = page => page.$$eval('#detail .tbox', bs => bs.map(b => { const 
     /* ---- 仕様書のページ ---- */
     {
       const list = JSON.parse(fs.readFileSync(path.join(DASH, 'specs', 'specs.json'), 'utf8')).pages;
-      check('specs.json の一覧に28のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
+      check('specs.json の一覧に29のページ', JSON.stringify(list) === JSON.stringify(['work-hours-forecast.html', 'gas-kintai-actual.html',
         'harvest-v2.html', 'stock-check.html', 'shiitake-shipment-plan.html', 'work-hours.html', 'site-shift.html', 'shift.html', 'shiitake-project.html', 'info-hub.html',
         'gas-Code.html', 'gas-harvest-weekly-actual.html', 'gas-harvest-forecast-webapp.html', 'gas-staffing-plan-daily-container-count.html',
         'gas-staffing-plan-container-count.html', 'gas-staffing-plan-webapp.html', 'gas-shift-webapp.html', 'gas-germination-container-blocks.html',
         'gas-data-platform-50_温度集計表.html', 'gas-工程カウント.html', 'gas-info-hub-webapp.html', 'gas-data-platform.html', 'gas-tanto-inabe.html',
-        'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html', 'sheet-ファーム勤務時間.html', 'sheet-ファーム売上高・収穫量.html']), list);
+        'gas-inabe-cultivation-plan.html', 'gas-gunma-cultivation-plan.html', 'gas-nantan-cultivation-plan.html', 'sheet-ファーム勤務時間.html', 'sheet-ファーム売上高・収穫量.html', 'gas-farm-sales-monthly.html']), list);
       // 一覧のページの名前は、ソースの場所から specPageOf で決まる名前と同じ（日本語の名前のページも、ボタンのリンクで開ける）
       {
         const page = await open(ctx, { canEdit: true });

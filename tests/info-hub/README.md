@@ -18,7 +18,8 @@
   つながり 63 行）で、setLinks・saveTool を受けると中身を変えて次の読み込みで返す
 - `verify_info_hub_spec_button.js` … 「仕様を見る」ボタンと仕様書のページ（`dashboard/specs/`）の検証（Playwright。配信はポート 8815。
   `dashboard/specs/specs.json` は本物を読む）。偽物の GAS は業務「工数・勤怠締め」に 直近工数計画ダッシュボード・DB共有_勤怠実績_データ などが出ている形。
-  スプレッドシートの場面だけ、ソースの場所が `sheet/ファーム勤務時間`・`sheet/ファーム売上高・収穫量` のツールを足して確かめる
+  スプレッドシートの場面だけ、ソースの場所が `sheet/ファーム勤務時間`・`sheet/ファーム売上高・収穫量` のツールを足して確かめる。
+  GAS の `gas/farm-sales-monthly/live/Code.js`（月次タブ作成・対見込週次更新）も同じように足して確かめる
 
 ```sh
 node tests/info-hub/verify_gas_info_hub.js   # 見られる人・編集できる人（@10-ff.com・設定タブの名簿）、ツールの登録・変更・削除と自動の履歴、
@@ -56,7 +57,7 @@ node tests/info-hub/verify_info_hub_page.js  # ログイン画面、見るだけ
 node tests/info-hub/verify_info_hub_page.js --links  # 同じテストを、GAS が links を返す形（移し替えたあと）で動かす
 node tests/info-hub/verify_info_hub_spec_button.js  # 仕様を見る：ソースの場所 → 仕様書の名前の決まり（dashboard/xxx.html → xxx.html、
                                              # gas/〇〇/live/… → gas-〇〇.html、gas/〇〇.gs → gas-〇〇.html、sheet/〇〇 → sheet-〇〇.html）、仕様書があるツールだけに出る（specs.json）、
-                                             # sheet/〇〇 のツール：ファーム勤務時間・ファーム売上高・収穫量の仕様書が開く・「仕様」タブのソースを GitHub へのリンクにしない、
+                                             # sheet/〇〇 のツール：ファーム勤務時間・ファーム売上高・収穫量の仕様書が開く（GAS の farm-sales-monthly も）・「仕様」タブのソースを GitHub へのリンクにしない、
                                              # 新しいタブで開く、見るだけの人にも出る、並び（開く → 仕様を見る → 変更 → 削除）・高さ 24px／30px、
                                              # specs.json が読めないときは出さない、「仕様」タブ・変更の窓の入力欄は今までどおり、
                                              # 仕様書のページ（全部ある・spec.css・キーや長い ID・偽の名前が無い・スマホで横にはみ出さず表は枠の中でずらす）、
