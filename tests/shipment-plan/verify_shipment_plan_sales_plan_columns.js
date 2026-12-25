@@ -8,15 +8,18 @@
 //   31列＝28列のサイズの側を M・L・2L・3L・袋 にしたもの（3L追加後の形）
 //   見出しの1行目・2行目は「全部埋まっている形」（2026.11タブ）と「結合で左端以外が空欄の形」（2026.10タブ）の2通り
 //   4行目以降＝日別（B列＝1〜31）、最後に「合計」行
-// 数字を読まない列（月初計画・販売形態の側・出荷実績）には、読み違えるとすぐ分かるよう 900 番台の値を置く。
+// 数字を読まない列（販売形態の側・出荷実績）には、読み違えるとすぐ分かるよう 900 番台の値を置く。
+// サイズの側の月初計画は、受注計画・修正計画が全部空欄の日に読む（2026-12-25 のさかのぼりの変更）ので、空欄にしておく。
 // 確かめること：
 //  ①（ページの関数を直接呼ぶ）24列・28列・31列 × 見出しが埋まっている形・結合の形の6通りで、3拠点の
 //    受注計画・修正計画が同じ数字で読めること／3Lだけ入力がある日を「受注計画が空欄」と判定しないこと／
 //    カンマ付きの値（"1,012.1"）を数字として読むこと／「合計」行を日付として読まないこと／
-//    見出しが見つからないとき（拠点・版・サイズ・日付の行）は列番号で読まずに理由を返すこと
+//    見出しが見つからないとき（拠点・版・サイズ・日付の行）は列番号で読まずに理由を返すこと。ある計画の見出しが無い
+//    ときは、その計画を飛ばして次の計画を読み、どの計画も見出しが無いときだけ理由を返すこと（2026-12-25 の変更）
 //  ②（画面）基準日2026-11-28（当日〜8日後＝11/28〜12/6）で、11月＝31列（3L入り・結合の形）・
 //    12月＝24列（出荷実績なし・埋まっている形）のとき、群馬・南丹・いなべの出荷予定が正しい数字になること
-//  ③（画面）12月タブで群馬の受注計画の「袋」の見出しが無いとき、12月の日は M・L・2L・袋 が「－」になり、
+//  ③（画面）12月タブで群馬の受注計画の「袋」の見出しが無いとき、12月の日は受注計画を飛ばして修正計画・月初計画を読み、
+//    注意は出ないこと。受注計画・修正計画・月初計画のどれも見出しが無いときは、12月の日は M・L・2L・袋 が「－」になり、
 //    出荷予定の注意が出ること（11月の日はそのまま表示）。見出しがそろっていれば注意は出ないこと
 // 実行：dashboard フォルダを 8812 番で配信してから
 //       node tests/shipment-plan/verify_shipment_plan_sales_plan_columns.js
@@ -83,7 +86,7 @@ function buildSalesTab(opts) {
     const r = new Array(width).fill('');
     r[0] = day === 1 ? '日付' : ''; r[1] = String(day);
     for (let c = 2; c < width; c++) r[c] = String(900 + (c % 90));
-    SITES.forEach(site => ['修正計画', '受注計画'].forEach(ver => SIZES.forEach(sz => { r[pos[site][ver][sz]] = ''; })));
+    SITES.forEach(site => ['月初計画', '修正計画', '受注計画'].forEach(ver => SIZES.forEach(sz => { r[pos[site][ver][sz]] = ''; })));
     const v = (opts.values || {});
     SITES.forEach(site => {
       const dv = v[site] && v[site][day];
@@ -193,7 +196,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const page = await browser.newPage();
     await page.goto(PAGE_URL);
     await page.waitForFunction(() => window.__test && window.__test.readSalesPlan);
-    const read = (rows, site, day) => page.evaluate(([json, s, d]) => window.__test.readSalesPlan(json, s, d), [toJson(rows), site, day]);
+    const read = (rows, site, day, src) => page.evaluate(([json, s, d, src]) => window.__test.readSalesPlan(json, s, d, src), [toJson(rows), site, day, src]);
     const strip = p => { const o = {}; ['M', 'L', '2L', '3L', '袋', 'revised', 'error'].forEach(k => { if (p[k] !== undefined) o[k] = p[k]; }); return o; };
 
     for (const form of [24, 28, 31]) {
@@ -240,12 +243,20 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       const v = unitValues(true);
       const noBag = buildSalesTab({ form: 31, merged: false, maxDay: 30, values: v, headerPatch: (head, pos) => { head[2][pos['群馬']['受注計画']['袋']] = '袋品'; } });
       const e1 = strip(await read(noBag, '群馬', 1));
-      check('群馬の受注計画の「袋」の見出しが無い → 「群馬の受注計画（袋）の見出しが見つかりません」', e1.error === '群馬の受注計画（袋）の見出しが見つかりません' && e1.M === undefined, e1);
+      check('群馬の受注計画の「袋」の見出しが無い → 受注計画を飛ばして修正計画を読む（理由は返さない）', same(e1, { M: 1, L: 2, '2L': 3, '3L': null, '袋': 4, revised: true }), e1);
+      const noAll = buildSalesTab({ form: 31, merged: false, maxDay: 30, values: v, headerPatch: (head, pos) => { head[2][pos['群馬']['受注計画']['袋']] = '袋品'; head[1][pos['群馬']['修正計画']['M']] = '修正'; head[1][pos['群馬']['月初計画']['M']] = '月初'; } });
+      const e1b = strip(await read(noAll, '群馬', 1));
+      check('群馬の受注計画（袋）・修正計画・月初計画の見出しがどれも無い → 「群馬の受注計画（袋）の見出しが見つかりません」', e1b.error === '群馬の受注計画（袋）の見出しが見つかりません' && e1b.M === undefined, e1b);
       const okOther = strip(await read(noBag, 'いなべ', 1));
       check('同じタブでも見出しがそろっている拠点（いなべ）はそのまま読める', okOther.M === 11 && !okOther.error, okOther);
       const noRevised = buildSalesTab({ form: 28, merged: true, maxDay: 30, values: v, headerPatch: (head, pos) => { head[1][pos['南丹']['修正計画']['M']] = '修正'; } });
       const e2 = strip(await read(noRevised, '南丹', 1));
-      check('南丹の「修正計画」の見出しが無い → 「南丹の修正計画の見出しが見つかりません」', e2.error === '南丹の修正計画の見出しが見つかりません', e2);
+      check('南丹の「修正計画」の見出しが無くても、受注：受注計画がある日はそのまま読む', same(e2, { M: 31, L: 1012.1, '2L': 33, '3L': null, '袋': 34 }), e2);
+      const e2b = strip(await read(noRevised, '南丹', 2));
+      check('南丹の「修正計画」の見出しが無い・受注計画が空欄の日 → 修正計画を飛ばして月初計画（空欄）→「－」（理由は返さない）', same(e2b, { M: null, L: null, '2L': null, '3L': null, '袋': null, revised: true }), e2b);
+      const noRevMon = buildSalesTab({ form: 28, merged: true, maxDay: 30, values: v, headerPatch: (head, pos) => { head[1][pos['南丹']['修正計画']['M']] = '修正'; head[1][pos['南丹']['月初計画']['M']] = '月初'; } });
+      const e2c = strip(await read(noRevMon, '南丹', 2, 'revised'));
+      check('MRP修正：南丹の「修正計画」「月初計画」の見出しがどちらも無い → 「南丹の修正計画の見出しが見つかりません」', e2c.error === '南丹の修正計画の見出しが見つかりません', e2c);
       const noSite = buildSalesTab({ form: 24, merged: false, maxDay: 30, values: v, headerPatch: head => { head[0] = head[0].map(x => x === '南丹' ? '' : x); } });
       const e3 = strip(await read(noSite, '南丹', 1));
       // 南丹の拠点名が無いと南丹の列は左の「群馬」を引き継ぐが、群馬の版・サイズは先に見つかった列を使うので群馬は変わらない
@@ -303,7 +314,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     }
   }
 
-  console.log('=== ③画面：12月タブの群馬の受注計画「袋」の見出しが無い ===');
+  console.log('=== ③画面：12月タブの群馬の受注計画「袋」の見出しが無い（受注計画を飛ばす）／どの計画も見出しが無い ===');
   {
     const patch = (head, pos) => { head[2][pos['群馬']['受注計画']['袋']] = ''; };
     const page = await setupPage(browser, '群馬', patch);
@@ -311,7 +322,19 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const got = [];
     for (let o = 0; o <= 8; o++) got.push(await shipmentRow(page, o));
     check('11月の日（11/28）はそのまま表示（2Lの行は2L＋3L）', same(got[0], ['11.0', '1012.1', '27.0', '15.0']), got[0]);
-    check('12月の日（12/1〜12/6）は M・L・2L・袋 が「－」（列番号で読まない）', got.slice(3).every(r => same(r, [D, D, D, D])), got.slice(3));
+    check('12月の日：受注計画を飛ばして修正計画を読む（12/2＝51〜54。12/1 の受注計画 41〜44 は読まない。ほかは空欄で「－」）', same(got[3], [D, D, D, D]) && same(got[4], ['51.0', '52.0', '53.0', '54.0']) && got.slice(5).every(r => same(r, [D, D, D, D])), got.slice(3));
+    const note = await shipmentNote(page);
+    check('受注計画を飛ばして読めたので、出荷予定の注意は出ない', note && note.hidden && note.text === '', note);
+    await page.close();
+  }
+  {
+    const patch = (head, pos) => { head[2][pos['群馬']['受注計画']['袋']] = ''; head[1][pos['群馬']['修正計画']['M']] = '修正'; head[1][pos['群馬']['月初計画']['M']] = '月初'; };
+    const page = await setupPage(browser, '群馬', patch);
+    await waitShipment(page, '11.0');
+    const got = [];
+    for (let o = 0; o <= 8; o++) got.push(await shipmentRow(page, o));
+    check('（どの計画も見出しが無い）11月の日（11/28）はそのまま表示（2Lの行は2L＋3L）', same(got[0], ['11.0', '1012.1', '27.0', '15.0']), got[0]);
+    check('（どの計画も見出しが無い）12月の日（12/1〜12/6）は M・L・2L・袋 が「－」（列番号で読まない）', got.slice(3).every(r => same(r, [D, D, D, D])), got.slice(3));
     const note = await shipmentNote(page);
     check('出荷予定の注意が出る（2026.12・群馬の受注計画（袋）の見出しが見つからない）', note && !note.hidden &&
       note.text.includes('2026.12：群馬の受注計画（袋）の見出しが見つかりません') && note.text.includes('「－」'), note);

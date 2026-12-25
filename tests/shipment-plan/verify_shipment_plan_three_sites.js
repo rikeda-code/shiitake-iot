@@ -548,7 +548,7 @@ async function main() {
   }
   await page.close();
 
-  console.log('=== ⑪ 一部の拠点だけを足したマスの印（薄い色・「2拠点」・title） ===');
+  console.log('=== ⑪ 一部の拠点だけを足したマスの印（薄い色・title。「2拠点」などの文字は出さない） ===');
   {
     // 期待：その拠点の画面で、このマスが「－」で、同じ行のほかの日の列に数字がある拠点＝足していない拠点
     const p3 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
@@ -563,7 +563,7 @@ async function main() {
       });
       return o;
     }, TABLES);
-    let nMarked = 0; const bad = [];
+    let nMarked = 0; const bad = []; const nByTable = {};
     TABLES.forEach(id => {
       marks[id].forEach((cells, i) => cells.forEach((c, ci) => {
         if (c.ratio) return;
@@ -576,19 +576,20 @@ async function main() {
           return row.some((x, k2) => k2 !== ci && !cells[k2].left && !cells[k2].ratio && num(x.text) !== null);
         });
         const expMark = summed.length > 0 && missing.length > 0;
-        if (expMark) nMarked++;
+        if (expMark) { nMarked++; nByTable[id] = (nByTable[id] || 0) + 1; }
         const expTitle = expMark ? missing.join('・') + 'は－のため、' + summed.join('＋') + 'の合計' : '';
-        if (c.partial !== expMark || (expMark && (c.mark !== summed.length + '拠点' || c.title !== expTitle))) bad.push([id, i, ci, c.mark, c.title, expTitle]);
+        // 「N拠点」の文字（data-partial-mark・::after）はどのパネルにも出さない。薄い色の class と title は残す
+        if (c.partial !== expMark || c.mark !== null || c.after !== 'none' || (expMark && c.title !== expTitle)) bad.push([id, i, ci, c.mark, c.after, c.title, expTitle]);
       }));
     });
-    check('印の付くマス（' + nMarked + '）・付かないマスが、拠点の画面の「－」と同じ決まり（印は「N拠点」、title は「◯は－のため、△＋□の合計」）', bad.length === 0 && nMarked > 0, bad.slice(0, 5));
+    check('薄くするマス（' + nMarked + '：' + JSON.stringify(nByTable) + '）・しないマスが、拠点の画面の「－」と同じ決まり（title は「◯は－のため、△＋□の合計」。全部のパネルで「N拠点」の文字は出ない）', bad.length === 0 && nMarked > 0, bad.slice(0, 5));
     const t2 = marks.table2;
     const mRow = t2[0];
     // 11/13〜11/15（ci 13〜15）：南丹の月のシートが11/12まで → 2拠点。11/16〜（ci 16〜）：群馬の転写も11/15まで → 1拠点
-    check('収穫予測 M の 11/13：「2拠点」・title「南丹は－のため、いなべ＋群馬の合計」', mRow[13].mark === '2拠点' && mRow[13].title === '南丹は－のため、いなべ＋群馬の合計', mRow[13]);
-    check('収穫予測 M の 11/16：「1拠点」・title「群馬・南丹は－のため、いなべの合計」', mRow[16].mark === '1拠点' && mRow[16].title === '群馬・南丹は－のため、いなべの合計', mRow[16]);
+    check('収穫予測 M の 11/13：薄い色・title「南丹は－のため、いなべ＋群馬の合計」・「2拠点」の文字は無い', mRow[13].partial && mRow[13].mark === null && mRow[13].after === 'none' && mRow[13].title === '南丹は－のため、いなべ＋群馬の合計', mRow[13]);
+    check('収穫予測 M の 11/16：薄い色・title「群馬・南丹は－のため、いなべの合計」・「1拠点」の文字は無い', mRow[16].partial && mRow[16].mark === null && mRow[16].after === 'none' && mRow[16].title === '群馬・南丹は－のため、いなべの合計', mRow[16]);
     check('収穫予測 M の 11/12（3拠点とも数字）には印が無い', !mRow[12].partial && !mRow[12].mark && mRow[12].title === '', mRow[12]);
-    check('印のマスは文字が薄い色・左上に CSS で「2拠点」（マスの文字は数字だけ）', mRow[13].color !== mRow[12].color && mRow[13].after.includes('2拠点') && /^\d+(\.\d)?$/.test(mRow[13].text), mRow[13]);
+    check('薄いマスは文字が薄い色・マスの文字は数字だけ（「拠点」の文字は無い）', mRow[13].color !== mRow[12].color && /^\d+(\.\d)?$/.test(mRow[13].text) && !mRow[13].text.includes('拠点'), mRow[13]);
     const syu = t2.findIndex((r, i) => /^秀/.test(three.table2.filter(x => !x.bd)[i].th));
     check('収穫予測の秀：南丹（いつも「－」）は title に入らない（11/13 は印なし、11/16 は「群馬は－のため、いなべの合計」）', !t2[syu][13].partial && t2[syu][16].title === '群馬は－のため、いなべの合計', [t2[syu][13], t2[syu][16]]);
     const r3L = mainRows(three.table1).findIndex(r => r.label === '内訳3L');

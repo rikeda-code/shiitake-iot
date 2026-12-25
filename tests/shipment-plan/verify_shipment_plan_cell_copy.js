@@ -450,16 +450,18 @@ async function main() {
     clip = await readClip(p3);
     check('カンマを外す（' + comma[3] + ' → ' + clip + '）', clip === comma[3].replace(/,/g, '') && !clip.includes(','), { clip, comma });
   }
-  const mark = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum'); if (!td) return null; const tr = td.closest('tr'); return [[...tr.parentElement.children].indexOf(tr), td.cellIndex, td.textContent.trim(), td.dataset.partialMark]; });
-  if (!mark) check('「2拠点」の印のマスがある（テストの前提）', false);
+  const mark = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum'); if (!td) return null; const tr = td.closest('tr'); return [[...tr.parentElement.children].indexOf(tr), td.cellIndex, td.textContent.trim(), td.title]; });
+  if (!mark) check('一部の拠点だけを足した薄いマスがある（テストの前提）', false);
   else {
     await clearSel(p3);
     await cellLoc(p3, 'table2', mark[0], mark[1]).scrollIntoViewIfNeeded();
     await cellLoc(p3, 'table2', mark[0], mark[1]).click();
     await pressCopy(p3);
     clip = await readClip(p3);
-    check('「' + mark[3] + '」の印のマスは数字だけ（' + clip + '）', clip === mark[2] && !clip.includes('拠点'), { clip, mark });
+    check('薄いマス（' + mark[3] + '）は数字だけ（' + clip + '）', clip === mark[2] && !clip.includes('拠点'), { clip, mark });
   }
+  // 在庫・出荷予定の内訳の行の計画の印（さかのぼった日だけ出る）がコピー・合計の帯に入らないことは、
+  // さかのぼる日のあるモックで verify_shipment_plan_source_fallback.js が確かめる
   await p3.click('.breakdown-toggle[data-breakdown-panel="1"]');
   await clearSel(p3);
   const lRow = await p3.evaluate(() => [...document.getElementById('table1').tBodies[0].rows].findIndex(tr => !tr.hasAttribute('data-site-breakdown') && tr.querySelector('th').textContent.trim() === 'L'));
