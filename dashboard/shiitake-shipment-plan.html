@@ -161,7 +161,7 @@
     color:#fff;
   }
   .site-toggle button:hover:not(.active){ background:var(--amber-soft); }
-  /* 出荷予定の元（受注／MRP修正）の切り替え。拠点の切り替えと同じ見た目の小さい版 */
+  /* 出荷予定の元（受注／MRP修正／月初計画）の切り替え。拠点の切り替えと同じ見た目の小さい版 */
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
@@ -556,10 +556,11 @@
       <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span><button type="button" class="breakdown-toggle" data-breakdown-panel="1" aria-pressed="true" hidden>内訳を隠す</button></h2>
       <div class="panel-head-right">
         <span class="note" id="planRangeNote">単位：kg　/　基準日〜18日後の出荷予定</span>
-        <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか">
+        <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
           <span class="label">出荷量</span>
           <button type="button" class="active" data-ship-source="order">受注</button>
           <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
+          <button type="button" data-ship-source="monthly" title="月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります">月初計画</button>
         </div>
         <div class="day-nav day-nav-compact">
           <button id="prevMonth" aria-label="前月">«</button>
@@ -1230,7 +1231,7 @@ window.ShipmentStockFaint = {
 // クエリ：site＝いなべ／群馬／南丹／3拠点（いなべは省略）、harvestDetail＝open（収穫予測の詳細を開く。
 // 閉じているときは省略）、stockDetail＝open（在庫予測の詳細を開く。閉じているときは省略）、
 // base＝基準日（YYYY-MM-DD。今日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）、
-// ship＝mrp（出荷予定をMRP修正＝販売予実抽出シートの修正計画で見る。受注のときは省略）。
+// ship＝mrp（出荷予定をMRP修正＝販売予実抽出シートの修正計画で見る）／monthly（月初計画で見る）。受注のときは省略。
 // 拠点の切り替え・詳細の開閉・日付の変更のたびに history.replaceState で書き換える（履歴は増やさない）。
 // クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は今日・実績日は前日
 // （日付がおかしいときは、その日付だけ既定に戻す）。翌日以降に開き直しても、クエリの日付のまま表示する。
@@ -1295,7 +1296,8 @@ window.ShipmentStockFaint = {
     var t = todayISO || toISO(new Date());
     state.base = validDate(params.get('base'), addDaysISO(t, 1));
     state.actual = validDate(params.get('actual'), t);
-    state.ship = params.get('ship') === 'mrp' ? 'revised' : 'order';
+    var ship = params.get('ship');
+    state.ship = ship === 'mrp' ? 'revised' : ship === 'monthly' ? 'monthly' : 'order';
     return state;
   }
 
@@ -1330,7 +1332,9 @@ window.ShipmentStockFaint = {
     var tomorrowISO = addDaysISO(todayISO, 1);
     if (validDate(state.base, tomorrowISO) && state.base !== todayISO) params.set('base', state.base); else params.delete('base');
     if (validDate(state.actual, todayISO) && state.actual !== addDaysISO(todayISO, -1)) params.set('actual', state.actual); else params.delete('actual');
-    if (state.ship === 'revised') params.set('ship', 'mrp'); else params.delete('ship');
+    if (state.ship === 'revised') params.set('ship', 'mrp');
+    else if (state.ship === 'monthly') params.set('ship', 'monthly');
+    else params.delete('ship');
     var url = location.pathname + joinSearch(parts.prefix, params.toString()) + location.hash;
     try { history.replaceState(history.state, '', url); } catch (e) { console.warn('[表示状態] URLを書き換えられませんでした:', e); }
   }
@@ -1349,7 +1353,7 @@ window.ShipmentStockFaint = {
     var el = document.getElementById(DETAILS[key]);
     if (el) el.open = initial[key];
   });
-  // 出荷予定の元（受注／MRP修正）。出荷予定の読み込み（updateShipmentForecast）はボタンのactiveを見る
+  // 出荷予定の元（受注／MRP修正／月初計画）。出荷予定の読み込み（updateShipmentForecast）はボタンのactiveを見る
   document.querySelectorAll('#shipSourceToggle button').forEach(function(b){
     b.classList.toggle('active', b.getAttribute('data-ship-source') === initial.ship);
     b.addEventListener('click', function(){ setTimeout(writeStateToUrl, 0); });
@@ -1716,6 +1720,8 @@ window.ShipmentStockFaint = {
   var SALES_PLAN_SIZES = ['M', 'L', '2L', '3L', '袋'];
   var SALES_PLAN_REQUIRED_SIZES = ['M', 'L', '2L', '袋'];
   var SALES_PLAN_VERSIONS = ['受注計画', '修正計画'];
+  // 出荷量「月初計画」のときだけ読む版（受注・MRP修正のときは、この版が無い月でも今までどおり読む）
+  var SALES_PLAN_MONTHLY_VERSION = '月初計画';
 
   function salesHeaderText(cell){
     if (!cell || cell.v === null || cell.v === undefined) return '';
@@ -1767,13 +1773,16 @@ window.ShipmentStockFaint = {
   // 決め打ちの列番号には戻さず { error: 理由 } を返す（呼び出し側が「－」と注意を出す）
   // source＝'revised'（画面の「出荷量：MRP修正」）のときは、受注計画を見ずに毎日 修正計画 を読む
   // （revised＝true になるので、秀・優は「－」）。省略・'order' のときは上のとおり
+  // source＝'monthly'（画面の「出荷量：月初計画」）のときは、毎日 月初計画 を読む（受注計画・修正計画への
+  // 切り替えはしない。monthly＝true。秀・優は呼び出し側が「－」にする）。見出しが要るのは月初計画だけ
   function readSalesPlan(json, site, day, source){
     if (!json.__salesPlanLayout) json.__salesPlanLayout = buildSalesPlanLayout(json);
     var layout = json.__salesPlanLayout;
     var siteCols = layout.cols[site];
     if (!siteCols) return { error: site + 'の見出しが見つかりません' };
-    for (var k = 0; k < SALES_PLAN_VERSIONS.length; k++) {
-      var ver = SALES_PLAN_VERSIONS[k];
+    var versions = source === 'monthly' ? [SALES_PLAN_MONTHLY_VERSION] : SALES_PLAN_VERSIONS;
+    for (var k = 0; k < versions.length; k++) {
+      var ver = versions[k];
       if (!siteCols[ver]) return { error: site + 'の' + ver + 'の見出しが見つかりません' };
       var missing = SALES_PLAN_REQUIRED_SIZES.filter(function(size){ return siteCols[ver][size] === undefined; });
       if (missing.length) return { error: site + 'の' + ver + '（' + missing.join('・') + '）の見出しが見つかりません' };
@@ -1787,6 +1796,11 @@ window.ShipmentStockFaint = {
         plan[size] = colIdx === undefined ? null : readCellNumber(json, rowIdx, colIdx);
       });
       return plan;
+    }
+    if (source === 'monthly') {
+      var monthlyPlan = readVersion(SALES_PLAN_MONTHLY_VERSION);
+      monthlyPlan.monthly = true;
+      return monthlyPlan;
     }
     if (source === 'revised') {
       var revisedPlan = readVersion('修正計画');
@@ -2618,15 +2632,17 @@ window.ShipmentStockFaint = {
   // addDays(ref,-1)（基準日の前日）とは別物なので取り違えないよう注意。
   // M/L/2L/袋の列は月タブの見出しから拠点名で探す（readSalesPlan）。受注タブのgid（秀/優）は
   // 拠点ごとの設定（SITE_DATA）に従う
-  // 出荷予定の元：'order'＝受注計画（空欄の日は修正計画）／'revised'＝MRP修正（毎日 修正計画）。
+  // 出荷予定の元：'order'＝受注計画（空欄の日は修正計画）／'revised'＝MRP修正（毎日 修正計画）／
+  // 'monthly'＝月初計画（毎日 月初計画）。
   // 「出荷量」の切り替えボタン（#shipSourceToggle）の active から読む
   function activeShipSource(){
     var b = document.querySelector('#shipSourceToggle button.active');
-    return b && b.getAttribute('data-ship-source') === 'revised' ? 'revised' : 'order';
+    var v = b && b.getAttribute('data-ship-source');
+    return v === 'revised' || v === 'monthly' ? v : 'order';
   }
-  // 見出しの説明は受注・MRP修正のどちらでも同じ文にする（文が長くなると見出しが2行になり、
-  // 切り替えるたびに表の位置が上下にずれるため）。MRP修正のときに秀・優が「－」になることは、
-  // MRP修正のボタンの title に書いている
+  // 見出しの説明は受注・MRP修正・月初計画のどれでも同じ文にする（文が長くなると見出しが2行になり、
+  // 切り替えるたびに表の位置が上下にずれるため）。MRP修正・月初計画のときに秀・優が「－」になることは、
+  // それぞれのボタンの title に書いている
   function updateShipSourceNote(source){
     var el = document.getElementById('planRangeNote');
     if (!el) return;
@@ -2695,6 +2711,8 @@ window.ShipmentStockFaint = {
         var gradePlan = gradeJson ? await fetchShipmentGradeForDate(gradeJson, d) : { '秀': null, '優': null };
         // 修正計画の値を表示している日は、受注計画が未入力と分かるよう秀・優を「－」にする
         if (plan && plan.revised) gradePlan = { '秀': null, '優': null };
+        // 月初計画のときは毎日、秀・優を「－」にする（月初計画に秀・優の内訳は無い）
+        if (source === 'monthly') gradePlan = { '秀': null, '優': null };
         if (isStale()) return;
         // 2L（親の行）＝販売予実抽出シートの2L＋3L（管理資料は2L以上を2Lに集計しているため）。
         // どちらも空欄なら「－」、片方だけなら入っている方。内訳の行（sub2L・sub3L）は2L・3Lをそのまま出す
@@ -4712,6 +4730,7 @@ window.ShipmentStockFaint = {
     if (actual) params.set('actual', actual);
     var ship = document.querySelector('#shipSourceToggle button.active');
     if (ship && ship.getAttribute('data-ship-source') === 'revised') params.set('ship', 'mrp');
+    if (ship && ship.getAttribute('data-ship-source') === 'monthly') params.set('ship', 'monthly');
     params.set('embed', '3sites');
     var search = location.search || '';
     if (/^\?https?:/i.test(search)) {
