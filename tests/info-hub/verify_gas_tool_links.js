@@ -10,7 +10,7 @@
 // 実行：node tests/info-hub/verify_gas_tool_links.js
 const { makeEnv, commit, check, finish, HEADERS, LINK_TAB, LINK_HEAD } = require('./gas_harness');
 
-const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com' };
+const USERS = { kodama: 'User1@example.com', staff: 'staff@example.com' };
 const K = { idToken: 'kodama' };
 
 // 本番の業務（パネルの並び順どおり）
@@ -41,8 +41,8 @@ const URL = id => 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
 // 本番の形のタブ（並び順は数値、更新日時は日時、更新した人はメール）
 function realSheets() {
   return {
-    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
-    'ツール': [HEADERS['ツール']].concat(TOOLS.map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? URL(id) : '', SOURCE[id] || '', order, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
+    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'user1@example.com'])),
+    'ツール': [HEADERS['ツール']].concat(TOOLS.map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? URL(id) : '', SOURCE[id] || '', order, '2026-12-05 10:00', 'user1@example.com'])),
   };
 }
 // 読み込みの「パネルごとのツールの並び」（画面が出す形）

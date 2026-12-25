@@ -39,9 +39,9 @@ function seedSheets() {
     '履歴': [HEADERS['履歴']],
     'メモ': [HEADERS['メモ']],
     '設定': [HEADERS['設定'],
-      ['編集できる人', 'm.kodama@10-ff.com', '登録・変更・削除・メモができる人のメールアドレス。1行に1人。増やすときは行を足す'],
+      ['編集できる人', 'user1@example.com', '登録・変更・削除・メモができる人のメールアドレス。1行に1人。増やすときは行を足す'],
       ['編集できる人', '', 'rikeda-code さんの Google アカウントのメールアドレスを入れる'],
-      ['見られるドメイン', '10-ff.com', 'この後ろのメールアドレスでログインした人は見られる'],
+      ['見られるドメイン', 'example.com', 'この後ろのメールアドレスでログインした人は見られる'],
       ['GitHubリポジトリ', 'rikeda-code/shiitake-iot', '履歴を取り込むリポジトリ'],
       ['GitHub取込済み', '', '最後に GitHub から履歴を取り込んだ日時。GAS が書く。空欄なら90日前から取り込む'],
     ],
@@ -166,8 +166,8 @@ function makeEnv(opts) {
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s).digest()),
       base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
     },
-    // エディタで関数を実行した人（opts.runner。省略すると m.kodama@10-ff.com）
-    Session: { getEffectiveUser: () => ({ getEmail: () => opts.runner === undefined ? 'm.kodama@10-ff.com' : opts.runner }) },
+    // エディタで関数を実行した人（opts.runner。省略すると user1@example.com）
+    Session: { getEffectiveUser: () => ({ getEmail: () => opts.runner === undefined ? 'user1@example.com' : opts.runner }) },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, inTimezone() { return this; }, create() {} }) },
   };
   vm.createContext(ctx);

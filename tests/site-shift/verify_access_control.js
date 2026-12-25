@@ -9,15 +9,19 @@
 //  - 名簿を最初に作れる人：名簿のない拠点で「保存して制限する」→確認のうえ名簿ができる
 //  - どの拠点も見られない人には、その旨を出す
 // 実行：python3 -m http.server 8811 --directory dashboard を起動してから node tests/site-shift/verify_access_control.js
+const fs = require('fs');
+const path = require('path');
 const { chromium } = require('playwright');
 const { openShiftPage } = require('./helpers');
 
 const URL = 'http://localhost:8811/site-shift.html';
+// 名簿のない拠点に最初の名簿を作れる人：本番の画面の決まり（ACL_OWNER）を読んで使う。リポジトリが公開なので、テストにはアドレスを書かない
+const OWNER = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'site-shift.html'), 'utf8').match(/const ACL_OWNER = '([^']+)'/)[1];
 const MEMBERS = [
   { key: 'a1', name: '栽培 一郎', dept: '栽培', empType: '社員', flag: 1, row: 1, join: '2024-04-01' },
   { key: 'a2', name: '出荷 花子', dept: '出荷', empType: 'パート', flag: 1, row: 2, join: '2024-04-01' },
 ];
-const ACL = { admins: ['r.ikeda@10-ff.com'], editors: ['kato@example.com'], viewers: ['viewer@example.com'] };
+const ACL = { admins: ['user2@example.com'], editors: ['kato@example.com'], viewers: ['viewer@example.com'] };
 
 const results = [];
 function check(name, ok, detail) { results.push({ name, ok }); console.log(`${ok ? 'OK  ' : 'NG  '} ${name}${ok ? '' : '  → ' + detail}`); }
@@ -118,7 +122,7 @@ const shown = (page, sel) => page.$eval(sel, el => !!(el.offsetWidth || el.offse
   // ── 管理者（名簿のある拠点） ──
   {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-    const { page } = await open(ctx, 'r.ikeda@10-ff.com');
+    const { page } = await open(ctx, 'user2@example.com');
     await page.waitForSelector('#grid tbody td.name[data-r]');
     check('管理者：名簿のパネルが出る', await shown(page, '#aclPanel'), 'hidden');
     check('管理者：今の名簿が入っている', await page.$eval('#aclViewers', t => t.value) === 'viewer@example.com', await page.$eval('#aclViewers', t => t.value));
@@ -129,7 +133,7 @@ const shown = (page, sel) => page.$eval(sel, el => !!(el.offsetWidth || el.offse
     await page.click('#aclSave');
     await page.waitForTimeout(300);
     const acl = await page.evaluate(() => window.__db['shiftAcl/いなべ']);
-    check('管理者：自分は管理者に残る・メールは小文字にそろう', JSON.stringify(acl.admins) === JSON.stringify(['r.ikeda@10-ff.com', 'kodama@example.com']), JSON.stringify(acl.admins));
+    check('管理者：自分は管理者に残る・メールは小文字にそろう', JSON.stringify(acl.admins) === JSON.stringify(['user2@example.com', 'kodama@example.com']), JSON.stringify(acl.admins));
     check('管理者：編集の重複は1つに', JSON.stringify(acl.editors) === JSON.stringify(['kato@example.com', 'sasai@example.com']), JSON.stringify(acl.editors));
     check('管理者：上の欄にいる人は閲覧から外す・；でも区切れる', JSON.stringify(acl.viewers) === JSON.stringify(['viewer@example.com', 'a@example.com', 'b@example.com']), JSON.stringify(acl.viewers));
     await page.fill('#aclViewers', 'not-an-email');
@@ -142,11 +146,11 @@ const shown = (page, sel) => page.$eval(sel, el => !!(el.offsetWidth || el.offse
   // ── 名簿を最初に作る（名簿のない拠点） ──
   {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-    const { page } = await open(ctx, 'r.ikeda@10-ff.com', { acl: null });
+    const { page } = await open(ctx, OWNER, { acl: null });
     await page.waitForSelector('#grid tbody td.name[data-r]');
     check('最初：名簿を作れる人にはパネルが出る', await shown(page, '#aclPanel'), 'hidden');
     check('最初：「制限なし」と出る', /制限なし/.test(await page.$eval('#aclState', p => p.textContent)), await page.$eval('#aclState', p => p.textContent));
-    check('最初：管理者の欄に自分が入っている', await page.$eval('#aclAdmins', t => t.value) === 'r.ikeda@10-ff.com', await page.$eval('#aclAdmins', t => t.value));
+    check('最初：管理者の欄に自分が入っている', await page.$eval('#aclAdmins', t => t.value) === OWNER, await page.$eval('#aclAdmins', t => t.value));
     check('最初：「制限を外す」は出ない', !(await shown(page, '#aclOff')), 'shown');
     await page.fill('#aclEditors', 'kato@example.com');
     await page.click('#aclSave');
@@ -155,7 +159,7 @@ const shown = (page, sel) => page.$eval(sel, el => !!(el.offsetWidth || el.offse
     await page.click('#dlgOk');
     await page.waitForTimeout(300);
     const acl = await page.evaluate(() => window.__db['shiftAcl/いなべ']);
-    check('最初：名簿ができる', acl && acl.editors[0] === 'kato@example.com' && acl.admins[0] === 'r.ikeda@10-ff.com', JSON.stringify(acl));
+    check('最初：名簿ができる', acl && acl.editors[0] === 'kato@example.com' && acl.admins[0] === OWNER, JSON.stringify(acl));
     check('最初：保存後は「制限中」・「制限を外す」が出る', /制限中/.test(await page.$eval('#aclState', p => p.textContent)) && await shown(page, '#aclOff'), 'not');
     await page.click('#aclOff'); await page.waitForSelector('#dlgOk'); await page.click('#dlgOk'); await page.waitForTimeout(300);
     check('最初：「制限を外す」で名簿が消える', !(await page.evaluate(() => 'shiftAcl/いなべ' in window.__db)), 'still');

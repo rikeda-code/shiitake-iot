@@ -12,7 +12,7 @@
 // 実行：node tests/info-hub/verify_gas_tool_merge.js
 const { makeEnv, check, finish, HEADERS, LINK_TAB, LINK_HEAD } = require('./gas_harness');
 
-const USERS = { kodama: 'M.Kodama@10-ff.com' };
+const USERS = { kodama: 'User1@example.com' };
 const K = { idToken: 'kodama' };
 const BIZ = [['b2d1f0deded', '朝１'], ['b03f4a75b12', '朝２'], ['b1', '栽培管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽'], ['b71b6a05b3f', 'DB_共有'], ['bf25207f340', '開発管理']];
 const D_ = 'ダッシュボード', SS = 'スプレッドシート', F = 'フォルダ', G = 'GAS';
@@ -56,18 +56,18 @@ function realSheets() {
       n++;
       const day = String(1 + (n % 28)).padStart(2, '0');
       const gh = tid && i % 2 === 0;
-      hist.push(['h' + String(n).padStart(4, '0'), '2026-11-' + day + ' 10:' + String(n % 60).padStart(2, '0'), tid ? bizOf[tid] : 'b2', tid, gh ? 'GitHub' : '画面', '変更', '変更 ' + n, gh ? 'mkodama-dotcom' : 'm.kodama@10-ff.com',
+      hist.push(['h' + String(n).padStart(4, '0'), '2026-11-' + day + ' 10:' + String(n % 60).padStart(2, '0'), tid ? bizOf[tid] : 'b2', tid, gh ? 'GitHub' : '画面', '変更', '変更 ' + n, gh ? 'mkodama-dotcom' : 'user1@example.com',
         gh ? String(500 + n) : '', gh ? 'sha' + n : '', '変更 ' + n, '', '', '']);
     }
   });
   return {
-    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
-    'ツール': [HEADERS['ツール']].concat(TOOLS.map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? urlOf(id) : '', '', order, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
+    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'user1@example.com'])),
+    'ツール': [HEADERS['ツール']].concat(TOOLS.map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? urlOf(id) : '', '', order, '2026-12-05 10:00', 'user1@example.com'])),
     [LINK_TAB]: [LINK_HEAD].concat(TOOLS.map(([id, b, , , , order]) => [id, b, order])),
     '仕様': [HEADERS['仕様'],
-      ['t14', '拠点ごとのシフトを見る', '', '', '2026-12-05 10:00', 'm.kodama@10-ff.com'],
-      ['t06', '日々の過不足を確かめる', '', '', '2026-12-05 10:00', 'm.kodama@10-ff.com'],
-      ['t83686f181a', '朝会で収穫状況を見る', '収穫実績', '', '2026-12-05 10:00', 'm.kodama@10-ff.com']], // 消す方にだけある仕様（組3）
+      ['t14', '拠点ごとのシフトを見る', '', '', '2026-12-05 10:00', 'user1@example.com'],
+      ['t06', '日々の過不足を確かめる', '', '', '2026-12-05 10:00', 'user1@example.com'],
+      ['t83686f181a', '朝会で収穫状況を見る', '収穫実績', '', '2026-12-05 10:00', 'user1@example.com']], // 消す方にだけある仕様（組3）
     '履歴': hist,
   };
 }
@@ -133,7 +133,7 @@ const withLogs = env => { const logs = []; env.ctx.console.log = s => logs.push(
       'b71b6a05b3f|「販売予実抽出シート」を「販売予実抽出シート」にまとめました',
       'b5|「菌床_発芽進捗_拠点別・号機別」を「菌床_発芽進捗_拠点別・号機別」にまとめました',
       'b03f4a75b12|「ファーム温度集計表」を「ファーム温度集計表」にまとめました'].join(' / ')
-    && added.every(h => h['ツールID'] === '' && h['操作'] === 'まとめる' && h['人'] === 'm.kodama@10-ff.com' && h['自動で書いた内容'] === h['内容'] && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(h['日時'])), added);
+    && added.every(h => h['ツールID'] === '' && h['操作'] === 'まとめる' && h['人'] === 'user1@example.com' && h['自動で書いた内容'] === h['内容'] && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(h['日時'])), added);
   const specs = env.rawRowsOf('仕様');
   check('Run：消す方にだけあった仕様は残す方へ移る（ほかの仕様は変えない）', specs.length === 3 && specs.find(s => s['ツールID'] === 't01')['目的'] === '朝会で収穫状況を見る'
     && !specs.some(s => s['ツールID'] === 't83686f181a') && specs.find(s => s['ツールID'] === 't14')['目的'] === '拠点ごとのシフトを見る', specs);

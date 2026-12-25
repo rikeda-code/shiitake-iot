@@ -51,7 +51,7 @@ function baseData(canEdit) {
   const T = (id, b, type, name, url, source, order) => ({ id, businessId: b, type, name, url, source, order, updatedAt: '', updatedBy: '' });
   return {
     status: 'ok',
-    me: { email: canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com', canEdit, canReorder: canEdit }, // GAS は編集できる人に canReorder を付ける
+    me: { email: canEdit ? 'user1@example.com' : 'staff@example.com', canEdit, canReorder: canEdit }, // GAS は編集できる人に canReorder を付ける
     repo: 'rikeda-code/shiitake-iot',
     githubImported: '2026-12-04 05:00',
     toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'],
@@ -78,13 +78,13 @@ function baseData(canEdit) {
       T('t19', 'b5', 'GAS', '温度集計表', '', 'gas/data-platform/50_温度集計表.gs', 3),
       T('t20', 'b5', 'GAS', '工程カウント', '', 'gas/工程カウント.gs', 4),
     ],
-    specs: [{ toolId: 't05', purpose: '在庫の数を確かめる', data: 'DB共有の月ごとのタブ', usage: '拠点ボタン → 日付を選ぶ', updatedAt: '2026-12-04 10:00', updatedBy: 'm.kodama@10-ff.com' }],
+    specs: [{ toolId: 't05', purpose: '在庫の数を確かめる', data: 'DB共有の月ごとのタブ', usage: '拠点ボタン → 日付を選ぶ', updatedAt: '2026-12-04 10:00', updatedBy: 'user1@example.com' }],
     history: [
-      { id: 'h3', at: '2026-12-04 10:00', businessId: 'b2', toolId: 't05', origin: 'GitHub', op: '変更', text: '拠点ボタンの位置を変更（手で直した）', by: 'mkodama-dotcom', pr: '594', commit: 'aaa594', autoText: '在庫検証ダッシュボード：拠点の切り替えボタンをタイトルのすぐ右に並べる', editedBy: 'm.kodama@10-ff.com', editedAt: '2026-12-04 11:00', hidden: false },
-      { id: 'h2', at: '2026-12-02 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: '変更', text: '「在庫検証ダッシュボード」を変更（開く先URL）', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '「在庫検証ダッシュボード」を変更（開く先URL）', editedBy: '', editedAt: '', hidden: true },
+      { id: 'h3', at: '2026-12-04 10:00', businessId: 'b2', toolId: 't05', origin: 'GitHub', op: '変更', text: '拠点ボタンの位置を変更（手で直した）', by: 'mkodama-dotcom', pr: '594', commit: 'aaa594', autoText: '在庫検証ダッシュボード：拠点の切り替えボタンをタイトルのすぐ右に並べる', editedBy: 'user1@example.com', editedAt: '2026-12-04 11:00', hidden: false },
+      { id: 'h2', at: '2026-12-02 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: '変更', text: '「在庫検証ダッシュボード」を変更（開く先URL）', by: 'user1@example.com', pr: '', commit: '', autoText: '「在庫検証ダッシュボード」を変更（開く先URL）', editedBy: '', editedAt: '', hidden: true },
       { id: 'h1', at: '2026-11-16 14:30', businessId: 'b2', toolId: 't05', origin: 'GitHub', op: '変更', text: '在庫検証：群馬の過積載に A3・B8 を追加（+10.7% → +10.4%）', by: 'rikeda-code', pr: '559', commit: 'aaa559', autoText: '在庫検証：群馬の過積載に A3・B8 を追加（+10.7% → +10.4%）', editedBy: '', editedAt: '', hidden: false },
     ],
-    memos: [{ id: 'm1', businessId: 'b2', text: '群馬の過積載の基準を 1月に見直す', by: 'm.kodama@10-ff.com', at: '2026-12-04 09:00', updatedAt: '2026-12-04 09:00' }],
+    memos: [{ id: 'm1', businessId: 'b2', text: '群馬の過積載の基準を 1月に見直す', by: 'user1@example.com', at: '2026-12-04 09:00', updatedAt: '2026-12-04 09:00' }],
   };
 }
 
@@ -113,7 +113,7 @@ async function open(browser, opt) {
   const page = await browser.newPage(Object.assign({ viewport: { width: 1360, height: 900 } }, opt.page || {})); // opt.page：画面の大きさ・タッチなど
   const posts = [];
   let data = opt.data || baseData(!!opt.canEdit);
-  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.user === undefined ? (opt.canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com') : opt.user, GAS_URL]);
+  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.user === undefined ? (opt.canEdit ? 'user1@example.com' : 'staff@example.com') : opt.user, GAS_URL]);
   await page.route('https://www.gstatic.com/**', r => r.fulfill({ contentType: 'text/javascript', body: r.request().url().includes('firebase-app') ? FAKE_FIREBASE : '' }));
   await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '' }));
   await page.route(GAS_URL, async r => {
@@ -144,7 +144,7 @@ async function open(browser, opt) {
     {
       const { page, posts } = await open(browser, { canEdit: false });
       await page.waitForSelector('article.card');
-      check('読み込みはログインのトークンを付けて送る', posts[0].action === 'load' && posts[0].idToken === 'tok-staff@10-ff.com', posts[0]);
+      check('読み込みはログインのトークンを付けて送る', posts[0].action === 'load' && posts[0].idToken === 'tok-staff@example.com', posts[0]);
       const cards = await page.$$eval('article.card', els => els.map(e => [e.querySelector('h2').textContent, e.querySelectorAll('.trow').length, e.querySelector('.row span').textContent]));
       check('5業務のカードと、それぞれのツールの数', JSON.stringify(cards) === JSON.stringify([['収穫管理', 4, '4件'], ['出荷・在庫', 3, '3件'], ['工数・要員計画', 6, '6件'], ['シフト', 3, '3件'], ['栽培・発芽', 4, '4件']]), cards);
       check('見るだけの人には「見るだけ」と出る', (await page.textContent('#who')).includes('見るだけ'));
@@ -178,13 +178,13 @@ async function open(browser, opt) {
       await page.click('[data-tab="history"]');
       const hist = await page.$$eval('#detail .hist li', els => els.map(e => e.textContent.replace(/\s+/g, ' ')));
       check('履歴のタブ：隠した行は出ない（新しい順に2行）', hist.length === 2 && hist[0].includes('2026-12-04 10:00') && hist[1].includes('2026-11-16 14:30'), hist);
-      check('履歴のタブ：自動（GitHub）・PR のリンク・手修正の印', hist[0].includes('自動（GitHub）') && hist[0].includes('手修正 m.kodama@10-ff.com 2026-12-04 11:00')
+      check('履歴のタブ：自動（GitHub）・PR のリンク・手修正の印', hist[0].includes('自動（GitHub）') && hist[0].includes('手修正 user1@example.com 2026-12-04 11:00')
         && await page.$eval('#detail .hist a', a => a.href) === 'https://github.com/rikeda-code/shiitake-iot/pull/594', hist[0]);
       check('見るだけの人には履歴の編集ボタンを出さない', (await page.$$('[data-hist-edit],[data-hist-add],[data-memo-add]')).length === 0);
       await page.check('#showHidden');
       check('「隠した行も見る」で隠した行が出る', (await page.$$('#detail .hist li')).length === 3 && (await page.$$('#detail .hist li.hid')).length === 1);
       await page.click('[data-tab="memo"]');
-      check('メモのタブ：メモと書いた人が出る', (await page.textContent('#detail .memo')).includes('群馬の過積載の基準を 1月に見直す') && (await page.textContent('#detail .memo')).includes('m.kodama@10-ff.com'));
+      check('メモのタブ：メモと書いた人が出る', (await page.textContent('#detail .memo')).includes('群馬の過積載の基準を 1月に見直す') && (await page.textContent('#detail .memo')).includes('user1@example.com'));
       check('見るだけの人は GAS に読み込み以外を送っていない', posts.every(p => p.action === 'load'), posts.map(p => p.action));
       await page.close();
     }
@@ -230,7 +230,7 @@ async function open(browser, opt) {
       await page.waitForFunction(() => document.getElementById('toolDlg').open === false);
       const save = posts.find(p => p.action === 'saveTool');
       check('保存すると、ツール・仕様・理由をまとめて送る', save && save.tool.id === 't05' && save.tool.url === 'https://shiitake-iot.web.app/stock-check.html?v=2' && save.tool.businessId === 'b2'
-        && save.tool.type === 'ダッシュボード' && save.spec.purpose === '在庫の数を確かめる' && save.reason === 'URL を差し替え' && save.idToken === 'tok-m.kodama@10-ff.com', save);
+        && save.tool.type === 'ダッシュボード' && save.spec.purpose === '在庫の数を確かめる' && save.reason === 'URL を差し替え' && save.idToken === 'tok-user1@example.com', save);
       await page.waitForTimeout(200);
       check('保存のあと読み直す', posts.filter(p => p.action === 'load').length === 2, posts.map(p => p.action));
 
@@ -531,7 +531,7 @@ async function open(browser, opt) {
       check('並べ替え：最後に押してから約1秒たつまでは送らない', reorders().length === 0, reorders().length);
       await waitSaved();
       const rb = reorders()[0];
-      check('並べ替え：業務の並び（ID 全部）をトークンつきで GAS に送る', reorders().length === 1 && rb.kind === 'biz' && rb.ids.join(',') === 'b2,b1,b3,b4,b5' && rb.idToken === 'tok-m.kodama@10-ff.com', rb);
+      check('並べ替え：業務の並び（ID 全部）をトークンつきで GAS に送る', reorders().length === 1 && rb.kind === 'biz' && rb.ids.join(',') === 'b2,b1,b3,b4,b5' && rb.idToken === 'tok-user1@example.com', rb);
       check('並べ替え：動いたカードを薄い青で囲む', await page.$eval('article.card[data-biz="b1"]', e => e.classList.contains('moved') && getComputedStyle(e).boxShadow.includes('rgb(191, 219, 254)'))
         && (await page.$$('article.card.moved')).length === 1);
       check('並べ替え：保存が終わったら「並び順を保存しました」と出る', await toastText() === '並び順を保存しました');
@@ -791,8 +791,8 @@ async function open(browser, opt) {
       d.links = links; d.linkTab = true; d.multiPanel = true; // PR② の GAS（出すパネルを複数受け取れる）
       d.tools.forEach(t => { t.businessIds = links.filter(l => l.toolId === t.id).map(l => l.businessId); });
       d.history.unshift( // GAS は新しい順で返す
-        { id: 'h5', at: '2026-12-07 09:00', businessId: 'b1', toolId: '', origin: '手入力', op: 'メモ', text: '収穫管理の業務全体のこと', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false },
-        { id: 'h4', at: '2026-12-06 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: 'パネルに追加', text: '「在庫検証ダッシュボード」をこのパネルに追加', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
+        { id: 'h5', at: '2026-12-07 09:00', businessId: 'b1', toolId: '', origin: '手入力', op: 'メモ', text: '収穫管理の業務全体のこと', by: 'user1@example.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false },
+        { id: 'h4', at: '2026-12-06 09:00', businessId: 'b2', toolId: 't05', origin: '画面', op: 'パネルに追加', text: '「在庫検証ダッシュボード」をこのパネルに追加', by: 'user1@example.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
       const dialogs = [];
       const { page, posts } = await open(browser, { canEdit: true, data: d });
       page.on('dialog', dl => { dialogs.push([dl.type(), dl.message()]); dl.dismiss(); });
@@ -1054,8 +1054,8 @@ async function open(browser, opt) {
       await page.close();
     }
     {
-      const { page } = await open(browser, { canEdit: false, data: { status: 'error', message: '@10-ff.com のアカウントでログインしてください（今は a@gmail.com）' } });
-      await page.waitForFunction(() => document.getElementById('status').textContent.includes('10-ff.com'));
+      const { page } = await open(browser, { canEdit: false, data: { status: 'error', message: '@example.com のアカウントでログインしてください（今は a@example.org）' } });
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('example.com'));
       check('読み込みで断られたら、理由を出す', await page.isHidden('#main'));
       await page.close();
     }
