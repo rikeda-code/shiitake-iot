@@ -25,7 +25,7 @@
 - `verify_info_hub_detail_height.js` … 右の詳細の欄の高さの検証（Playwright。配信はポート 8817）。業務「朝１」のツール 7 件は本番の名前・並び
 
 ```sh
-node tests/info-hub/verify_gas_info_hub.js   # 見られる人・編集できる人（@10-ff.com・設定タブの名簿）、ツールの登録・変更・削除と自動の履歴、
+node tests/info-hub/verify_gas_info_hub.js   # 見られる人・編集できる人（@example.com・設定タブの名簿）、ツールの登録・変更・削除と自動の履歴、
                                              # 履歴の手修正・元に戻す・隠す・手で書き足す、メモ、GitHub の取り込み（PR番号・重ならない・失敗時）、
                                              # 数式にならないこと、見出しの並びが変わっても動くこと
 node tests/info-hub/verify_gas_info_hub.js --links   # 同じテストを「ツール_業務」タブがある形（移し替えたあと）で動かす

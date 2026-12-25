@@ -19,7 +19,7 @@ function check(name, ok, detail) { results.push({ name, ok }); console.log(`${ok
 const b64u = s => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const tokenOf = email => `${b64u('{"alg":"RS256"}')}.${b64u(JSON.stringify({ email, email_verified: true }))}.sig`;
 const T = {
-  owner: tokenOf('R.Ikeda@10-ff.com'), // 大文字が混じっていても同じ人
+  owner: tokenOf('User2@example.com'), // 大文字が混じっていても同じ人
   admin: tokenOf('kodama@example.com'),
   editor: tokenOf('kato@example.com'),
   viewer: tokenOf('viewer@example.com'),
@@ -27,7 +27,7 @@ const T = {
   expired: tokenOf('kato@example.com') + 'x',
 };
 // Firestore の名簿（いなべだけ）。ルールで読めない人には 403 を返す（本物のルールと同じ）
-const ACL = { 'いなべ': { admins: ['r.ikeda@10-ff.com', 'kodama@example.com'], editors: ['kato@example.com'], viewers: ['viewer@example.com'] } };
+const ACL = { 'いなべ': { admins: ['user2@example.com', 'kodama@example.com'], editors: ['kato@example.com'], viewers: ['viewer@example.com'] } };
 let fetches = 0;
 const UrlFetchApp = {
   fetch(url, opt) {

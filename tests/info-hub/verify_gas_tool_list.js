@@ -12,7 +12,7 @@
 // 実行：node tests/info-hub/verify_gas_tool_list.js
 const { makeEnv, check, finish, HEADERS, LINK_TAB, LINK_HEAD } = require('./gas_harness');
 
-const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com' };
+const USERS = { kodama: 'User1@example.com', staff: 'staff@example.com' };
 const K = { idToken: 'kodama' };
 const BIZ = [['b2d1f0deded', '朝１'], ['b03f4a75b12', '朝２'], ['b1', '栽培管理'], ['b2', '出荷・在庫'], ['b3', '工数・要員計画'], ['b4', 'シフト'], ['b5', '栽培・発芽'], ['b71b6a05b3f', 'DB_共有'], ['bf25207f340', '開発管理']];
 const D_ = 'ダッシュボード', SS = 'スプレッドシート', F = 'フォルダ', G = 'GAS';
@@ -44,8 +44,8 @@ const URL = id => 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
 // まとめたあとの本番の形：ツールタブは消す方の行が無く（56 件）、つながりは消す方の行のツールID が残す方に書き換わっている（63 行・並び順はそのまま）
 function realSheets() {
   return {
-    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
-    'ツール': [HEADERS['ツール']].concat(TOOLS.filter(t => !KEEP_OF[t[0]]).map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? URL(id) : '', '', order, '2026-12-05 10:00', 'm.kodama@10-ff.com'])),
+    '業務': [HEADERS['業務']].concat(BIZ.map(([id, name], i) => [id, name, i + 1, '2026-12-05 10:00', 'user1@example.com'])),
+    'ツール': [HEADERS['ツール']].concat(TOOLS.filter(t => !KEEP_OF[t[0]]).map(([id, b, type, name, hasUrl, order]) => [id, b, type, name, hasUrl ? URL(id) : '', '', order, '2026-12-05 10:00', 'user1@example.com'])),
     [LINK_TAB]: [LINK_HEAD].concat(TOOLS.map(([id, b, , , , order]) => [KEEP_OF[id] || id, b, order])),
   };
 }
@@ -87,7 +87,7 @@ const set = (changes, tok) => ({ action: 'setLinks', idToken: tok || 'kodama', c
       'b4|t05|パネルに追加|「在庫検証ダッシュボード」を シフト に追加',
       'b03f4a75b12|t05|パネルに追加|「在庫検証ダッシュボード」を 朝２ に追加',
       'b2d1f0deded|t14|パネルから外す|「拠点シフト表」を 朝１ から外す'].join(' / ')
-    && h.every(x => x['出どころ'] === '画面' && x['人'] === 'm.kodama@10-ff.com' && x['自動で書いた内容'] === x['内容']), h);
+    && h.every(x => x['出どころ'] === '画面' && x['人'] === 'user1@example.com' && x['自動で書いた内容'] === x['内容']), h);
   check('ツールタブの業務ID・並び順は書かない', toolTabCols(env) === cols0);
 
   // 同じマスが2回（後のほうが勝つ）・変わらないマス（もう出ている・もう外れている）は何も書かない

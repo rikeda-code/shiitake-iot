@@ -79,13 +79,13 @@ const KEEP_OF = Object.fromEntries(PAIRS.map(([k, d]) => [d, k]));
 function makeState(opt) {
   opt = opt || {};
   return {
-    me: { email: opt.canEdit ? 'm.kodama@10-ff.com' : 'staff@10-ff.com', canEdit: !!opt.canEdit, canReorder: !!opt.canEdit },
-    businesses: BIZ.map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '2026-12-05 10:00', updatedBy: 'm.kodama@10-ff.com' })),
-    tools: TOOLS.filter(t => !KEEP_OF[t[0]]).map(([id, b, type, name, hasUrl]) => ({ id, type, name, url: hasUrl ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : '', source: '', updatedAt: '2026-12-05 10:00', updatedBy: 'm.kodama@10-ff.com' }))
-      .concat((opt.orphans || []).map(([id, type, name]) => ({ id, type, name, url: '', source: '', updatedAt: '2026-12-08 10:00', updatedBy: 'm.kodama@10-ff.com' }))),
+    me: { email: opt.canEdit ? 'user1@example.com' : 'staff@example.com', canEdit: !!opt.canEdit, canReorder: !!opt.canEdit },
+    businesses: BIZ.map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '2026-12-05 10:00', updatedBy: 'user1@example.com' })),
+    tools: TOOLS.filter(t => !KEEP_OF[t[0]]).map(([id, b, type, name, hasUrl]) => ({ id, type, name, url: hasUrl ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : '', source: '', updatedAt: '2026-12-05 10:00', updatedBy: 'user1@example.com' }))
+      .concat((opt.orphans || []).map(([id, type, name]) => ({ id, type, name, url: '', source: '', updatedAt: '2026-12-08 10:00', updatedBy: 'user1@example.com' }))),
     links: TOOLS.map(([id, b, , , , order]) => ({ toolId: KEEP_OF[id] || id, businessId: b, order })),
     specs: [], memos: [],
-    history: [{ id: 'h1', at: '2026-12-08 10:00', businessId: 'b2', toolId: 't05', origin: '画面', op: '変更', text: '「在庫検証ダッシュボード」を変更（開く先URL）', by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false }],
+    history: [{ id: 'h1', at: '2026-12-08 10:00', businessId: 'b2', toolId: 't05', origin: '画面', op: '変更', text: '「在庫検証ダッシュボード」を変更（開く先URL）', by: 'user1@example.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false }],
     toolList: opt.toolList !== false,
   };
 }
@@ -110,16 +110,16 @@ function applySetLinks(st, changes) {
     const [tid, bid] = k.split('|'), has = st.links.some(l => l.toolId === tid && l.businessId === bid);
     if (on && !has) {
       st.links.push({ toolId: tid, businessId: bid, order: Math.max(0, ...st.links.filter(l => l.businessId === bid).map(l => l.order)) + 1 });
-      st.history.unshift({ id: 'h' + (++hid), at: '2026-12-09 10:00', businessId: bid, toolId: tid, origin: '画面', op: 'パネルに追加', text: `「${name(tid)}」を ${bname(bid)} に追加`, by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
+      st.history.unshift({ id: 'h' + (++hid), at: '2026-12-09 10:00', businessId: bid, toolId: tid, origin: '画面', op: 'パネルに追加', text: `「${name(tid)}」を ${bname(bid)} に追加`, by: 'user1@example.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
     } else if (!on && has) {
       st.links = st.links.filter(l => !(l.toolId === tid && l.businessId === bid));
-      st.history.unshift({ id: 'h' + (++hid), at: '2026-12-09 10:00', businessId: bid, toolId: tid, origin: '画面', op: 'パネルから外す', text: `「${name(tid)}」を ${bname(bid)} から外す`, by: 'm.kodama@10-ff.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
+      st.history.unshift({ id: 'h' + (++hid), at: '2026-12-09 10:00', businessId: bid, toolId: tid, origin: '画面', op: 'パネルから外す', text: `「${name(tid)}」を ${bname(bid)} から外す`, by: 'user1@example.com', pr: '', commit: '', autoText: '', editedBy: '', editedAt: '', hidden: false });
     }
   });
 }
 function applySaveTool(st, t) {
   let tool = st.tools.find(x => x.id === t.id);
-  if (!tool) { tool = { id: 'tnew' + (++hid), url: '', source: '', updatedAt: '2026-12-09 10:00', updatedBy: 'm.kodama@10-ff.com' }; st.tools.push(tool); }
+  if (!tool) { tool = { id: 'tnew' + (++hid), url: '', source: '', updatedAt: '2026-12-09 10:00', updatedBy: 'user1@example.com' }; st.tools.push(tool); }
   Object.assign(tool, { type: t.type, name: t.name, url: t.url, source: t.source });
   const ids = t.businessIds || [];
   st.links = st.links.filter(l => l.toolId !== tool.id || ids.includes(l.businessId));

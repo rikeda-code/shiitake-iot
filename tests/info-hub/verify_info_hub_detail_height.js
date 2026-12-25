@@ -28,14 +28,14 @@ function loadBody() {
   BIZ.forEach(([b, name, n]) => { for (let i = 1; i <= n; i++) {
     const id = `t_${b}_${i}`;
     links.push({ toolId: id, businessId: b, order: i });
-    tools.push({ id, type: b === 'b2d1f0deded' ? TYPES[i === 7 ? 1 : 0] : TYPES[i % 3], name: b === 'b2d1f0deded' ? ASA1[i - 1] : `${name}のツール${i}`, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, source: '', businessId: b, order: i, businessIds: [b], updatedAt: '2026-12-05 10:00', updatedBy: 'staff@10-ff.com' });
+    tools.push({ id, type: b === 'b2d1f0deded' ? TYPES[i === 7 ? 1 : 0] : TYPES[i % 3], name: b === 'b2d1f0deded' ? ASA1[i - 1] : `${name}のツール${i}`, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, source: '', businessId: b, order: i, businessIds: [b], updatedAt: '2026-12-05 10:00', updatedBy: 'staff@example.com' });
   } });
-  return { status: 'ok', me: { email: 'staff@10-ff.com', canEdit: true, canReorder: true }, repo: 'rikeda-code/shiitake-iot', githubImported: '', toolTypes: TYPES, linkTab: true, multiPanel: true, toolList: true,
-    businesses: BIZ.map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '2026-12-05 10:00', updatedBy: 'staff@10-ff.com' })), links, tools, specs: [], history: [], memos: [] };
+  return { status: 'ok', me: { email: 'staff@example.com', canEdit: true, canReorder: true }, repo: 'rikeda-code/shiitake-iot', githubImported: '', toolTypes: TYPES, linkTab: true, multiPanel: true, toolList: true,
+    businesses: BIZ.map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '2026-12-05 10:00', updatedBy: 'staff@example.com' })), links, tools, specs: [], history: [], memos: [] };
 }
 const FAKE_FIREBASE = `
 window.firebase = (function () {
-  const user = { email: 'staff@10-ff.com', getIdToken: async () => 'tok' };
+  const user = { email: 'staff@example.com', getIdToken: async () => 'tok' };
   const auth = { currentUser: user, onAuthStateChanged(cb) { setTimeout(() => cb(user), 0); }, signOut: async () => {} };
   const f = { initializeApp() {}, auth: () => auth };
   f.auth.GoogleAuthProvider = function () { this.setCustomParameters = () => {}; };

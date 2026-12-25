@@ -1,6 +1,6 @@
 // gas/info-hub-webapp.gs（K_情報管理の GAS）の検証。SpreadsheetApp・UrlFetchApp などを偽物に差し替え、Node の vm で gs をそのまま動かす。
 // シートは実際の「K_情報管理DB」の形（gas_harness.js）。確かめること：
-//  - 見られる人・編集できる人：トークンなし・期限切れ・@10-ff.com 以外は断る／編集できる人は「設定」タブで判定（大文字小文字は同じ扱い）
+//  - 見られる人・編集できる人：トークンなし・期限切れ・@example.com 以外は断る／編集できる人は「設定」タブで判定（大文字小文字は同じ扱い）
 //  - 見るだけの人は読めるが、書き込みはすべて断る
 //  - ツールの登録・変更・削除で、ツール・仕様タブが変わり、履歴タブに「自動で書いた内容」つきで1行ずつ残る
 //  - 変えたところがないときは履歴を書かない／業務を移したときは移した先を書く
@@ -14,7 +14,7 @@
 //       --links を付けると、「ツール_業務」タブがある形（移し替えたあと）で同じテストを動かす（gas_harness.js の説明を参照）
 const { makeEnv, commit, check, finish, HEADERS } = require('./gas_harness');
 
-const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside: 'someone@gmail.com' };
+const USERS = { kodama: 'User1@example.com', staff: 'staff@example.com', outside: 'someone@example.org' };
 
 /* ---------- 見られる人・編集できる人 ---------- */
 {
@@ -24,13 +24,13 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const r1 = env.post({ action: 'load', idToken: 'expired' });
   check('期限切れのトークンは読み込み直しを促す', r1.status === 'error' && /期限/.test(r1.message), r1);
   const r2 = env.post({ action: 'load', idToken: 'outside' });
-  check('@10-ff.com 以外は断る', r2.status === 'error' && /10-ff\.com/.test(r2.message), r2);
+  check('@example.com 以外は断る', r2.status === 'error' && /example\.com/.test(r2.message), r2);
   const r3 = env.post({ action: 'load', idToken: 'staff' });
-  check('@10-ff.com の人は読める（見るだけ）', r3.status === 'ok' && r3.me.email === 'staff@10-ff.com' && r3.me.canEdit === false, r3.me);
+  check('@example.com の人は読める（見るだけ）', r3.status === 'ok' && r3.me.email === 'staff@example.com' && r3.me.canEdit === false, r3.me);
   check('読み込み：業務5件を並び順で返す', r3.businesses.map(b => b.name).join(',') === '収穫管理,出荷・在庫,工数・要員計画,シフト,栽培・発芽', r3.businesses);
   check('読み込み：並び順は数で返す', r3.tools.every(t => typeof t.order === 'number'), r3.tools);
   const r4 = env.post({ action: 'load', idToken: 'kodama' });
-  check('設定タブの「編集できる人」は大文字小文字を問わず編集できる', r4.me.canEdit === true && r4.me.email === 'm.kodama@10-ff.com', r4.me);
+  check('設定タブの「編集できる人」は大文字小文字を問わず編集できる', r4.me.canEdit === true && r4.me.email === 'user1@example.com', r4.me);
   env.post({ action: 'load', idToken: 'kodama' });
   check('同じトークンの確認はキャッシュする（Google への問い合わせは1回）', env.calls.lookup === 3 + 1, env.calls.lookup);
 
@@ -46,7 +46,7 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   check('断ったときはシートを変えない', env.rowsOf('ツール').length === 3 && env.rowsOf('履歴').length === 0 && env.rowsOf('メモ').length === 0);
 
   // 名簿に足すと、その人も編集できる
-  env.sheets['設定'].type(3, 2, 'staff@10-ff.com');
+  env.sheets['設定'].type(3, 2, 'staff@example.com');
   check('設定タブに足した人は編集できる', env.post({ action: 'load', idToken: 'staff' }).me.canEdit === true);
 }
 
@@ -65,7 +65,7 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   check('ツールを登録できる', r.status === 'ok' && /^t/.test(r.id), r);
   const tools = env.rowsOf('ツール');
   const added = tools.find(t => t['ID'] === r.id);
-  check('登録：ツールタブに1行（並び順はその業務の最後）', added && added['業務ID'] === 'b2' && added['種類'] === 'PDF' && added['並び順'] === 3 && added['更新した人'] === 'm.kodama@10-ff.com', added);
+  check('登録：ツールタブに1行（並び順はその業務の最後）', added && added['業務ID'] === 'b2' && added['種類'] === 'PDF' && added['並び順'] === 3 && added['更新した人'] === 'user1@example.com', added);
   const spec = env.rowsOf('仕様').find(s => s['ツールID'] === r.id);
   check('登録：仕様タブに1行', spec && spec['目的'] === '出荷の基準を確かめる', spec);
   let hist = env.rowsOf('履歴');
@@ -131,9 +131,9 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const e1 = env.post(Object.assign({ action: 'editHistory', id: h.id, text: 'URL をテスト用に変更（12/5 に戻す）' }, K));
   let row = env.rowsOf('履歴')[0];
   check('手修正：内容が変わり、自動で書いた内容は残る', e1.status === 'ok' && row['内容'] === 'URL をテスト用に変更（12/5 に戻す）' && row['自動で書いた内容'] === h.text
-    && row['手修正した人'] === 'm.kodama@10-ff.com' && /^\d{4}-/.test(row['手修正日時']), row);
+    && row['手修正した人'] === 'user1@example.com' && /^\d{4}-/.test(row['手修正日時']), row);
   const loaded = env.post(Object.assign({ action: 'load' }, K)).history[0];
-  check('手修正：読み込みで手修正した人・元の文章が返る', loaded.editedBy === 'm.kodama@10-ff.com' && loaded.autoText === h.text, loaded);
+  check('手修正：読み込みで手修正した人・元の文章が返る', loaded.editedBy === 'user1@example.com' && loaded.autoText === h.text, loaded);
   const empty = env.post(Object.assign({ action: 'editHistory', id: h.id, text: '  ' }, K));
   check('空の内容には直せない（隠すを使う）', empty.status === 'error', empty);
   env.post(Object.assign({ action: 'revertHistory', id: h.id }, K));
@@ -154,7 +154,7 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   const m = env.post(Object.assign({ action: 'saveMemo', businessId: 'b2', text: '群馬の過積載の基準を見直す' }, K));
   env.post(Object.assign({ action: 'saveMemo', id: m.id, text: '群馬の過積載の基準を 1月に見直す' }, K));
   const memo = env.rowsOf('メモ')[0];
-  check('メモ：書いて直せる（書いた人・日時は最初のまま）', memo['内容'] === '群馬の過積載の基準を 1月に見直す' && memo['書いた人'] === 'm.kodama@10-ff.com' && memo['書いた日時'] !== '', memo);
+  check('メモ：書いて直せる（書いた人・日時は最初のまま）', memo['内容'] === '群馬の過積載の基準を 1月に見直す' && memo['書いた人'] === 'user1@example.com' && memo['書いた日時'] !== '', memo);
   env.post(Object.assign({ action: 'deleteMemo', id: m.id }, K));
   check('メモ：消せる', env.rowsOf('メモ').length === 0);
 }
@@ -226,7 +226,7 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
   check('ブランチ：続けてもう一度取り込んでも増えない', again.added === 0 && env.rowsOf('履歴').length === 5);
 
   const conf = rows => [HEADERS['設定']].concat(rows);
-  const base = [['見られるドメイン', '10-ff.com', ''], ['GitHubリポジトリ', 'rikeda-code/shiitake-iot', ''], ['GitHub取込済み', '', '']];
+  const base = [['見られるドメイン', 'example.com', ''], ['GitHubリポジトリ', 'rikeda-code/shiitake-iot', ''], ['GitHub取込済み', '', '']];
   const envR = makeEnv({ users: USERS, commits, sheets: { '設定': conf(base.concat([['GitHubブランチ', ' release ', '取り込むブランチ']])) } });
   envR.ctx.importGitHubCommits();
   check('ブランチ：「設定」タブの「GitHubブランチ」の値を使う（前後の空白は除く）', envR.calls.github.length > 0 && envR.calls.github.every(c => c.sha === 'release'), envR.calls.github.map(c => c.sha));
@@ -242,14 +242,14 @@ const USERS = { kodama: 'M.Kodama@10-ff.com', staff: 'staff@10-ff.com', outside:
 {
   // 実際のシートの形：並び順は数値、更新日時は日時、更新した人はメール。ツールの並び順は業務ごとに 1,2,3…
   const tools = [HEADERS['ツール'],
-    ['t05', 'b2', 'ダッシュボード', '在庫検証ダッシュボード', 'https://shiitake-iot.web.app/stock-check.html', 'dashboard/stock-check.html', 1, '2026-12-04 10:00', 'm.kodama@10-ff.com'],
-    ['t06', 'b2', 'ダッシュボード', '日々の過不足確認シート', 'https://shiitake-iot.web.app/shiitake-shipment-plan.html', 'dashboard/shiitake-shipment-plan.html', 2, '2026-12-04 10:05', 'm.kodama@10-ff.com'],
-    ['t07', 'b2', 'スプレッドシート', '販売予実抽出シート', 'https://docs.google.com/spreadsheets/d/x/edit', '', 3, '2026-12-05 09:00', 'rikeda@10-ff.com'],
-    ['t16', 'b4', 'GAS', '拠点シフト表 Webアプリ', '', 'gas/shift-webapp.gs', 1, '2026-12-04 11:00', 'm.kodama@10-ff.com'],
-    ['t17', 'b4', 'ダッシュボード', '拠点シフト表', 'https://shiitake-iot.web.app/site-shift.html', 'dashboard/site-shift.html', 2, '2026-12-04 11:05', 'm.kodama@10-ff.com'],
+    ['t05', 'b2', 'ダッシュボード', '在庫検証ダッシュボード', 'https://shiitake-iot.web.app/stock-check.html', 'dashboard/stock-check.html', 1, '2026-12-04 10:00', 'user1@example.com'],
+    ['t06', 'b2', 'ダッシュボード', '日々の過不足確認シート', 'https://shiitake-iot.web.app/shiitake-shipment-plan.html', 'dashboard/shiitake-shipment-plan.html', 2, '2026-12-04 10:05', 'user1@example.com'],
+    ['t07', 'b2', 'スプレッドシート', '販売予実抽出シート', 'https://docs.google.com/spreadsheets/d/x/edit', '', 3, '2026-12-05 09:00', 'user2@example.com'],
+    ['t16', 'b4', 'GAS', '拠点シフト表 Webアプリ', '', 'gas/shift-webapp.gs', 1, '2026-12-04 11:00', 'user1@example.com'],
+    ['t17', 'b4', 'ダッシュボード', '拠点シフト表', 'https://shiitake-iot.web.app/site-shift.html', 'dashboard/site-shift.html', 2, '2026-12-04 11:05', 'user1@example.com'],
   ];
-  const bizs = [HEADERS['業務'], ['b1', '収穫管理', 1, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b2', '出荷・在庫', 2, '2026-12-04 09:00', 'm.kodama@10-ff.com'],
-    ['b3', '工数・要員計画', 3, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b4', 'シフト', 4, '2026-12-04 09:00', 'm.kodama@10-ff.com'], ['b5', '栽培・発芽', 5, '2026-12-04 09:00', 'm.kodama@10-ff.com']];
+  const bizs = [HEADERS['業務'], ['b1', '収穫管理', 1, '2026-12-04 09:00', 'user1@example.com'], ['b2', '出荷・在庫', 2, '2026-12-04 09:00', 'user1@example.com'],
+    ['b3', '工数・要員計画', 3, '2026-12-04 09:00', 'user1@example.com'], ['b4', 'シフト', 4, '2026-12-04 09:00', 'user1@example.com'], ['b5', '栽培・発芽', 5, '2026-12-04 09:00', 'user1@example.com']];
   const env = makeEnv({ users: USERS, sheets: { '業務': bizs, 'ツール': tools } });
   const K = { idToken: 'kodama' };
   const snap = () => JSON.stringify({ biz: env.rowsOf('業務'), tool: env.rowsOf('ツール'), hist: env.rowsOf('履歴') });

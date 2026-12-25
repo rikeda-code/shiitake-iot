@@ -32,7 +32,7 @@ function baseData(canEdit, extraTools) {
   tools.forEach((t, i) => { t.order = i + 1; });
   return {
     status: 'ok',
-    me: { email: canEdit ? 'editor@10-ff.com' : 'staff@10-ff.com', canEdit, canReorder: canEdit },
+    me: { email: canEdit ? 'editor@example.com' : 'staff@example.com', canEdit, canReorder: canEdit },
     repo: 'rikeda-code/shiitake-iot', githubImported: '2026-12-16 05:00',
     toolTypes: ['ダッシュボード', 'スプレッドシート', 'GAS', 'PDF', '画像', 'フォルダ', 'その他'],
     businesses: [['b1', '収穫管理'], ['b3', '工数・勤怠締め']].map(([id, name], i) => ({ id, name, order: i + 1, updatedAt: '', updatedBy: '' })),
@@ -64,7 +64,7 @@ function serve() {
 // opt.extraTools：足すツール（[id, 種類, 名前, URL, ソースの場所] の配列）
 async function open(ctx, opt) {
   const page = await ctx.newPage();
-  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.canEdit ? 'editor@10-ff.com' : 'staff@10-ff.com', GAS_URL]);
+  await page.addInitScript(([u, gas]) => { window.__FAKE_USER = u; window.__INFO_GAS_URL = gas; }, [opt.canEdit ? 'editor@example.com' : 'staff@example.com', GAS_URL]);
   await page.route('https://www.gstatic.com/**', r => r.fulfill({ contentType: 'text/javascript', body: r.request().url().includes('firebase-app') ? FAKE_FIREBASE : '' }));
   await page.route(GAS_URL, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(baseData(!!opt.canEdit, opt.extraTools)) }));
   if (opt.specs === 'missing') await page.route('**/specs/specs.json', r => r.fulfill({ status: 404, body: '' }));
