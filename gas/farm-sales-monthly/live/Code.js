@@ -79,7 +79,7 @@ function dailyCheck() {
     const next = addMonth_(today.getFullYear(), today.getMonth() + 1, 1);
     [today.getMonth() + 1, next.m].forEach(m => repairCharts_(ss, m));
   });
-  // 出荷量グラフの軸そろえ（matchShipAxes_）は 2026/12/2 池田さんの指示で停止。軸の範囲は画面で手設定して固定する。
+  // 出荷量グラフの軸そろえ（matchShipAxes_）は 2026/12/2 担当者の指示で停止。軸の範囲は画面で手設定して固定する。
   // 再開するときは下の3行のコメントを外す（手動用 matchAxesNow は残してあるが、実行すると手設定の範囲を上書きする）
   // guard_('出荷量グラフの軸そろえ', () => {
   //   matchShipAxes_(SpreadsheetApp.openById(CONFIG.targetId), today.getMonth() + 1);
@@ -150,7 +150,7 @@ function matchAxesNow() {
 
 /**
  * 拠点タブの出荷量グラフ（左軸の見出しが「出荷量(kg)」）の左右の軸を同じ範囲に固定する。
- * 基準は右軸（月初計画サイズ別の積み上げ）。2026/11/30 池田さん指定で左軸基準から変更。
+ * 基準は右軸（月初計画サイズ別の積み上げ）。2026/11/30 担当者指定で左軸基準から変更。
  * 範囲は「右軸の積み上げ合計と左軸の出荷実績のうち最大」を 250 単位で切り上げた値（毎朝計算し直す）。
  * 右軸の範囲は Sheets API（updateChartSpec）では保存されないので、SpreadsheetApp の setOption で書く。
  */
