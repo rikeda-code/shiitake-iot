@@ -136,7 +136,9 @@ main { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px 20px 32px; align
 .trow .mv button { width: 24px; height: 22px; font-size: 12px; }
 #detail { flex: 1 1 400px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 /* 詳細の欄がカードの右に並んでいるとき（.side。画面の幅ではなく実際の並びで決める）：画面に貼り付け、高さは画面まで。長いときは欄の中だけスクロール */
-#detail.side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+/* 高さの上限は、欄が今始まっている所から画面の下の 12px 手前まで（--detail-max。fitDetail が計算する。無いときは画面の高さ − 24px）。
+   --detail-gap は、上限を低くした分の下の余白（ページ全体の高さがスクロールの途中で変わらないように） */
+#detail.side { position: sticky; top: 12px; max-height: var(--detail-max, calc(100vh - 24px)); margin-bottom: var(--detail-gap, 0px); overflow-y: auto; }
 #detail .head { padding: 14px 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #detail .head h2 { margin: 0; font-size: 18px; flex: 1 1 auto; white-space: nowrap; } /* 狭いときはボタンを次の行へ */
 .tabs { display: flex; gap: 2px; padding: 10px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -507,6 +509,7 @@ function renderCards() {
 function renderDetail() {
   renderDetailBody();
   $('detail').querySelectorAll('textarea').forEach(e => fitWatch.observe(e));
+  detailSide(); // 中身が変わったので、欄の高さの上限を計算し直す
 }
 function renderDetailBody() {
   const b = D.businesses.find(x => x.id === S.sel);
@@ -623,7 +626,7 @@ const multiPanel = () => !!(D && D.linkTab && D.multiPanel);
 // 中身が全部入っている枠に .fits を付ける（CSS の overscroll-behavior は、本当にスクロールできる枠だけに効かせる）。
 // 枠の大きさが変わったとき（見え始めたときも）と、文字を入れたときに見直す
 const markFit = el => el.classList.toggle('fits', el.scrollHeight <= el.clientHeight);
-const fitWatch = new ResizeObserver(es => es.forEach(e => markFit(e.target)));
+const fitWatch = new ResizeObserver(es => { es.forEach(e => markFit(e.target)); queueFitDetail(); });
 document.querySelectorAll('#detail, #bizPickList, #toolForm textarea').forEach(e => fitWatch.observe(e));
 document.addEventListener('input', ev => { if (ev.target.tagName === 'TEXTAREA') markFit(ev.target); });
 
@@ -1047,8 +1050,30 @@ function detailSide() {
   const d = $('detail'), c = $('cards');
   const side = !$('main').hidden && d.getBoundingClientRect().left >= c.getBoundingClientRect().right - 1;
   d.classList.toggle('side', side);
+  fitDetail();
   return side;
 }
+// 右に並んだ詳細の欄の高さの上限を、今始まっている所（貼り付いているときは 12px）から画面の下の 12px 手前までにする。
+// 欄の中を一番下まで動かせば、ページがどの位置でも一番下まで見える。カードの下に並ぶときは上限なし（ページと一緒に動く）
+const DETAIL_EDGE = 12;
+function fitDetail() {
+  const d = $('detail');
+  if (!d.classList.contains('side')) { d.style.removeProperty('--detail-max'); d.style.removeProperty('--detail-gap'); return; }
+  const full = window.innerHeight - DETAIL_EDGE * 2; // 貼り付いているときの上限
+  const max = Math.max(0, Math.floor(full + DETAIL_EDGE - Math.max(DETAIL_EDGE, d.getBoundingClientRect().top)));
+  const natural = d.scrollHeight + d.offsetHeight - d.clientHeight; // 上限が無いときの高さ（枠線も入れる）
+  d.style.setProperty('--detail-max', max + 'px');
+  d.style.setProperty('--detail-gap', Math.max(0, Math.min(natural, full) - max) + 'px');
+  markFit(d);
+}
+// スクロール・画面の大きさの変更などが続けて来ても、計算は1コマに1回だけ
+let fitDetailReq = 0;
+function queueFitDetail() {
+  if (!fitDetailReq) fitDetailReq = requestAnimationFrame(() => { fitDetailReq = 0; fitDetail(); });
+}
+window.addEventListener('scroll', queueFitDetail, { passive: true });
+window.addEventListener('resize', queueFitDetail);
+$('detail').addEventListener('toggle', queueFitDetail, true); // 「履歴を手で書き足す」を開いた・閉じたとき
 new ResizeObserver(() => detailSide()).observe($('main'));
 // 詳細の欄の中で、ツールの枠が見えるように欄の中だけスクロールする（ページは動かさない）
 function revealTool(id) {
