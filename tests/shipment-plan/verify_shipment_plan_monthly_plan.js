@@ -242,9 +242,10 @@ async function main() {
   check('月初計画のボタンの title', btn[2] && btn[2][2] === '月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります', btn[2]);
   const ord = await shipments(page);
   const stOrd = await stockForecast(page);
-  // 受注：12月は受注計画、1月（いなべは受注・修正とも空欄）は今までどおり（受注が全部空欄→修正計画も空欄→「－」）
+  // 受注：12月は受注計画、1月（いなべは受注・修正とも空欄）は月初計画にさかのぼる
   check('受注：12/25 は受注計画の値・秀優あり（今までどおり）', ord.M[0] === expectShip('いなべ', '受注計画', 0).M && ord['秀'][0] === '6.0' && ord['優'][0] === '4.0', [ord.M[0], ord['秀'][0]]);
-  check('受注：1/1 以降（受注・修正とも空欄）は「－」（今までどおり）', ord.M.slice(7).every(v => v === '－'), ord.M.slice(7));
+  // 2026-12-25 から、受注計画・修正計画が全部空欄の日は月初計画までさかのぼる（前は「－」）
+  check('受注：1/1 以降（受注・修正とも空欄）は月初計画にさかのぼる（M・秀優「－」）', ord.M.slice(7).every((v, i) => v === expectShip('いなべ', '月初計画', i + 7).M) && ord['秀'].slice(7).every(v => v === '－'), ord.M.slice(7));
   check('受注のときは注意が出ない', (await note(page)) === '');
   await clickShip(page, 'monthly');
   const mon = await shipments(page);

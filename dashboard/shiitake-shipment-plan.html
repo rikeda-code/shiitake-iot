@@ -165,6 +165,14 @@
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
+  /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日に使った計画（受注・修正・月初）を小さく出す。
+     ::after で重ねるので、見出しの高さは変わらない。印のあるマスは右の余白を広げ、見出しの文字を少し左へ寄せて
+     印と重ならないようにする（列の幅 74px は変わらない） */
+  #table1 thead tr:not(.weekday) th[data-plan-mark]{ position:relative; padding-left:3px; padding-right:21px; }
+  #table1 thead tr:not(.weekday) th[data-plan-mark]::after{
+    content:attr(data-plan-mark); position:absolute; right:2px; top:1px; font-size:9px; line-height:1.1;
+    font-weight:500; color:var(--ink-soft); pointer-events:none; white-space:nowrap;
+  }
 
   /* ---------- Panel head right cluster (note + date nav) ---------- */
   .panel-head-right{
@@ -1765,28 +1773,36 @@ window.ShipmentStockFaint = {
     return { cols: cols, dayRows: dayRows };
   }
 
+  // 出荷量のボタンごとに、見る計画の順番。その拠点・その日の M・L・2L・3L・袋 が全部空欄なら次の計画を見る
+  // （1つでも数字があれば、0 でもその計画のまま。空欄のサイズは「－」）
+  var SALES_PLAN_CHAINS = {
+    order:   ['受注計画', '修正計画', SALES_PLAN_MONTHLY_VERSION],
+    revised: ['修正計画', SALES_PLAN_MONTHLY_VERSION],
+    monthly: [SALES_PLAN_MONTHLY_VERSION]
+  };
+  // 印に出す短い名前
+  var SALES_PLAN_SHORT = { '受注計画': '受注', '修正計画': '修正', '月初計画': '月初' };
+
   // 月タブ（json）から、指定拠点・指定日の出荷予定（M/L/2L/3L/袋）を読む。
-  // 受注計画のサイズ別がすべて空欄（3Lを含む）の日だけ、修正計画の値に替える。1つでも入力が
-  // あれば受注計画のまま（空欄のサイズは「－」）。秀・優は修正計画に相当する元データが無いため、
-  // 呼び出し側が revised を見て「－」にする。
-  // 拠点・版（受注計画／修正計画）・サイズ（M・L・2L・袋）・日付の行が見つからないときは、
-  // 決め打ちの列番号には戻さず { error: 理由 } を返す（呼び出し側が「－」と注意を出す）
-  // source＝'revised'（画面の「出荷量：MRP修正」）のときは、受注計画を見ずに毎日 修正計画 を読む
-  // （revised＝true になるので、秀・優は「－」）。省略・'order' のときは上のとおり
-  // source＝'monthly'（画面の「出荷量：月初計画」）のときは、毎日 月初計画 を読む（受注計画・修正計画への
-  // 切り替えはしない。monthly＝true。秀・優は呼び出し側が「－」にする）。見出しが要るのは月初計画だけ
+  // source（画面の「出荷量」）ごとに SALES_PLAN_CHAINS の順に計画を見て、全部空欄（3L を含む）なら次の計画へ進む。
+  //  ・受注＝受注計画 → 修正計画 → 月初計画、MRP修正＝修正計画 → 月初計画、月初計画＝月初計画だけ
+  //  ・見出し（版・M/L/2L/袋）が無い計画は空欄として飛ばす。どの計画も見出しが無いときだけ { error: 理由 }
+  //    （理由は順番の最初の計画のもの。呼び出し側が「－」と注意を出す）。日付の行が無いときも { error }
+  //  ・戻り値の version＝使った計画（全部空欄なら null）。revised＝true は受注計画以外を使った日・全部空欄の日（秀・優は「－」）
   function readSalesPlan(json, site, day, source){
     if (!json.__salesPlanLayout) json.__salesPlanLayout = buildSalesPlanLayout(json);
     var layout = json.__salesPlanLayout;
     var siteCols = layout.cols[site];
     if (!siteCols) return { error: site + 'の見出しが見つかりません' };
-    var versions = source === 'monthly' ? [SALES_PLAN_MONTHLY_VERSION] : SALES_PLAN_VERSIONS;
-    for (var k = 0; k < versions.length; k++) {
-      var ver = versions[k];
-      if (!siteCols[ver]) return { error: site + 'の' + ver + 'の見出しが見つかりません' };
+    var chain = SALES_PLAN_CHAINS[source] || SALES_PLAN_CHAINS.order;
+    var usable = [], firstError = null;
+    chain.forEach(function(ver){
+      if (!siteCols[ver]) { firstError = firstError || site + 'の' + ver + 'の見出しが見つかりません'; return; }
       var missing = SALES_PLAN_REQUIRED_SIZES.filter(function(size){ return siteCols[ver][size] === undefined; });
-      if (missing.length) return { error: site + 'の' + ver + '（' + missing.join('・') + '）の見出しが見つかりません' };
-    }
+      if (missing.length) { firstError = firstError || site + 'の' + ver + '（' + missing.join('・') + '）の見出しが見つかりません'; return; }
+      usable.push(ver);
+    });
+    if (!usable.length) return { error: firstError };
     var rowIdx = layout.dayRows[day];
     if (rowIdx === undefined) return { error: day + '日の行が見つかりません' };
     function readVersion(ver){
@@ -1797,26 +1813,21 @@ window.ShipmentStockFaint = {
       });
       return plan;
     }
-    if (source === 'monthly') {
-      var monthlyPlan = readVersion(SALES_PLAN_MONTHLY_VERSION);
-      monthlyPlan.monthly = true;
-      return monthlyPlan;
+    for (var k = 0; k < usable.length; k++) {
+      var plan = readVersion(usable[k]);
+      var allBlank = SALES_PLAN_SIZES.every(function(size){ return plan[size] === null; });
+      if (allBlank) continue;
+      plan.version = usable[k];
+      if (usable[k] !== '受注計画') plan.revised = true;
+      return plan;
     }
-    if (source === 'revised') {
-      var revisedPlan = readVersion('修正計画');
-      revisedPlan.revised = true;
-      return revisedPlan;
-    }
-    var plan = readVersion('受注計画');
-    var allBlank = SALES_PLAN_SIZES.every(function(size){ return plan[size] === null; });
-    if (allBlank) {
-      plan = readVersion('修正計画');
-      plan.revised = true;
-    }
-    return plan;
+    var blank = readVersion(usable[usable.length - 1]);
+    blank.version = null;
+    blank.revised = true;
+    return blank;
   }
 
-  // 指定日・指定拠点の出荷予定（受注計画、空欄なら修正計画のサイズ別内訳）を取得する。
+  // 指定日・指定拠点の出荷予定（出荷量のボタンの順にさかのぼったサイズ別内訳）を取得する。
   // 月シートはmonthCacheに保存して使い回し、同じ月を何度も取得しない。
   // 見出しが見つからないときは { error: 'シート判別の年月（例：2026.12）：理由' } を返す
   async function fetchOrderPlanForDate(sheetIndex, date, monthCache, site, source){
@@ -2618,6 +2629,29 @@ window.ShipmentStockFaint = {
     }
   };
 
+  // 在庫・出荷予定の表の見出し（基準日・翌日・2日後…の行）に、その日に使った計画を小さく出す（受注・修正・月初）。
+  // marks[offset]＝{ text: 印, title: 説明, version: 拠点の画面で使った計画 } か null。印は CSS（::after）で出すので見出しの高さは変わらない
+  function setPlanMarks(marks){
+    var row = document.querySelector('#table1 thead tr:not(.weekday)');
+    if (!row) return;
+    for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
+      var th = row.cells[3 + offset];
+      if (!th) continue;
+      var m = marks && marks[offset];
+      if (m && m.text) {
+        th.setAttribute('data-plan-mark', m.text);
+        th.setAttribute('data-plan-version', m.version || '');
+        th.title = m.title || '';
+      } else {
+        th.removeAttribute('data-plan-mark');
+        th.removeAttribute('data-plan-version');
+        th.removeAttribute('title');
+      }
+    }
+  }
+  window.__setShipmentPlanMarks = setPlanMarks;
+  window.__salesPlanShort = SALES_PLAN_SHORT;
+
   function dashShipmentCells(){
     ['M', '2L', 'sub2L', 'sub3L', '袋', 'L', '秀', '優'].forEach(function(size){
       for (var offset = 0; offset < PLAN_DAY_COUNT; offset++) {
@@ -2670,6 +2704,8 @@ window.ShipmentStockFaint = {
     var source = activeShipSource();
     setShipmentPlanNote('');
     updateShipSourceNote(source);
+    setPlanMarks(null);
+    var planMarks = [];
     try {
       if (!siteCfg) { dashShipmentCells(); return; }
       var sheetIndex = await fetchSalesSheetIndex();
@@ -2708,8 +2744,10 @@ window.ShipmentStockFaint = {
           if (planErrors.indexOf(plan.error) === -1) planErrors.push(plan.error);
           plan = null;
         }
+        // 使った計画の印（数字が無い日・読めない日は出さない）
+        planMarks[offset] = plan && plan.version ? { text: SALES_PLAN_SHORT[plan.version], title: '出荷予定：' + plan.version, version: plan.version } : null;
         var gradePlan = gradeJson ? await fetchShipmentGradeForDate(gradeJson, d) : { '秀': null, '優': null };
-        // 修正計画の値を表示している日は、受注計画が未入力と分かるよう秀・優を「－」にする
+        // 受注計画以外（修正計画・月初計画にさかのぼった日・全部空欄の日）は、秀・優を「－」にする
         if (plan && plan.revised) gradePlan = { '秀': null, '優': null };
         // 月初計画のときは毎日、秀・優を「－」にする（月初計画に秀・優の内訳は無い）
         if (source === 'monthly') gradePlan = { '秀': null, '優': null };
@@ -2731,6 +2769,7 @@ window.ShipmentStockFaint = {
           applyZeroClass(cell, v);
         });
       }
+      setPlanMarks(planMarks);
       if (planErrors.length) {
         console.warn('[出荷予定] 販売予実抽出シートの見出しが見つかりません:', planErrors);
         setShipmentPlanNote('販売予実抽出シート ' + planErrors.join('／') + '（出荷予定を「－」にしています）');
@@ -4803,6 +4842,9 @@ window.ShipmentStockFaint = {
       var el = doc.getElementById(id);
       out.notes[id] = (el && !el.hidden) ? el.textContent.trim() : '';
     });
+    // 在庫・出荷予定の見出しの印（その日に使った計画）
+    var markRow = doc.querySelector('#table1 thead tr:not(.weekday)');
+    out.planVersions = !markRow ? [] : Array.prototype.slice.call(markRow.cells, 3).map(function(th){ return th.getAttribute('data-plan-version') || null; });
     ['data-harvest-actual-period', 'data-harvest-actual-days'].forEach(function(a){
       var el = doc.querySelector('#table2 [' + a + ']');
       out.heads[a] = el ? el.textContent : '';
@@ -5043,6 +5085,54 @@ window.ShipmentStockFaint = {
     });
   }
 
+  // 3拠点の在庫・出荷予定の見出しの印：読めた拠点がみな同じ計画ならその1つ、違えば「い:月初 群:月初 南:受注」
+  // （見出しの幅に入らないときは「い月 群月 南受」→「混在」と短くする）。全部の拠点の計画は title に出す
+  function planMarksOf(results, loadedSites){
+    var SHORT = window.__salesPlanShort || {};
+    var list = results.filter(function(r){ return r.ok && loadedSites.indexOf(r.site) >= 0; });
+    var marks = [];
+    for (var o = 0; o < 19; o++) {
+      var vers = list.map(function(r){ return (r.snap.planVersions || [])[o] || null; });
+      if (!vers.some(Boolean)) { marks.push(null); continue; }
+      var title = '出荷予定：' + list.map(function(r, i){ return r.site + '＝' + (vers[i] || '数字なし'); }).join('　');
+      var same = vers.every(function(v){ return v === vers[0]; });
+      if (same) { marks.push({ text: SHORT[vers[0]], title: title, version: vers[0] }); continue; }
+      var full = list.map(function(r, i){ return r.site.charAt(0) + ':' + (vers[i] ? SHORT[vers[i]] : '－'); }).join(' ');
+      var short = list.map(function(r, i){ return r.site.charAt(0) + (vers[i] ? SHORT[vers[i]].charAt(0) : '－'); }).join(' ');
+      marks.push({ text: full, shorter: [short, '混在'], title: title, version: '' });
+    }
+    return marks;
+  }
+  // 印が見出しの文字（基準日・翌日…）と重ならないか測って、重なるなら短い印にする
+  function fitPlanMarks(marks){
+    if (typeof window.__setShipmentPlanMarks !== 'function') return;
+    window.__setShipmentPlanMarks(marks);
+    var row = document.querySelector('#table1 thead tr:not(.weekday)');
+    if (!row) return;
+    marks.forEach(function(m, o){
+      if (!m || !m.shorter) return;
+      var th = row.cells[3 + o];
+      if (!th || !th.clientWidth) return;
+      var cs = getComputedStyle(th), after = getComputedStyle(th, '::after');
+      var meter = document.createElement('span');
+      meter.style.cssText = 'position:absolute; visibility:hidden; white-space:nowrap; font-family:' + cs.fontFamily + ';';
+      document.body.appendChild(meter);
+      meter.style.fontSize = cs.fontSize; meter.style.fontWeight = cs.fontWeight; meter.textContent = th.textContent;
+      var labelW = meter.getBoundingClientRect().width;
+      meter.style.fontSize = after.fontSize; meter.style.fontWeight = after.fontWeight;
+      // 見出しの文字は（左右の余白の内側で）真ん中寄せ。文字の右端から、印の右端（マスの右から2px）までに入る一番長い印にする
+      // （どれも入らなければ一番短いもの）
+      var pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+      var labelRight = pl + (th.clientWidth - pl - pr + labelW) / 2;
+      var room = th.clientWidth - 2 - labelRight - 1;
+      var cands = [m.text].concat(m.shorter);
+      var pick = cands[cands.length - 1];
+      for (var k = 0; k < cands.length; k++) { meter.textContent = cands[k]; if (meter.getBoundingClientRect().width <= room) { pick = cands[k]; break; } }
+      document.body.removeChild(meter);
+      th.setAttribute('data-plan-mark', pick);
+    });
+  }
+
   function apply(results){
     removeBreakdownRows();
     var loadedByPanel = {};
@@ -5050,6 +5140,8 @@ window.ShipmentStockFaint = {
       loadedByPanel[p] = SITES.filter(function(site){ return panelLoaded(results.filter(function(r){ return r.site === site; })[0], p); });
     });
     ALL_TABLES.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]]); });
+    // 在庫・出荷予定の見出しの印（拠点ごとの画面で使った計画）
+    fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
     // 見出しの注意：読めなかった拠点と、拠点の画面に出ていた注意（拠点名を付ける）
     [1, 2, 3].forEach(function(p){
       var failed = SITES.filter(function(s){ return loadedByPanel[p].indexOf(s) < 0; });
@@ -5123,6 +5215,7 @@ window.ShipmentStockFaint = {
     if (!rendered) return;
     rendered = false;
     removeBreakdownRows();
+    if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(null);
     ALL_TABLES.forEach(function(id){
       var t = document.getElementById(id);
       if (t) t.classList.remove('hide-site-breakdown');
