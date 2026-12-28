@@ -5,7 +5,8 @@
 // 確かめること（行の種類ごとの背景色。左の固定の列＝サイズの見出し・在庫や実績・比率の列も同じ色）：
 //  ① 全体計（合計の行）：今のまま（在庫・出荷予定 #f3ead4／収穫予測 #f3e6c4／在庫予測 #dfeadd）
 //  ② サイズ計（M・L・2L・袋。3拠点の画面では3拠点の合計の行）：#f8f1e2／#f8eed6／#e9f1e7
-//  ③ 秀・優・2Lの内訳（2L・3L）の行と、その下の拠点の行：3つのパネルとも同じグレー #f4f4f2
+//  ③ 秀・優・2Lの内訳（2L・3L）の行（3拠点の画面では3拠点の合計の行）：3つのパネルとも同じ、少し濃いグレー #e8e8e2
+//  ③' 3拠点の画面の、秀・優・2Lの内訳の下の拠点の行：3つのパネルとも同じ、薄いグレー #f4f4f2
 //  ④ 拠点の行（サイズ計・全体計の下のいなべ・群馬・南丹）：今のまま
 //  ⑤ 基準日の列の強調・選んだセルの色（#bfe0fb が背景色より上に出る）・「2拠点」の薄い字・マイナスの赤字は変わらない
 // SHOT_DIR を指定すると、PC（1280px）とスマホ（390px）の幅の画面の写しをそこに保存する。
@@ -307,6 +308,7 @@ const PANEL = { table1: 'sched', table2: 'harvest', table2detail: 'harvest', tab
 const TOTAL = { sched: rgb('#f3ead4'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
 const SIZE = { sched: rgb('#f8f1e2'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
 const GRAY = rgb('#f4f4f2');
+const SHUYU = rgb('#e8e8e2');   // 秀・優・2Lの内訳の行（拠点の画面・3拠点の合計の行）
 // 拠点の行（サイズ計・全体計の下）：今までの色（変えない）。th＝サイズの見出し、fix＝左の2列、td＝日の列
 const SITE_ROW = {
   sched:   { th: rgb('#fbf7ee'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
@@ -340,13 +342,14 @@ async function readRows(page, id) {
 function kindOf(r) {
   if (r.site) return r.parent.grade ? 'gray' : 'site';
   if (r.parent.total) return 'total';
-  return r.parent.grade ? 'gray' : 'size';
+  return r.parent.grade ? 'shuyu' : 'size';
 }
 function expectOf(r, panel) {
   const k = kindOf(r);
   if (k === 'total') return { th: TOTAL[panel], fix: TOTAL[panel], day: TOTAL[panel] };
   if (k === 'size') return { th: SIZE[panel], fix: SIZE[panel], day: SIZE[panel] };
   if (k === 'gray') return { th: GRAY, fix: GRAY, day: GRAY };
+  if (k === 'shuyu') return { th: SHUYU, fix: SHUYU, day: SHUYU };
   const s = SITE_ROW[panel];
   return { th: s.th, fix: r.last ? s.lastTd : s.fix, day: r.last ? s.lastTd : s.td };
 }
@@ -363,7 +366,8 @@ async function checkTables(page, screen, ids) {
       const ok = r.th === e.th && r.fix2 === e.fix && r.fix3 === e.fix && r.day === e.day && (r.today === null || r.today === TODAY[panel]);   // 合計の行は基準日のマスが無い表がある
       if (!ok) bad.push({ row: r.site ? r.parent.label + '/' + r.site : r.label, kind: k, got, expect: Object.assign({ today: TODAY[panel] }, e) });
     });
-    const kinds = ['total', 'size', 'gray'].concat(screen === '3拠点' ? ['site'] : []);
+    // 薄いグレーの行（秀・優・2Lの内訳の下の拠点の行）は3拠点の画面だけにある
+    const kinds = ['total', 'size', 'shuyu'].concat(screen === '3拠点' ? ['gray', 'site'] : []);
     const counts = kinds.map(k => k + ' ' + (seen[id + ':' + k] || []).length).join('・');
     check(screen + '：' + id + '（' + panel + '）の行の色（' + counts + '）', bad.length === 0 && kinds.every(k => (seen[id + ':' + k] || []).length > 0), bad.slice(0, 4));
   }
@@ -380,8 +384,8 @@ async function main() {
   await waitSiteRender(page);
   await page.waitForTimeout(300);
   const seen1 = await checkTables(page, 'いなべ', ALL);
-  check('いなべ：在庫・出荷予定のグレーの行は 秀・優・2Lの内訳2L・3L', (seen1['table1:gray'] || []).join('・') === '秀・優・内訳2L・内訳3L', seen1['table1:gray']);
-  check('いなべ：収穫予測・在庫予測のグレーの行は 秀・優', ['table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen1[id + ':gray'] || []).join('・') === '秀・優'));
+  check('いなべ：在庫・出荷予定の濃いグレー（#e8e8e2）の行は 秀・優・内訳2L・内訳3L', (seen1['table1:shuyu'] || []).join('・') === '秀・優・内訳2L・内訳3L', seen1['table1:shuyu']);
+  check('いなべ：収穫予測・在庫予測（詳細も）の濃いグレーの行は 秀・優、薄いグレー（#f4f4f2）の行は どの表にも無い', ['table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen1[id + ':shuyu'] || []).join('・') === '秀・優') && ALL.every(id => !(seen1[id + ':gray'] || []).length), ALL.map(id => seen1[id + ':shuyu']));
   check('いなべ：サイズ計は M・L・2L・袋', ALL.every(id => (seen1[id + ':size'] || []).join('・') === 'M・L・2L・袋'), ALL.map(id => seen1[id + ':size']));
   const neg = await page.evaluate(() => { const td = document.querySelector('#table3 tbody td.neg'); return td ? [getComputedStyle(td).color, getComputedStyle(document.documentElement).getPropertyValue('--red').trim()] : null; });
   check('いなべ：在庫予測のマイナスは赤字のまま', !!neg && neg[0] === rgb(neg[1]), neg);
@@ -395,7 +399,7 @@ async function main() {
     check('いなべ：選んだセルは選んだ色が上に出る（' + id + ' の ' + s[2] + (s[3] ? '・基準日' : '') + '）', s[1] && s[0] === SELECTED, s);
   }
   await page.evaluate(() => window.__test.clearCellSelection());
-  check('いなべ：選びを解いたら行の色に戻る', (await page.evaluate(() => getComputedStyle(document.getElementById('table1').tBodies[0].rows[2].cells[5]).backgroundColor)) === GRAY);
+  check('いなべ：選びを解いたら行の色に戻る（秀の行は濃いグレー）', (await page.evaluate(() => getComputedStyle(document.getElementById('table1').tBodies[0].rows[2].cells[5]).backgroundColor)) === SHUYU);
   if (shotDir) {
     await page.screenshot({ path: shotDir + '/site_pc.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -411,11 +415,13 @@ async function main() {
   await p3.waitForFunction(() => window.__threeSitesLoadMs != null && !document.querySelector('#threeSitesFrames iframe'), null, { timeout: 120000 });
   await p3.waitForTimeout(300);
   const seen3 = await checkTables(p3, '3拠点', ALL);
-  check('3拠点：在庫・出荷予定のグレーの行は 秀・優・内訳2L・内訳3L とその下の拠点の行（4×4＝16行）', (seen3['table1:gray'] || []).length === 16 && (seen3['table1:gray'] || []).join('・').startsWith('秀・秀/いなべ・秀/群馬・秀/南丹・優'), seen3['table1:gray']);
-  check('3拠点：収穫予測・在庫予測のグレーの行は 秀・優とその下の拠点の行（8行）', ['table2', 'table3'].every(id => (seen3[id + ':gray'] || []).length === 8), ['table2', 'table3'].map(id => seen3[id + ':gray']));
+  check('3拠点：在庫・出荷予定の濃いグレー（#e8e8e2）の行は 秀・優・内訳2L・内訳3L の3拠点の合計の行だけ（拠点の画面と同じ色）', (seen3['table1:shuyu'] || []).join('・') === '秀・優・内訳2L・内訳3L', seen3['table1:shuyu']);
+  check('3拠点：収穫予測・在庫予測（詳細も）の濃いグレーの行は 秀・優の3拠点の合計の行だけ', ['table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen3[id + ':shuyu'] || []).join('・') === '秀・優'), ['table2', 'table2detail', 'table3', 'table3detail'].map(id => seen3[id + ':shuyu']));
+  check('3拠点：在庫・出荷予定の薄いグレーの行は 秀・優・内訳2L・内訳3L の下の拠点の行（3×4＝12行）', (seen3['table1:gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹・内訳2L/いなべ・内訳2L/群馬・内訳2L/南丹・内訳3L/いなべ・内訳3L/群馬・内訳3L/南丹', seen3['table1:gray']);
+  check('3拠点：収穫予測・在庫予測の薄いグレーの行は 秀・優の下の拠点の行（6行）', ['table2', 'table3'].every(id => (seen3[id + ':gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹'), ['table2', 'table3'].map(id => seen3[id + ':gray']));
   check('3拠点：拠点の行（今のまま）は M・L・2L・袋・合計の下の15行', ['table1', 'table2', 'table3'].every(id => (seen3[id + ':site'] || []).length === 15), ['table1', 'table2', 'table3'].map(id => (seen3[id + ':site'] || []).length));
   const gradeSite = await p3.evaluate(() => [...document.querySelectorAll('#table1 tr.grade-site-row')].map(tr => tr.dataset.rowLabel + '/' + tr.dataset.siteBreakdown));
-  check('3拠点：秀・優とその拠点の行が同じグレー（行の印 grade-site-row が秀・優・内訳の下だけ）', gradeSite.length === 12 && gradeSite.every(s => /^(秀|優|内訳2L|内訳3L)\//.test(s)), gradeSite);
+  check('3拠点：薄いグレーの拠点の行（行の印 grade-site-row）は秀・優・内訳の下だけ', gradeSite.length === 12 && gradeSite.every(s => /^(秀|優|内訳2L|内訳3L)\//.test(s)), gradeSite);
   const partial = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum, #table1 td.partial-sum'); return td ? getComputedStyle(td).color : null; });
   check('3拠点：一部の拠点だけの合計の薄い字の色は変わらない（#b3a98f）', partial === rgb('#b3a98f'), partial);
   // 選んだ色：グレーの拠点の行・サイズ計・拠点の行
