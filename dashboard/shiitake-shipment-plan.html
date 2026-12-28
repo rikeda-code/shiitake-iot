@@ -346,14 +346,23 @@
   .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:#f8f1e2; }
   .harvest tbody tr.size-row td, .harvest tbody tr.size-row th{ background:#f8eed6; }
   .stock tbody tr.size-row td, .stock tbody tr.size-row th{ background:#e9f1e7; }
+  /* 拠点の画面（いなべ・群馬・南丹）の M・L・2L・袋 の行は、サイズ計の色と白の中間の薄い色（表ごとの色の系統）。
+     3拠点の画面（body.three-sites-view）では、同じ行が3拠点の合計の行なので、上のサイズ計の色のまま */
+  body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:#fcf8f1; }
+  body:not(.three-sites-view) .harvest tbody tr.size-row td, body:not(.three-sites-view) .harvest tbody tr.size-row th{ background:#fcf7eb; }
+  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f4f8f3; }
   /* 秀・優・2Lの内訳（2L・3L）の行（3拠点では合計の行。拠点の画面ではその行そのもの）は少し濃いグレー。
      3拠点の画面のその下の拠点の行（.grade-site-row）は薄いグレー */
   table tbody tr.grade-row td, table tbody tr.grade-row th{ background:#e8e8e2; }
   table tbody tr.grade-site-row td, table tbody tr.grade-site-row th{ background:#f4f4f2; }
   /* 3拠点の拠点別の画面：拠点ごとのまとまり（いなべ・群馬・南丹。3拠点の合計のまとまりの下）。
-     サイズの行は白、秀・優・2Lの内訳の行は薄いグレー、拠点の合計の行はサイズ計と同じ色。まとまりの間に太めの線。
+     サイズの行はサイズ計の色と白の中間の薄い色（拠点の画面の M・L・2L・袋 と同じ）、秀・優・2Lの内訳の行は薄いグレー、
+     拠点の合計の行はサイズ計と同じ色。まとまりの間と、最後のまとまり（南丹）の下に太めの線。
      行の見出しは「いなべ M」のように拠点名付きで、幅（74px）に入るよう文字を少し小さくする */
   table tbody tr.site-block-row td, table tbody tr.site-block-row th{ background:#fff; font-weight:400; border-bottom:1px solid var(--line-soft); }
+  .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:#fcf8f1; }
+  .harvest tbody tr.site-block-row td, .harvest tbody tr.site-block-row th{ background:#fcf7eb; }
+  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f4f8f3; }
   table tbody tr.site-block-row th.sticky-1{ font-size:12px; font-weight:700; padding-left:5px; padding-right:2px; overflow:hidden; text-overflow:clip; }
   table tbody tr.site-block-row.grade-block-row td, table tbody tr.site-block-row.grade-block-row th{ background:#f4f4f2; }
   table tbody tr.site-block-row.grade-block-row th.sticky-1{ font-weight:500; color:var(--ink-soft); }
@@ -362,6 +371,9 @@
   .stock tbody tr.site-block-row.site-block-total td, .stock tbody tr.site-block-row.site-block-total th{ background:#e9f1e7; font-weight:700; }
   table tbody tr.site-block-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
   table tbody tr.site-block-first td, table tbody tr.site-block-first th{ border-top:2px solid #b9a27a; }
+  /* 表の一番下（拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行）にも、まとまりの間と同じ太い線 */
+  table tbody tr.site-block-row:last-child td, table tbody tr.site-block-row:last-child th,
+  table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ border-bottom:2px solid #b9a27a; }
   /* 3拠点：一部の拠点だけを足したマス（薄い色。title に足していない拠点。「2拠点」などの文字は出さない） */
   table tbody td.partial-sum{ color:#b3a98f; }
   .stock tbody td.partial-sum.pos{ color:color-mix(in srgb, var(--green) 50%, transparent); }
@@ -5219,6 +5231,7 @@ window.ShipmentStockFaint = {
   }
 
   function setLoading(){
+    document.body.classList.add('three-sites-view'); // 拠点の画面の行の色（サイズの行の薄い色）を3拠点では使わない
     lastResults = null;
     removeBreakdownRows();
     ALL_TABLES.forEach(function(id){
@@ -5358,6 +5371,7 @@ window.ShipmentStockFaint = {
 
   // 拠点の画面に戻ったとき：内訳の行・見出しの注意・ボタンを片付ける（数字は拠点の画面の描画が書き直す）
   function cleanup(){
+    document.body.classList.remove('three-sites-view');
     token++;
     scheduled = null;
     removeFrames();
@@ -5366,6 +5380,19 @@ window.ShipmentStockFaint = {
     if (!rendered) return;
     rendered = false;
     removeBreakdownRows();
+    // 3拠点の数字を残さない：拠点の画面の描き直しは表ごと・列ごとに時間差で書き込むので（収穫予測の合計の行・詳細は
+    // 最後）、その間に3拠点の数字が見えないよう、全部のマスを「－」にしておく（入力欄は空にし、薄い元の値も「－」）
+    ALL_TABLES.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){
+        VALUE_CLASSES.forEach(function(c){ td.classList.remove(c); });
+        clearPartialMark(td);
+        var input = td.querySelector('input');
+        if (input) { input.value = ''; input.placeholder = DASH; return; }
+        td.textContent = DASH;
+      });
+    });
     if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(null);
     ALL_TABLES.forEach(function(id){
       var t = document.getElementById(id);

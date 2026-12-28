@@ -8,7 +8,8 @@
 //     サイズ別⇄拠点別は読み直さない（拠点の画面を開き直さない）。読み込み中に切り替えても、読み終わったら選んだ並びで出る
 //  ② 拠点別の並び：3拠点の合計のまとまりの下に いなべ・群馬・南丹 のまとまり。行の見出しは「いなべ M」など。行の並びはどのまとまりも同じ
 //  ③ 拠点のまとまりの数字＝その拠点の画面の数字、3拠点の合計のまとまり＝サイズ別の3拠点の行（5つの表すべて）
-//  ④ 行の色（サイズの行は白、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、基準日の列・選んだセルの色が上）、まとまりの間の太い線
+//  ④ 行の色（サイズの行はサイズ計の色と白の中間の薄い色 #fcf8f1／#fcf7eb／#f4f8f3、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、
+//     基準日の列・選んだセルの色が上、在庫予測の緑・赤の字はそのまま）、まとまりの間と表の一番下（拠点別・サイズ別とも）の太い線
 //  ⑤ さかのぼった印（見出しはサイズ別と同じ、拠点のまとまりはさかのぼった日のマスだけ、合計のまとまりには出さない）、
 //     薄い色（合計のまとまりだけ）、コピーに印が入らない、数字を小さくする処理がまとまりにも効く
 //  ⑥ 秀優・2L・3L・内訳を隠すのボタン、合計の帯の「二重に数えています」（拠点のまとまりごとに判断。サイズ別は今までどおり）
@@ -325,6 +326,9 @@ const SITE_ROW = {
 const SELECTED = 'rgb(191, 224, 251)';
 const TODAY = { sched: rgb('#fbecc2'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
 const WHITE = 'rgb(255, 255, 255)';
+// 拠点別の、拠点のまとまりのサイズの行：サイズ計の色と白の中間の薄い色（拠点の画面の M・L・2L・袋 と同じ）
+const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f4f8f3') };
+const THICK = { width: '2px', color: rgb('#b9a27a') };
 const ALL = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
 const ROWS1 = ['M', 'L', '秀', '優', '2L', '2L', '3L', '袋', '合計'];
 const ROWS2 = ['M', 'L', '秀', '優', '2L', '袋', '合計'];
@@ -355,6 +359,8 @@ async function readTable(page, id) {
         visible: tr.getClientRects().length > 0,
         bgTh: bg(tr.querySelector('th')), bgFix: bg(tds.find(c => c.classList.contains('fix-col-2'))), bgDay: bg(day), bgToday: bg(tds.find(c => c.classList.contains('today-col'))),
         borderTop: getComputedStyle(tr.cells[1]).borderTopWidth,
+        borderBottom: [...tr.cells].map(c => getComputedStyle(c).borderBottomWidth + ' ' + getComputedStyle(c).borderBottomColor),
+        textStyle: tds.filter(td => td.classList.contains('pos') || td.classList.contains('neg')).map(td => ['pos', 'neg', 'no-harvest'].filter(k => td.classList.contains(k)).join(' ') + '|' + getComputedStyle(td).color),
         rowAttrs: [...tr.attributes].map(a => a.name).filter(n => ['class', 'data-site-breakdown', 'data-row-label'].indexOf(n) < 0),
         badAttrs, thOver: tr.querySelector('th').scrollWidth > tr.querySelector('th').clientWidth + 1,
       };
@@ -480,15 +486,31 @@ async function main() {
     const blk = site0[id].filter(r => r.block);
     const bad = [];
     blk.forEach(r => {
-      const exp = r.total ? SIZE[panel] : r.grade ? GRAY : WHITE;
+      const exp = r.total ? SIZE[panel] : r.grade ? GRAY : LIGHT[panel];
       if (r.bgTh !== exp || r.bgDay !== exp || (r.bgFix !== null && r.bgFix !== exp) || (r.bgToday !== null && r.bgToday !== TODAY[panel])) bad.push({ th: r.th, exp, got: [r.bgTh, r.bgFix, r.bgDay, r.bgToday] });
     });
     const kinds = { size: blk.filter(r => !r.total && !r.grade).length, grade: blk.filter(r => r.grade).length, total: blk.filter(r => r.total).length };
-    check('拠点別：' + id + '（' + panel + '）の拠点のまとまりの色（サイズの行 白・秀・優・2Lの内訳 #f4f4f2・拠点の合計 サイズ計の色・基準日の列は基準日の色）（' + JSON.stringify(kinds) + '）',
+    check('拠点別：' + id + '（' + panel + '）の拠点のまとまりの色（サイズの行 サイズ計と白の中間の薄い色・秀・優・2Lの内訳 #f4f4f2・拠点の合計 サイズ計の色・基準日の列は基準日の色）（' + JSON.stringify(kinds) + '）',
       bad.length === 0 && kinds.total === 3 && kinds.grade === (id === 'table1' ? 12 : 6) && kinds.size === 12, bad.slice(0, 3));
     const top = site0[id].filter(r => !r.site), sz = size0[id].filter(r => !r.site);
     check('拠点別：' + id + ' の3拠点の合計のまとまりの色＝サイズ別の3拠点の行の色', top.every((r, i) => r.bgTh === sz[i].bgTh && r.bgDay === sz[i].bgDay && r.bgFix === sz[i].bgFix && r.bgToday === sz[i].bgToday), top.map((r, i) => [r.th, r.bgDay, sz[i].bgDay]));
   });
+  // 表の一番下の太い線：拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行。それより上の行には下の太い線は無い
+  ALL.forEach(id => {
+    [['拠点別', site0[id]], ['サイズ別', size0[id]]].forEach(([view, rows]) => {
+      const last = rows[rows.length - 1], thick = b => b === THICK.width + ' ' + THICK.color;
+      const lastName = view === '拠点別' ? '南丹 合計' : '南丹';
+      check(view + '：' + id + ' の一番下の行（' + last.th + '）の下にまとまりの間と同じ太い線（2px #b9a27a。見出し・左の列も）', last.th === lastName && last.borderBottom.every(thick) && rows.slice(0, -1).every(r => !r.borderBottom.some(thick)), [last.th, last.borderBottom.slice(0, 3)]);
+    });
+  });
+  {
+    // 在庫予測の緑・赤の字は、薄い色の行（拠点のまとまりのサイズの行）でもそのまま：同じ印のマスを ふつうの行（表に足した仮の行）に置いたときの字の色と同じ
+    const normal = await p3.evaluate(() => { const o = {}; const tb = document.getElementById('table3').tBodies[0]; const tr = document.createElement('tr'); tb.appendChild(tr);
+      ['pos', 'neg', 'pos no-harvest', 'neg no-harvest'].forEach(k => { const td = document.createElement('td'); td.className = k; tr.appendChild(td); o[k] = getComputedStyle(td).color; }); tr.remove(); return o; });
+    const styles = ['table3', 'table3detail'].map(id => site0[id].filter(r => r.block && !r.total && !r.grade).map(r => r.textStyle).flat()).flat();
+    const badText = styles.filter(x => { const [k, c] = x.split('|'); return normal[k] !== c; });
+    check('拠点別：在庫予測の拠点のまとまりのサイズの行（薄い色）でも、プラスは緑・マイナスは赤の字のまま（収穫0の日の薄い緑・赤も。' + styles.length + 'マス）', styles.some(x => /^pos\|/.test(x)) && styles.some(x => /^neg\|/.test(x)) && normal.pos === rgb('#3f6b4c') && normal.neg === rgb('#b3402f') && badText.length === 0, badText.slice(0, 6).concat([normal]));
+  }
   {
     const r = await rowIndex(p3, 'table1', 'M', '群馬');
     await cellLoc(p3, 'table1', r, 5).scrollIntoViewIfNeeded();
