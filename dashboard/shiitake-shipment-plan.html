@@ -297,8 +297,12 @@
     font-size:12.5px;
     padding:2px 10px 2.9px;
   }
+  /* 行の高さは、どの行も整数の px にする（文字の行の高さを 21px に決め、上下の余白の合計を整数にする）。
+     高さが 27.594px のように半端だと、左の固定の3列（position:sticky）と日の列で、マスの上下の端の
+     丸め方が違い、固定の列だけ行の間の線が消えたり、線の下に白いすき間が出たりするため */
   tbody td, tbody th{
-    padding:2.8px 10px;
+    padding:2.5px 10px;
+    line-height:21px;
     text-align:right;
     font-size:14.5px;
     border-bottom:1px solid var(--line-soft);
@@ -317,12 +321,14 @@
     font-weight:700;
   }
   /* ---------- 3拠点の画面：合計の行（下に内訳の行が続くため :last-child が使えない）と拠点の内訳の行 ---------- */
-  tbody tr.total-row td, tbody tr.total-row th{ border-bottom:none; background:#f3ead4; font-weight:700; }
+  tbody tr.total-row td, tbody tr.total-row th{ border-bottom:1px solid var(--line-soft); background:#f3ead4; font-weight:700; }
+  /* 内訳を隠したときは合計の行が表の一番下なので、今までどおり下の線は引かない */
+  table.hide-site-breakdown tbody tr.total-row td, table.hide-site-breakdown tbody tr.total-row th{ border-bottom:none; }
   .harvest tbody tr.total-row td, .harvest tbody tr.total-row th{ background:#f3e6c4; }
   .stock tbody tr.total-row td, .stock tbody tr.total-row th{ background:#dfeadd; }
   /* 拠点の内訳の行は白（拠点別の、拠点のまとまりのサイズの行と同じ）。秀・優・2Lの内訳の下の行は下の .grade-site-row で薄いグレー */
   tbody tr.site-breakdown-row td, tbody tr.site-breakdown-row th{
-    font-size:12px; font-weight:400; color:var(--ink-soft);
+    font-size:12px; font-weight:400; color:var(--ink-soft); line-height:18px;
     padding-top:1px; padding-bottom:1px; background:#fff;
   }
   tbody tr.site-breakdown-row th.sticky-1{ padding-left:22px; font-weight:400; color:var(--ink-soft); }
@@ -371,6 +377,8 @@
   .stock tbody tr.site-block-row.site-block-total td, .stock tbody tr.site-block-row.site-block-total th{ background:#e9f1e7; font-weight:700; }
   table tbody tr.site-block-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
   table tbody tr.site-block-first td, table tbody tr.site-block-first th{ border-top:2px solid #b9a27a; }
+  /* 太い線のすぐ上の行（3拠点の合計の行・拠点の合計の行）には細い線を引かない（細い線と太い線が重ならないように） */
+  table tbody tr:has(+ tr.site-block-first) > td, table tbody tr:has(+ tr.site-block-first) > th{ border-bottom:none; }
   /* 表の一番下（拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行）にも、まとまりの間と同じ太い線 */
   table tbody tr.site-block-row:last-child td, table tbody tr.site-block-row:last-child th,
   table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ border-bottom:2px solid #b9a27a; }
@@ -404,8 +412,8 @@
     color:var(--ink-soft);
   }
   tr.grade-row td, tr.grade-row th{
-    padding-top:1.9px;
-    padding-bottom:1.9px;
+    padding-top:1.5px;
+    padding-bottom:1.5px;
   }
   .sticky-1{ position:sticky; left:0; z-index:2; }
   .sticky-2{ position:sticky; left:96px; z-index:2; }
@@ -470,7 +478,7 @@
   details.detail-rows summary{ cursor:pointer; font-size:13px; color:var(--ink-soft); padding:0 18px; }
   details.detail-rows .table-scroll{ margin-top:6px; }
   .harvest-input, .ratio-input{
-    width:100%; min-width:56px; box-sizing:border-box; padding:2px 4px;
+    width:100%; min-width:56px; box-sizing:border-box; padding:2px 4px; height:24px; /* 行の高さを整数の px にするため高さを決める */
     font:inherit; text-align:right; border:1px solid #c9b994; border-radius:4px; background:#fff;
   }
   .harvest-input::placeholder, .ratio-input::placeholder{ color:#c9bfa8; }
