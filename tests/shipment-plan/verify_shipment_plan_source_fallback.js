@@ -294,7 +294,7 @@ async function checkSite(page, site, src, label, drop) {
 
 async function main() {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const Q = s => '?site=' + encodeURIComponent(s) + '&base=' + BASE_ISO;
+  const Q = s => '?site=' + encodeURIComponent(s) + (s === '3拠点' ? '&view=size' : '') + '&base=' + BASE_ISO; // 3拠点はサイズ別（view=size）で開く
   const shotDir = process.env.SHOT_DIR;
 
   console.log('=== ① ② ③ いなべ：受注・MRP修正・月初計画 ===');

@@ -3,7 +3,8 @@
 // （モックは verify_shipment_plan_row_colors.js と同じ形。南丹だけ、11/11 からは受注計画が空欄で修正計画（MRP）に数字がある
 //  ＝南丹がその日にさかのぼる）。「今日」＝2026-11-02、基準日＝2026-11-02。
 // 確かめること：
-//  ① 並びの切り替え（サイズ別｜拠点別）は3拠点のときだけ出る。URL は ?site=3拠点&view=site。view が無い・おかしい値はサイズ別。
+//  ① 並びの切り替え（拠点別｜サイズ別の順）は3拠点のときだけ出る。3拠点は拠点別で開く（?site=3拠点。view=site・おかしい値も拠点別、
+//     ボタンの「3拠点」を押したときも拠点別）。サイズ別は ?site=3拠点&view=size。拠点別の URL には view を付けない。
 //     サイズ別⇄拠点別は読み直さない（拠点の画面を開き直さない）。読み込み中に切り替えても、読み終わったら選んだ並びで出る
 //  ② 拠点別の並び：3拠点の合計のまとまりの下に いなべ・群馬・南丹 のまとまり。行の見出しは「いなべ M」など。行の並びはどのまとまりも同じ
 //  ③ 拠点のまとまりの数字＝その拠点の画面の数字、3拠点の合計のまとまり＝サイズ別の3拠点の行（5つの表すべて）
@@ -411,16 +412,18 @@ async function main() {
   }
 
   console.log('=== 3拠点：サイズ別 → 拠点別 → サイズ別（読み直さない） ===');
-  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open');
+  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open');
   const p3 = t.page;
   await waitThreeSites(p3);
   await p3.waitForTimeout(400);
   let v = await viewToggle(p3);
-  check('?site=3拠点（view なし）：並びの切り替えが出て、サイズ別が選ばれている', !v.hidden && v.active === 'size', v);
+  check('?site=3拠点&view=size：並びの切り替えが出て、サイズ別が選ばれている', !v.hidden && v.active === 'size', v);
+  const order = await p3.evaluate(() => [...document.querySelectorAll('#threeViewToggle button')].map(b => b.textContent.trim()).join('|'));
+  check('並びの切り替えのボタンは「拠点別｜サイズ別」の順', order === '拠点別|サイズ別', order);
   const size0 = await readAll(p3);
   const sizeMarks = await headMarks(p3);
   check('サイズ別：拠点のまとまりの行は無く、今までどおり内訳の行（いなべ・群馬・南丹）が各行の下にある', ALL.every(id => !size0[id].some(r => r.block) && size0[id].filter(r => r.site).length === size0[id].filter(r => !r.site).length * 3), ALL.map(id => size0[id].length));
-  check('サイズ別：URL は ?site=3拠点 のまま（view は付かない）', !/view=/.test(await search(p3)), await search(p3));
+  check('サイズ別：URL は ?site=3拠点&view=size のまま', /site=3拠点/.test(await search(p3)) && /view=size/.test(await search(p3)), await search(p3));
   const embed0 = t.log.embed, ms0 = await p3.evaluate(() => window.__threeSitesLoadMs);
   check('3拠点の読み込みで、拠点の画面を3つ開いた', embed0 === 3, embed0);
 
@@ -430,7 +433,7 @@ async function main() {
   const switchMs = Date.now() - tSwitch;
   await p3.waitForTimeout(300);
   v = await viewToggle(p3);
-  check('「拠点別」を押すと拠点別が選ばれ、URL に view=site が付く', v.active === 'site' && /site=3拠点/.test(await search(p3)) && /view=site/.test(await search(p3)), [v, await search(p3)]);
+  check('「拠点別」を押すと拠点別が選ばれ、URL は ?site=3拠点（view を付けない形）になる', v.active === 'site' && /site=3拠点/.test(await search(p3)) && !/view=/.test(await search(p3)), [v, await search(p3)]);
   check('拠点別への切り替えは読み直さない（拠点の画面を開き直さない・読み込みの時間も変わらない・見えない枠も作らない）',
     t.log.embed === embed0 && (await p3.evaluate(() => window.__threeSitesLoadMs)) === ms0 && (await p3.evaluate(() => document.querySelectorAll('#threeSitesFrames iframe').length)) === 0,
     { embed: t.log.embed, ms0, now: await p3.evaluate(() => window.__threeSitesLoadMs) });
@@ -589,7 +592,7 @@ async function main() {
   await p3.waitForTimeout(400);
   const size1 = await readAll(p3);
   const same = ALL.every(id => JSON.stringify(size1[id].map(r => [r.cls, r.th, r.cells, r.cellCls, r.marks, r.bgTh, r.bgDay])) === JSON.stringify(size0[id].map(r => [r.cls, r.th, r.cells, r.cellCls, r.marks, r.bgTh, r.bgDay])));
-  check('サイズ別に戻すと、前のサイズ別と同じ（行・見出し・数字・印・色）。URL の view は消え、読み直さない', same && !/view=/.test(await search(p3)) && t.log.embed === embed0, await search(p3));
+  check('サイズ別に戻すと、前のサイズ別と同じ（行・見出し・数字・印・色）。URL に view=size が付き、読み直さない', same && /view=size/.test(await search(p3)) && t.log.embed === embed0, await search(p3));
   {
     // サイズ別の二重に数える注意は今までどおり（行の名前だけで判断）
     const a = await aggOf(p3, [['M', 'いなべ'], ['合計', '群馬']]);
@@ -597,9 +600,7 @@ async function main() {
     check('サイズ別の二重に数える注意は今までどおり（「M」のいなべと「合計」の群馬 → 合計の注意、「L」の群馬と「秀」のいなべ → 秀・優の注意）', a.total && b.grade, [a, b]);
   }
 
-  // 拠点の画面に戻ると片付く／3拠点に戻ると選んだ並び
-  await p3.click('#threeViewToggle button[data-three-view="site"]');
-  await p3.waitForTimeout(300);
+  // 拠点の画面に戻ると片付く／3拠点のボタンを押すと、サイズ別を選んでいても拠点別で開く（いまはサイズ別のまま、いなべへ）
   await p3.click('#siteToggle button[data-site="いなべ"]');
   await waitSiteRender(p3);
   await p3.waitForTimeout(400);
@@ -613,38 +614,62 @@ async function main() {
   await waitThreeSites(p3, ms1);
   await p3.waitForTimeout(400);
   v = await viewToggle(p3);
-  check('3拠点に戻ると読み直し（拠点の画面を3つ開く）、前に選んだ拠点別で出る。URL は ?site=3拠点&view=site', t.log.embed === embed1 + 3 && v.active === 'site' && (await readTable(p3, 'table1')).filter(r => r.block).length === 27 && /view=site/.test(await search(p3)), [t.log.embed, v, await search(p3)]);
+  check('3拠点のボタンを押すと読み直し（拠点の画面を3つ開く）、前にサイズ別を選んでいても拠点別で開く。URL は ?site=3拠点（view なし）', t.log.embed === embed1 + 3 && v.active === 'site' && (await readTable(p3, 'table1')).filter(r => r.block).length === 27 && /site=3拠点/.test(await search(p3)) && !/view=/.test(await search(p3)), [t.log.embed, v, await search(p3)]);
   // 出荷量を変えると読み直す（拠点別のまま）
   const ms2 = await p3.evaluate(() => window.__threeSitesLoadMs);
   const embed2 = t.log.embed;
   await p3.click('#shipSourceToggle button[data-ship-source="revised"]');
   await waitThreeSites(p3, ms2);
   await p3.waitForTimeout(400);
-  check('拠点別で出荷量を変えると読み直し、拠点別のまま。URL に ship=mrp と view=site', t.log.embed === embed2 + 3 && (await readTable(p3, 'table1')).filter(r => r.block).length === 27 && /ship=mrp/.test(await search(p3)) && /view=site/.test(await search(p3)), [t.log.embed, await search(p3)]);
+  check('拠点別で出荷量を変えると読み直し、拠点別のまま。URL に ship=mrp（view は付かない）', t.log.embed === embed2 + 3 && (await readTable(p3, 'table1')).filter(r => r.block).length === 27 && /ship=mrp/.test(await search(p3)) && !/view=/.test(await search(p3)), [t.log.embed, await search(p3)]);
+  // サイズ別で基準日を変えると読み直し、サイズ別のまま（view=size も残る）
+  await p3.click('#threeViewToggle button[data-three-view="size"]');
+  await p3.waitForTimeout(300);
+  const ms3 = await p3.evaluate(() => window.__threeSitesLoadMs);
+  const embed3 = t.log.embed;
+  await p3.click('#nextDay');
+  await waitThreeSites(p3, ms3);
+  await p3.waitForTimeout(400);
+  v = await viewToggle(p3);
+  check('サイズ別で基準日を変えると読み直し、サイズ別のまま。URL に view=size が残る', t.log.embed === embed3 + 3 && v.active === 'size' && (await readTable(p3, 'table1')).every(r => !r.block) && /view=size/.test(await search(p3)), [t.log.embed, v, await search(p3)]);
   check('3拠点（サイズ別・拠点別）：エラーが出ない', t.log.errors.length === 0, t.log.errors);
   await p3.context().close();
 
   console.log('=== URL で開く ===');
   {
+    const a0 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
+    await waitThreeSites(a0.page);
+    await a0.page.waitForTimeout(300);
+    v = await viewToggle(a0.page);
+    check('?site=3拠点（view なし）で開くと拠点別（読み込みは拠点の画面3つだけ）。URL に view は付かない', v.active === 'site' && (await readTable(a0.page, 'table1')).filter(r => r.block).length === 27 && a0.log.embed === 3 && !/view=/.test(await search(a0.page)), [v, a0.log.embed, await search(a0.page)]);
+    await a0.page.context().close();
     const a = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=site&base=' + BASE_ISO);
     await waitThreeSites(a.page);
     await a.page.waitForTimeout(300);
     v = await viewToggle(a.page);
     const rs = await readTable(a.page, 'table1');
-    check('?site=3拠点&view=site で開くと拠点別（読み込みは拠点の画面3つだけ）', v.active === 'site' && rs.filter(r => r.block).length === 27 && a.log.embed === 3, [v, a.log.embed]);
+    check('?site=3拠点&view=site（今までのリンク）で開いても拠点別（読み込みは拠点の画面3つだけ）', v.active === 'site' && rs.filter(r => r.block).length === 27 && a.log.embed === 3, [v, a.log.embed]);
     const pure = await a.page.evaluate(() => {
       const r = window.__test.readViewStateFromSearch;
-      return [r('?site=3%E6%8B%A0%E7%82%B9&view=site'), r('?site=3%E6%8B%A0%E7%82%B9'), r('?site=3%E6%8B%A0%E7%82%B9&view=xx'), r('?site=%E3%81%84%E3%81%AA%E3%81%B9&view=site'), r('?view=site')].map(x => x.site + '/' + x.view);
+      return [r('?site=3%E6%8B%A0%E7%82%B9&view=site'), r('?site=3%E6%8B%A0%E7%82%B9'), r('?site=3%E6%8B%A0%E7%82%B9&view=xx'), r('?site=3%E6%8B%A0%E7%82%B9&view=size'), r('?site=%E3%81%84%E3%81%AA%E3%81%B9&view=size'), r('?view=size')].map(x => x.site + '/' + x.view);
     });
-    check('URL の読み方：view=site は3拠点のときだけ拠点別。無い・おかしい値・3拠点でないときはサイズ別', JSON.stringify(pure) === JSON.stringify(['3拠点/site', '3拠点/size', '3拠点/size', 'いなべ/size', 'いなべ/size']), pure);
+    check('URL の読み方：3拠点は view=size のときだけサイズ別。無い・view=site・おかしい値は拠点別。3拠点でないときは view=size でも使わない（拠点別のまま）', JSON.stringify(pure) === JSON.stringify(['3拠点/site', '3拠点/site', '3拠点/site', '3拠点/size', 'いなべ/site', 'いなべ/site']), pure);
     await a.page.context().close();
     const b = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=xx&base=' + BASE_ISO);
     await waitThreeSites(b.page);
     v = await viewToggle(b.page);
-    check('?site=3拠点&view=xx（おかしい値）で開くとサイズ別', v.active === 'size' && (await readTable(b.page, 'table1')).every(r => !r.block), v);
+    check('?site=3拠点&view=xx（おかしい値）で開くと拠点別', v.active === 'site' && (await readTable(b.page, 'table1')).filter(r => r.block).length === 27, v);
     await b.page.context().close();
+    // 読み込み中にサイズ別を押す → 読み終わったらサイズ別
+    const d = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { embedDelayMs: 3000 });
+    await d.page.click('#threeViewToggle button[data-three-view="size"]');
+    const loadingD = await d.page.evaluate(() => window.__threeSitesLoadMs == null);
+    await waitThreeSites(d.page);
+    await d.page.waitForTimeout(300);
+    check('読み込み中に「サイズ別」を押すと、読み終わったときにサイズ別で出る（読み込みは1回）。URL に view=size', loadingD && (await readTable(d.page, 'table1')).every(r => !r.block) && (await readTable(d.page, 'table1')).some(r => r.site) && d.log.embed === 3 && /view=size/.test(await search(d.page)), [loadingD, d.log.embed]);
+    await d.page.context().close();
     // 読み込み中に拠点別を押す → 読み終わったら拠点別
-    const c = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { embedDelayMs: 3000 });
+    const c = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO, { embedDelayMs: 3000 });
     await c.page.click('#threeViewToggle button[data-three-view="site"]');
     const loading = await c.page.evaluate(() => window.__threeSitesLoadMs == null);
     await waitThreeSites(c.page);
@@ -655,7 +680,7 @@ async function main() {
 
   console.log('=== スマホ（390px）・PC（1280px）の幅 ===');
   for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
-    const s = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=site&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open', { viewport: vp });
+    const s = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open', { viewport: vp });
     await waitThreeSites(s.page);
     await s.page.waitForTimeout(500);
     const m = await s.page.evaluate(() => {

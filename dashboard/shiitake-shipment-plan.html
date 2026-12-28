@@ -320,18 +320,15 @@
   tbody tr.total-row td, tbody tr.total-row th{ border-bottom:none; background:#f3ead4; font-weight:700; }
   .harvest tbody tr.total-row td, .harvest tbody tr.total-row th{ background:#f3e6c4; }
   .stock tbody tr.total-row td, .stock tbody tr.total-row th{ background:#dfeadd; }
+  /* 拠点の内訳の行は白（拠点別の、拠点のまとまりのサイズの行と同じ）。秀・優・2Lの内訳の下の行は下の .grade-site-row で薄いグレー */
   tbody tr.site-breakdown-row td, tbody tr.site-breakdown-row th{
     font-size:12px; font-weight:400; color:var(--ink-soft);
-    padding-top:1px; padding-bottom:1px;
+    padding-top:1px; padding-bottom:1px; background:#fff;
   }
   tbody tr.site-breakdown-row th.sticky-1{ padding-left:22px; font-weight:400; color:var(--ink-soft); }
   tbody tr.site-breakdown-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
-  tbody tr.site-breakdown-row:last-child td{ background:var(--panel); font-weight:400; }
-  tbody tr.site-breakdown-row:last-child th{ background:#fbf7ee; font-weight:400; }
-  .harvest tbody tr.site-breakdown-row:last-child td{ background:var(--panel); }
-  .harvest tbody tr.site-breakdown-row:last-child th{ background:#fbf3e3; }
-  .stock tbody tr.site-breakdown-row:last-child td{ background:#f5f9f4; }
-  .stock tbody tr.site-breakdown-row:last-child th{ background:#eef4ec; }
+  /* 合計の行の下の拠点の行（表の最後の行）も白。:last-child の合計の行の色・太字を打ち消す */
+  table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ background:#fff; font-weight:400; }
   table.hide-site-breakdown tr.site-breakdown-row, table.hide-site-breakdown tr.site-block-row{ display:none; }
   /* 秀優・2L・3L のボタン（L・2L の行の見出しの中）。押すと秀・優の行／2Lの内訳の行（3拠点では下の拠点の行も）を隠す。
      ボタンの文字は CSS（data-text）で出すので、見出しの文字（行の名前として読む）は「L」「2L」のまま */
@@ -578,10 +575,10 @@
       <button type="button" data-site="南丹">南丹</button>
       <button type="button" data-site="3拠点" title="いなべ・群馬・南丹を、それぞれの拠点の画面と同じ計算で出して足し合わせる（見るだけ）">3拠点</button>
     </div>
-    <div class="site-toggle ship-source-toggle three-view-toggle" id="threeViewToggle" hidden title="3拠点の表の並び：サイズ別＝サイズの行の下にいなべ・群馬・南丹、拠点別＝3拠点の合計の下に拠点ごとのまとまり">
+    <div class="site-toggle ship-source-toggle three-view-toggle" id="threeViewToggle" hidden title="3拠点の表の並び：拠点別＝3拠点の合計の下に拠点ごとのまとまり、サイズ別＝サイズの行の下にいなべ・群馬・南丹">
       <span class="label">並び</span>
-      <button type="button" class="active" data-three-view="size">サイズ別</button>
-      <button type="button" data-three-view="site">拠点別</button>
+      <button type="button" class="active" data-three-view="site">拠点別</button>
+      <button type="button" data-three-view="size">サイズ別</button>
     </div>
   </header>
 
@@ -1267,7 +1264,7 @@ window.ShipmentStockFaint = {
 // 閉じているときは省略）、stockDetail＝open（在庫予測の詳細を開く。閉じているときは省略）、
 // base＝基準日（YYYY-MM-DD。今日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）、
 // ship＝mrp（出荷予定をMRP修正＝販売予実抽出シートの修正計画で見る）／monthly（月初計画で見る）。受注のときは省略。
-// view＝site（3拠点を拠点別の並びで見る。site＝3拠点のときだけ）。サイズ別のときは省略。
+// view＝size（3拠点をサイズ別の並びで見る。site＝3拠点のときだけ）。拠点別（3拠点の既定）のときは省略。view＝site も拠点別。
 // 拠点の切り替え・詳細の開閉・日付の変更のたびに history.replaceState で書き換える（履歴は増やさない）。
 // クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は今日・実績日は前日
 // （日付がおかしいときは、その日付だけ既定に戻す）。翌日以降に開き直しても、クエリの日付のまま表示する。
@@ -1334,8 +1331,8 @@ window.ShipmentStockFaint = {
     state.actual = validDate(params.get('actual'), t);
     var ship = params.get('ship');
     state.ship = ship === 'mrp' ? 'revised' : ship === 'monthly' ? 'monthly' : 'order';
-    // 3拠点の並び：view=site のときだけ拠点別。無い・おかしい値・3拠点でないときはサイズ別
-    state.view = (state.site === '3拠点' && params.get('view') === 'site') ? 'site' : 'size';
+    // 3拠点の並び：view=size のときだけサイズ別。無い・view=site・おかしい値は拠点別。3拠点でないときは拠点別（使わない）
+    state.view = (state.site === '3拠点' && params.get('view') === 'size') ? 'size' : 'site';
     return state;
   }
 
@@ -1353,7 +1350,7 @@ window.ShipmentStockFaint = {
     var shipBtn = document.querySelector('#shipSourceToggle button.active');
     state.ship = shipBtn ? shipBtn.getAttribute('data-ship-source') : 'order';
     var viewBtn = document.querySelector('#threeViewToggle button.active');
-    state.view = viewBtn && viewBtn.getAttribute('data-three-view') === 'site' ? 'site' : 'size';
+    state.view = viewBtn && viewBtn.getAttribute('data-three-view') === 'size' ? 'size' : 'site';
     return state;
   }
 
@@ -1375,8 +1372,8 @@ window.ShipmentStockFaint = {
     if (state.ship === 'revised') params.set('ship', 'mrp');
     else if (state.ship === 'monthly') params.set('ship', 'monthly');
     else params.delete('ship');
-    // 3拠点の並び：拠点別のときだけ view=site を付ける（サイズ別・拠点の画面では付けない）
-    if (state.site === '3拠点' && state.view === 'site') params.set('view', 'site'); else params.delete('view');
+    // 3拠点の並び：サイズ別のときだけ view=size を付ける（拠点別は付けない＝?site=3拠点。拠点の画面でも付けない）
+    if (state.site === '3拠点' && state.view === 'size') params.set('view', 'size'); else params.delete('view');
     var url = location.pathname + joinSearch(parts.prefix, params.toString()) + location.hash;
     try { history.replaceState(history.state, '', url); } catch (e) { console.warn('[表示状態] URLを書き換えられませんでした:', e); }
   }
@@ -1415,7 +1412,14 @@ window.ShipmentStockFaint = {
   // このスクリプトは拠点ボタンの見た目を切り替える処理より前に読み込まれるため、
   // 切り替えが終わってから書き込む
   document.querySelectorAll('#siteToggle button').forEach(function(btn){
-    btn.addEventListener('click', function(){ setTimeout(function(){ syncThreeViewToggle(); writeStateToUrl(); }, 0); });
+    btn.addEventListener('click', function(){
+      // 拠点の画面から「3拠点」を押したときは、いつも拠点別で開く（このリスナーは描き直しより先に動く）
+      var cur = document.querySelector('#siteToggle button.active');
+      if (btn.getAttribute('data-site') === '3拠点' && cur !== btn) {
+        document.querySelectorAll('#threeViewToggle button').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-three-view') === 'site'); });
+      }
+      setTimeout(function(){ syncThreeViewToggle(); writeStateToUrl(); }, 0);
+    });
   });
   Object.keys(DETAILS).forEach(function(key){
     var el = document.getElementById(DETAILS[key]);
@@ -4784,7 +4788,7 @@ window.ShipmentStockFaint = {
   // 3拠点の並び：'size'＝サイズ別（サイズの行の下に拠点の内訳の行）、'site'＝拠点別（3拠点の合計の下に拠点ごとのまとまり）
   function viewMode(){
     var b = document.querySelector('#threeViewToggle button.active');
-    return b && b.getAttribute('data-three-view') === 'site' ? 'site' : 'size';
+    return b && b.getAttribute('data-three-view') === 'size' ? 'size' : 'site';
   }
 
   /* ---------- 数字の読み書き（純粋関数） ---------- */

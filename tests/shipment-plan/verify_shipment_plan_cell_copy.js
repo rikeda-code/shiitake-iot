@@ -429,7 +429,7 @@ async function main() {
   await page.context().close();
 
   console.log('=== ⑦ 3拠点の画面 ===');
-  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
+  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO);
   const p3 = t.page;
   await p3.waitForFunction(() => window.__threeSitesLoadMs != null && !document.querySelector('#threeSitesFrames iframe'), null, { timeout: 120000 });
   await p3.waitForTimeout(300);
