@@ -361,7 +361,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const shotDir = process.env.SHOT_DIR;
   const Q_SITE = '?site=' + encodeURIComponent('いなべ') + '&base=' + BASE_ISO + OPEN;
-  const Q_3 = '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO + OPEN;
+  const Q_3 = '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO + OPEN;
 
   console.log('=== ① ボタンの場所・見た目（いなべ） ===');
   const { page, log } = await setupPage(browser, Q_SITE);

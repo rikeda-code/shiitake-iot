@@ -336,7 +336,7 @@ async function main() {
 
   // ---- 3拠点の画面 ----
   console.log('=== ① 3拠点＝各拠点の画面の合計 ===');
-  const { page, log } = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
+  const { page, log } = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO);
   await waitThreeSites(page);
   const three = await dump(page);
   check('3拠点の画面でエラーが出ない', log.errors.length === 0, log.errors);
@@ -545,13 +545,15 @@ async function main() {
     await page.waitForFunction(() => decodeURIComponent(location.search).includes('site=3拠点'));
     await page.waitForFunction(() => document.querySelectorAll('tr[data-site-breakdown]').length > 0 && !document.querySelector('#threeSitesFrames iframe'), null, { timeout: 120000 });
     check('3拠点に戻す→URL に site=3拠点、内訳の行が出る', true);
+    const v3 = await page.evaluate(() => ({ url: decodeURIComponent(location.search), active: (document.querySelector('#threeViewToggle button.active') || {}).textContent, blocks: document.querySelectorAll('#table1 tr.site-block-row').length }));
+    check('3拠点に戻す（ボタンを押す）→いつも拠点別で開く（並びの「拠点別」が選ばれ、拠点のまとまりの行が出る。URL に view は付かない）', v3.active === '拠点別' && v3.blocks === 27 && !v3.url.includes('view='), v3);
   }
   await page.close();
 
   console.log('=== ⑪ 一部の拠点だけを足したマスの印（薄い色・title。「2拠点」などの文字は出さない） ===');
   {
     // 期待：その拠点の画面で、このマスが「－」で、同じ行のほかの日の列に数字がある拠点＝足していない拠点
-    const p3 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO);
+    const p3 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO);
     await waitThreeSites(p3.page);
     const marks = await p3.page.evaluate(ids => {
       const o = {};
@@ -601,7 +603,7 @@ async function main() {
     const days = await p3.page.evaluate(() => [...document.querySelectorAll('[data-harvest-actual-days]')].map(e => e.textContent));
     check('収穫実績の日数：3拠点とも同じとき「1日分」だけ（本体・詳細）', days.length === 2 && days.every(d => d === '1日分'), days);
     await p3.page.close();
-    const p4 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { gunmaTwoDays: true });
+    const p4 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO, { gunmaTwoDays: true });
     await waitThreeSites(p4.page);
     const days2 = await p4.page.evaluate(() => ({ days: [...document.querySelectorAll('[data-harvest-actual-days]')].map(e => e.textContent), period: document.querySelector('[data-harvest-actual-period]').textContent }));
     check('収穫実績の日数：拠点で違うとき「いなべ1・群馬2・南丹1日分」（期間 10/19〜11/1 はそのまま）', days2.days.every(d => d === 'いなべ1・群馬2・南丹1日分') && days2.period === '10/19〜11/1', days2);
@@ -610,7 +612,7 @@ async function main() {
 
   console.log('=== ⑤ 拠点が読めなかったとき（南丹の画面が開けない） ===');
   {
-    const { page: p2, log: log2 } = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO, { failSite: '南丹' });
+    const { page: p2, log: log2 } = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO, { failSite: '南丹' });
     await waitThreeSites(p2);
     const d = await dump(p2);
     const notes = await p2.evaluate(() => ['table1SiteNote', 'table2SiteNote', 'table3SiteNote'].map(id => { const e = document.getElementById(id); return e.hidden ? '' : e.textContent; }));

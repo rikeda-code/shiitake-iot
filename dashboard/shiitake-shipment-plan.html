@@ -165,6 +165,8 @@
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
+  /* 3拠点の並び（サイズ別／拠点別）。3拠点を選んだときだけ、拠点の切り替えの横に出す */
+  .three-view-toggle[hidden]{ display:none; }
   /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日にさかのぼって使った計画（MRP・月初。受注計画はいつも最初の計画なので「受注」は出ない）を小さく出す。指定どおりの計画の日は出さない。
      ::after で重ねるので、見出しの高さは変わらない。印のあるマスは右の余白を広げ、見出しの文字を少し左へ寄せて
      印と重ならないようにする（列の幅 74px は変わらない） */
@@ -318,19 +320,16 @@
   tbody tr.total-row td, tbody tr.total-row th{ border-bottom:none; background:#f3ead4; font-weight:700; }
   .harvest tbody tr.total-row td, .harvest tbody tr.total-row th{ background:#f3e6c4; }
   .stock tbody tr.total-row td, .stock tbody tr.total-row th{ background:#dfeadd; }
+  /* 拠点の内訳の行は白（拠点別の、拠点のまとまりのサイズの行と同じ）。秀・優・2Lの内訳の下の行は下の .grade-site-row で薄いグレー */
   tbody tr.site-breakdown-row td, tbody tr.site-breakdown-row th{
     font-size:12px; font-weight:400; color:var(--ink-soft);
-    padding-top:1px; padding-bottom:1px;
+    padding-top:1px; padding-bottom:1px; background:#fff;
   }
   tbody tr.site-breakdown-row th.sticky-1{ padding-left:22px; font-weight:400; color:var(--ink-soft); }
   tbody tr.site-breakdown-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
-  tbody tr.site-breakdown-row:last-child td{ background:var(--panel); font-weight:400; }
-  tbody tr.site-breakdown-row:last-child th{ background:#fbf7ee; font-weight:400; }
-  .harvest tbody tr.site-breakdown-row:last-child td{ background:var(--panel); }
-  .harvest tbody tr.site-breakdown-row:last-child th{ background:#fbf3e3; }
-  .stock tbody tr.site-breakdown-row:last-child td{ background:#f5f9f4; }
-  .stock tbody tr.site-breakdown-row:last-child th{ background:#eef4ec; }
-  table.hide-site-breakdown tr.site-breakdown-row{ display:none; }
+  /* 合計の行の下の拠点の行（表の最後の行）も白。:last-child の合計の行の色・太字を打ち消す */
+  table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ background:#fff; font-weight:400; }
+  table.hide-site-breakdown tr.site-breakdown-row, table.hide-site-breakdown tr.site-block-row{ display:none; }
   /* 秀優・2L・3L のボタン（L・2L の行の見出しの中）。押すと秀・優の行／2Lの内訳の行（3拠点では下の拠点の行も）を隠す。
      ボタンの文字は CSS（data-text）で出すので、見出しの文字（行の名前として読む）は「L」「2L」のまま */
   body.hide-shuyu-rows tr.shuyu-row, body.hide-l2-rows tr.l2-row{ display:none; }
@@ -347,10 +346,34 @@
   .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:#f8f1e2; }
   .harvest tbody tr.size-row td, .harvest tbody tr.size-row th{ background:#f8eed6; }
   .stock tbody tr.size-row td, .stock tbody tr.size-row th{ background:#e9f1e7; }
+  /* 拠点の画面（いなべ・群馬・南丹）の M・L・2L・袋 の行は、サイズ計の色と白の中間の薄い色（表ごとの色の系統）。
+     3拠点の画面（body.three-sites-view）では、同じ行が3拠点の合計の行なので、上のサイズ計の色のまま */
+  body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:#fcf8f1; }
+  body:not(.three-sites-view) .harvest tbody tr.size-row td, body:not(.three-sites-view) .harvest tbody tr.size-row th{ background:#fcf7eb; }
+  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f4f8f3; }
   /* 秀・優・2Lの内訳（2L・3L）の行（3拠点では合計の行。拠点の画面ではその行そのもの）は少し濃いグレー。
      3拠点の画面のその下の拠点の行（.grade-site-row）は薄いグレー */
   table tbody tr.grade-row td, table tbody tr.grade-row th{ background:#e8e8e2; }
   table tbody tr.grade-site-row td, table tbody tr.grade-site-row th{ background:#f4f4f2; }
+  /* 3拠点の拠点別の画面：拠点ごとのまとまり（いなべ・群馬・南丹。3拠点の合計のまとまりの下）。
+     サイズの行はサイズ計の色と白の中間の薄い色（拠点の画面の M・L・2L・袋 と同じ）、秀・優・2Lの内訳の行は薄いグレー、
+     拠点の合計の行はサイズ計と同じ色。まとまりの間と、最後のまとまり（南丹）の下に太めの線。
+     行の見出しは「いなべ M」のように拠点名付きで、幅（74px）に入るよう文字を少し小さくする */
+  table tbody tr.site-block-row td, table tbody tr.site-block-row th{ background:#fff; font-weight:400; border-bottom:1px solid var(--line-soft); }
+  .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:#fcf8f1; }
+  .harvest tbody tr.site-block-row td, .harvest tbody tr.site-block-row th{ background:#fcf7eb; }
+  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f4f8f3; }
+  table tbody tr.site-block-row th.sticky-1{ font-size:12px; font-weight:700; padding-left:5px; padding-right:2px; overflow:hidden; text-overflow:clip; }
+  table tbody tr.site-block-row.grade-block-row td, table tbody tr.site-block-row.grade-block-row th{ background:#f4f4f2; }
+  table tbody tr.site-block-row.grade-block-row th.sticky-1{ font-weight:500; color:var(--ink-soft); }
+  .sched tbody tr.site-block-row.site-block-total td, .sched tbody tr.site-block-row.site-block-total th{ background:#f8f1e2; font-weight:700; }
+  .harvest tbody tr.site-block-row.site-block-total td, .harvest tbody tr.site-block-row.site-block-total th{ background:#f8eed6; font-weight:700; }
+  .stock tbody tr.site-block-row.site-block-total td, .stock tbody tr.site-block-row.site-block-total th{ background:#e9f1e7; font-weight:700; }
+  table tbody tr.site-block-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
+  table tbody tr.site-block-first td, table tbody tr.site-block-first th{ border-top:2px solid #b9a27a; }
+  /* 表の一番下（拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行）にも、まとまりの間と同じ太い線 */
+  table tbody tr.site-block-row:last-child td, table tbody tr.site-block-row:last-child th,
+  table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ border-bottom:2px solid #b9a27a; }
   /* 3拠点：一部の拠点だけを足したマス（薄い色。title に足していない拠点。「2拠点」などの文字は出さない） */
   table tbody td.partial-sum{ color:#b3a98f; }
   .stock tbody td.partial-sum.pos{ color:color-mix(in srgb, var(--green) 50%, transparent); }
@@ -358,8 +381,8 @@
   /* 3拠点の在庫・出荷予定の内訳の行（いなべ・群馬・南丹）の日のマスに、その拠点がその日にさかのぼって使った計画（MRP・月初）を
      左上に小さく出す。::after で重ねるので、マスの文字（コピー・合計の帯で読む）には入らず、行の高さも変わらない。
      数字が長くて印と重なるマスだけ、数字の文字を少し小さくする（fitBreakdownMarks。列の幅・行の高さは変わらない） */
-  #table1 tbody tr.site-breakdown-row td[data-plan-mark]{ position:relative; }
-  #table1 tbody tr.site-breakdown-row td[data-plan-mark]::after{
+  #table1 tbody tr.site-breakdown-row td[data-plan-mark], #table1 tbody tr.site-block-row td[data-plan-mark]{ position:relative; }
+  #table1 tbody tr.site-breakdown-row td[data-plan-mark]::after, #table1 tbody tr.site-block-row td[data-plan-mark]::after{
     content:attr(data-plan-mark); position:absolute; left:2px; top:0; font-size:8px; line-height:1.1;
     font-weight:400; color:var(--ink-soft); opacity:.85; pointer-events:none; white-space:nowrap;
   }
@@ -563,6 +586,11 @@
       <button type="button" data-site="群馬">群馬</button>
       <button type="button" data-site="南丹">南丹</button>
       <button type="button" data-site="3拠点" title="いなべ・群馬・南丹を、それぞれの拠点の画面と同じ計算で出して足し合わせる（見るだけ）">3拠点</button>
+    </div>
+    <div class="site-toggle ship-source-toggle three-view-toggle" id="threeViewToggle" hidden title="3拠点の表の並び：拠点別＝3拠点の合計の下に拠点ごとのまとまり、サイズ別＝サイズの行の下にいなべ・群馬・南丹">
+      <span class="label">並び</span>
+      <button type="button" class="active" data-three-view="site">拠点別</button>
+      <button type="button" data-three-view="size">サイズ別</button>
     </div>
   </header>
 
@@ -1248,6 +1276,7 @@ window.ShipmentStockFaint = {
 // 閉じているときは省略）、stockDetail＝open（在庫予測の詳細を開く。閉じているときは省略）、
 // base＝基準日（YYYY-MM-DD。今日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）、
 // ship＝mrp（出荷予定をMRP修正＝販売予実抽出シートの修正計画で見る）／monthly（月初計画で見る）。受注のときは省略。
+// view＝size（3拠点をサイズ別の並びで見る。site＝3拠点のときだけ）。拠点別（3拠点の既定）のときは省略。view＝site も拠点別。
 // 拠点の切り替え・詳細の開閉・日付の変更のたびに history.replaceState で書き換える（履歴は増やさない）。
 // クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は今日・実績日は前日
 // （日付がおかしいときは、その日付だけ既定に戻す）。翌日以降に開き直しても、クエリの日付のまま表示する。
@@ -1314,6 +1343,8 @@ window.ShipmentStockFaint = {
     state.actual = validDate(params.get('actual'), t);
     var ship = params.get('ship');
     state.ship = ship === 'mrp' ? 'revised' : ship === 'monthly' ? 'monthly' : 'order';
+    // 3拠点の並び：view=size のときだけサイズ別。無い・view=site・おかしい値は拠点別。3拠点でないときは拠点別（使わない）
+    state.view = (state.site === '3拠点' && params.get('view') === 'size') ? 'size' : 'site';
     return state;
   }
 
@@ -1330,6 +1361,8 @@ window.ShipmentStockFaint = {
     state.actual = actualEl ? actualEl.value : '';
     var shipBtn = document.querySelector('#shipSourceToggle button.active');
     state.ship = shipBtn ? shipBtn.getAttribute('data-ship-source') : 'order';
+    var viewBtn = document.querySelector('#threeViewToggle button.active');
+    state.view = viewBtn && viewBtn.getAttribute('data-three-view') === 'size' ? 'size' : 'site';
     return state;
   }
 
@@ -1351,6 +1384,8 @@ window.ShipmentStockFaint = {
     if (state.ship === 'revised') params.set('ship', 'mrp');
     else if (state.ship === 'monthly') params.set('ship', 'monthly');
     else params.delete('ship');
+    // 3拠点の並び：サイズ別のときだけ view=size を付ける（拠点別は付けない＝?site=3拠点。拠点の画面でも付けない）
+    if (state.site === '3拠点' && state.view === 'size') params.set('view', 'size'); else params.delete('view');
     var url = location.pathname + joinSearch(parts.prefix, params.toString()) + location.hash;
     try { history.replaceState(history.state, '', url); } catch (e) { console.warn('[表示状態] URLを書き換えられませんでした:', e); }
   }
@@ -1365,6 +1400,17 @@ window.ShipmentStockFaint = {
   document.querySelectorAll('#siteToggle button').forEach(function(b){
     b.classList.toggle('active', b.getAttribute('data-site') === initial.site);
   });
+  // 3拠点の並び（サイズ別／拠点別）。切り替えは3拠点を選んだときだけ出す
+  document.querySelectorAll('#threeViewToggle button').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-three-view') === initial.view);
+    b.addEventListener('click', function(){ setTimeout(writeStateToUrl, 0); });
+  });
+  function syncThreeViewToggle(){
+    var el = document.getElementById('threeViewToggle');
+    var btn = document.querySelector('#siteToggle button.active');
+    if (el) el.hidden = !(btn && btn.getAttribute('data-site') === '3拠点');
+  }
+  syncThreeViewToggle();
   Object.keys(DETAILS).forEach(function(key){
     var el = document.getElementById(DETAILS[key]);
     if (el) el.open = initial[key];
@@ -1378,7 +1424,14 @@ window.ShipmentStockFaint = {
   // このスクリプトは拠点ボタンの見た目を切り替える処理より前に読み込まれるため、
   // 切り替えが終わってから書き込む
   document.querySelectorAll('#siteToggle button').forEach(function(btn){
-    btn.addEventListener('click', function(){ setTimeout(writeStateToUrl, 0); });
+    btn.addEventListener('click', function(){
+      // 拠点の画面から「3拠点」を押したときは、いつも拠点別で開く（このリスナーは描き直しより先に動く）
+      var cur = document.querySelector('#siteToggle button.active');
+      if (btn.getAttribute('data-site') === '3拠点' && cur !== btn) {
+        document.querySelectorAll('#threeViewToggle button').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-three-view') === 'site'); });
+      }
+      setTimeout(function(){ syncThreeViewToggle(); writeStateToUrl(); }, 0);
+    });
   });
   Object.keys(DETAILS).forEach(function(key){
     var el = document.getElementById(DETAILS[key]);
@@ -4376,9 +4429,14 @@ window.ShipmentStockFaint = {
     var percentSign = true;
     // 3拠点の画面：同じ行（サイズ）の、3拠点の合計の行と拠点の内訳の行を一緒に選んだか
     var siteRows = {}, sumRows = {};
+    // 3拠点の拠点別の画面：拠点のまとまり（いなべ・群馬・南丹）ごとに、どの行を選んだか。''＝それ以外の行
+    // （拠点の画面・サイズ別の画面の全部の行と、拠点別の3拠点の合計のまとまり）。サイズ別・拠点の画面は '' だけになる
+    var groups = {};
     cells.forEach(function(cell){
       rows[rowLabelOf(cell)] = true;
       var tr = cell.closest('tr');
+      var g = (tr && tr.classList && tr.classList.contains('site-block-row')) ? (tr.getAttribute('data-site-breakdown') || '') : '';
+      (groups[g] = groups[g] || {})[rowLabelOf(cell)] = true;
       var key = (cell.closest('table') ? cell.closest('table').id : '') + '|' + rowLabelOf(cell);
       if (tr && tr.hasAttribute('data-site-breakdown')) siteRows[key] = true; else sumRows[key] = true;
       var n = parseCellNumber(cell.textContent);
@@ -4391,7 +4449,17 @@ window.ShipmentStockFaint = {
     var count = nums.length;
     var sum = count ? nums.reduce(function(a, b){ return a + b; }, 0) : null;
     var unitList = Object.keys(units);
-    var hasSize = SIZE_ROWS.some(function(r){ return rows[r]; });
+    // 2つの行が重なって数えられるか：同じまとまりの中か、片方が3拠点の合計のまとまり（''。全部の拠点を含む）なら重なる。
+    // 拠点のまとまりどうし（例：「いなべ 合計」と「群馬 M」）は重ならない
+    function overlap(a, b){
+      var ks = Object.keys(groups);
+      return ks.some(function(g1){
+        return ks.some(function(g2){
+          if (!(g1 === g2 || g1 === '' || g2 === '')) return false;
+          return a.some(function(r){ return groups[g1][r]; }) && b.some(function(r){ return groups[g2][r]; });
+        });
+      });
+    }
     return {
       count: count, sum: sum,
       avg: count ? sum / count : null,
@@ -4400,9 +4468,9 @@ window.ShipmentStockFaint = {
       unit: unitList.length === 1 ? unitList[0] : (unitList.length ? 'mixed' : null),
       percentSign: count > 0 && percentSign,
       mixedUnit: unitList.length > 1,
-      doubleCountTotal: !!rows['合計'] && hasSize,
-      doubleCountGrade: !!rows['L'] && (!!rows['秀'] || !!rows['優']),
-      doubleCount2L: !!rows['2L'] && (!!rows['内訳2L'] || !!rows['内訳3L']),
+      doubleCountTotal: overlap(['合計'], SIZE_ROWS),
+      doubleCountGrade: overlap(['L'], ['秀', '優']),
+      doubleCount2L: overlap(['2L'], ['内訳2L', '内訳3L']),
       doubleCountSite: Object.keys(siteRows).some(function(k){ return sumRows[k]; }),
     };
   }
@@ -4723,9 +4791,17 @@ window.ShipmentStockFaint = {
   var scheduled = null;
   var rendered = false;
   var hidden = { 1: false, 2: false, 3: false }; // 「内訳を隠す」を押したパネル
+  // 最後に写し取った拠点ごとの画面の中身。サイズ別／拠点別の切り替えは、読み直さずにこれで出し直す
+  // （基準日・実績日・出荷量を変えたときは読み直す＝run が入れ替える）
+  var lastResults = null;
   window.__shipmentSheetCache = {};
 
   function isActive(){ return !!(window.__isThreeSitesView && window.__isThreeSitesView()); }
+  // 3拠点の並び：'size'＝サイズ別（サイズの行の下に拠点の内訳の行）、'site'＝拠点別（3拠点の合計の下に拠点ごとのまとまり）
+  function viewMode(){
+    var b = document.querySelector('#threeViewToggle button.active');
+    return b && b.getAttribute('data-three-view') === 'size' ? 'size' : 'site';
+  }
 
   /* ---------- 数字の読み書き（純粋関数） ---------- */
   function parseNum(text){
@@ -4963,6 +5039,34 @@ window.ShipmentStockFaint = {
     return row;
   }
 
+  // 拠点別の画面の、拠点のまとまりの1行（その拠点の画面の同じ行をそのまま写す）。
+  // 見出しは「いなべ M」のように拠点名付き（2Lの内訳は「いなべ 2L」「いなべ 3L」）。秀・優の比率（「秀_40」）は付けない。
+  // data-… は写さない（拠点の画面のプログラムが目印にしている項目を入れないため）。
+  // 行の印：site-block-row（拠点のまとまり）・grade-block-row（秀・優・2Lの内訳）・site-block-total（拠点の合計）・
+  // site-block-first（まとまりの最初の行。上に太めの線）。data-site-breakdown（内訳の行と同じく、片付け・二重の数えの判断に使う）
+  function makeBlockRow(tr, site, cells, isTotal, isFirst){
+    var row = document.createElement('tr');
+    row.className = 'site-block-row' + (tr.classList.contains('grade-row') ? ' grade-block-row' : '') +
+      (isTotal ? ' site-block-total' : '') + (isFirst ? ' site-block-first' : '');
+    ['shuyu-row', 'l2-row'].forEach(function(c){ if (tr.classList.contains(c)) row.classList.add(c); });
+    var label = rowLabel(tr);
+    row.setAttribute('data-site-breakdown', site);
+    row.setAttribute('data-row-label', label);
+    var shown = label === '内訳2L' ? '2L' : label === '内訳3L' ? '3L' : label;
+    Array.prototype.forEach.call(tr.children, function(src, i){
+      var el = document.createElement(src.tagName.toLowerCase());
+      KEEP_CLASSES.forEach(function(c){ if (src.classList.contains(c)) el.classList.add(c); });
+      if (src.tagName === 'TH') { el.textContent = site + ' ' + shown; }
+      else {
+        var c = cells ? cells[i - 1] : null;
+        el.textContent = c ? c.text : DASH;
+        if (c) c.cls.forEach(function(k){ el.classList.add(k); });
+      }
+      row.appendChild(el);
+    });
+    return row;
+  }
+
   // 在庫・出荷予定の内訳の行：その拠点がその日にさかのぼったとき、使った計画の印（MRP・月初）を数字のあるマスに出す。
   // サイズの行（M・L・2L・袋）と合計の行の内訳だけ。秀・優と2Lの内訳（2L・3L）の行（.grade-row）には出さない
   function markBreakdownPlans(row, tr, site, results){
@@ -4995,7 +5099,7 @@ window.ShipmentStockFaint = {
     var head = table.querySelector('thead tr:not(.weekday)');
     var colW = head && head.cells[3] ? head.cells[3].getBoundingClientRect().width : 74;
     if (!colW) colW = 74;
-    Array.prototype.forEach.call(table.querySelectorAll('tr.site-breakdown-row td[data-plan-mark]'), function(td){
+    Array.prototype.forEach.call(table.querySelectorAll('tr.site-breakdown-row td[data-plan-mark], tr.site-block-row td[data-plan-mark]'), function(td){
       td.style.fontSize = '';
       var cs = getComputedStyle(td), after = getComputedStyle(td, '::after');
       var markRight = (parseFloat(after.left) || 0) + textWidth(td.getAttribute('data-plan-mark'), after);
@@ -5010,8 +5114,9 @@ window.ShipmentStockFaint = {
     });
   }
 
-  // 1つの表を、3拠点の合計と拠点の内訳の行にする
-  function renderTable(id, results, loadedSites){
+  // 1つの表を、3拠点の合計と拠点の内訳の行にする。mode＝'site'（拠点別）のときは、3拠点の合計の行の下に
+  // 拠点ごとのまとまり（その拠点の画面の行をそのまま）を並べる
+  function renderTable(id, results, loadedSites, mode){
     var table = document.getElementById(id);
     if (!table) return;
     var rows = originalRows(table);
@@ -5076,6 +5181,21 @@ window.ShipmentStockFaint = {
       if (td.classList.contains('ratio-col')) setCellValue(td, ratioAny ? (Math.round(ratioTotal * 100) / 100).toFixed(2) : DASH, []);
     });
     rows[totalIdx].classList.add('total-row');
+    if (mode === 'site') {
+      // 拠点別：3拠点の合計のまとまり（上の行）の下に、いなべ・群馬・南丹のまとまり。読めなかった拠点は「－」
+      var tbody = rows[0].parentNode;
+      SITES.forEach(function(site){
+        var loaded = loadedSites.indexOf(site) >= 0;
+        rows.forEach(function(tr, i){
+          var row = makeBlockRow(tr, site, loaded ? (bySite[site][i] || {}).cells : null, i === totalIdx, i === 0);
+          if (id === 'table1' && loaded) markBreakdownPlans(row, tr, site, results);
+          tbody.appendChild(row);
+        });
+      });
+      table.classList.toggle('hide-site-breakdown', !!hidden[TABLE_PANEL[id]]);
+      if (id === 'table1') fitBreakdownMarks(table);
+      return;
+    }
     // 内訳の行（いなべ・群馬・南丹）。読めなかった拠点は「－」
     rows.forEach(function(tr, i){
       var anchor = tr;
@@ -5111,6 +5231,8 @@ window.ShipmentStockFaint = {
   }
 
   function setLoading(){
+    document.body.classList.add('three-sites-view'); // 拠点の画面の行の色（サイズの行の薄い色）を3拠点では使わない
+    lastResults = null;
     removeBreakdownRows();
     ALL_TABLES.forEach(function(id){
       var t = document.getElementById(id);
@@ -5178,7 +5300,8 @@ window.ShipmentStockFaint = {
     [1, 2, 3].forEach(function(p){
       loadedByPanel[p] = SITES.filter(function(site){ return panelLoaded(results.filter(function(r){ return r.site === site; })[0], p); });
     });
-    ALL_TABLES.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]]); });
+    var mode = viewMode();
+    ALL_TABLES.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]], mode); });
     // 在庫・出荷予定の見出しの印（拠点ごとの画面で使った計画）
     fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
     // 見出しの注意：読めなかった拠点と、拠点の画面に出ていた注意（拠点名を付ける）
@@ -5216,6 +5339,7 @@ window.ShipmentStockFaint = {
     if (typeof window.__markSelectableCells === 'function') window.__markSelectableCells();
     if (window.ShipmentFitNumbers) window.ShipmentFitNumbers.schedule();
     rendered = true;
+    lastResults = results;
     window.__threeSitesLastResult = results.map(function(r){ return { site: r.site, ok: r.ok, ms: r.ms, error: r.error || '' }; });
   }
 
@@ -5247,13 +5371,28 @@ window.ShipmentStockFaint = {
 
   // 拠点の画面に戻ったとき：内訳の行・見出しの注意・ボタンを片付ける（数字は拠点の画面の描画が書き直す）
   function cleanup(){
+    document.body.classList.remove('three-sites-view');
     token++;
     scheduled = null;
     removeFrames();
     showToggles(false);
+    lastResults = null;
     if (!rendered) return;
     rendered = false;
     removeBreakdownRows();
+    // 3拠点の数字を残さない：拠点の画面の描き直しは表ごと・列ごとに時間差で書き込むので（収穫予測の合計の行・詳細は
+    // 最後）、その間に3拠点の数字が見えないよう、全部のマスを「－」にしておく（入力欄は空にし、薄い元の値も「－」）
+    ALL_TABLES.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){
+        VALUE_CLASSES.forEach(function(c){ td.classList.remove(c); });
+        clearPartialMark(td);
+        var input = td.querySelector('input');
+        if (input) { input.value = ''; input.placeholder = DASH; return; }
+        td.textContent = DASH;
+      });
+    });
     if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(null);
     ALL_TABLES.forEach(function(id){
       var t = document.getElementById(id);
@@ -5285,7 +5424,17 @@ window.ShipmentStockFaint = {
     });
   });
 
-  window.__threeSitesView = { refresh: refresh, cleanup: cleanup, active: isActive };
+  // 3拠点の並び（サイズ別／拠点別）の切り替え：写し取った中身があれば、読み直さずにすぐ出し直す。
+  // 読み込み中なら、読み終わったときに選んでいる並びで出る
+  document.querySelectorAll('#threeViewToggle button').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (b.classList.contains('active')) return;
+      document.querySelectorAll('#threeViewToggle button').forEach(function(x){ x.classList.toggle('active', x === b); });
+      if (isActive() && lastResults) apply(lastResults);
+    });
+  });
+
+  window.__threeSitesView = { refresh: refresh, cleanup: cleanup, active: isActive, mode: viewMode };
   window.__test = window.__test || {};
   Object.assign(window.__test, {
     threeSitesSumValues: sumValues,

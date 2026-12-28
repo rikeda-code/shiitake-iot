@@ -1,14 +1,16 @@
 // 椎茸 日々の過不足確認シート（shiitake-shipment-plan.html）の「表の行の背景色」の検証。
 // 実際のスプレッドシート・GASには触れず、page.route() でCSVとGASの応答を実際のシートの形でまねる
 // （モックは verify_shipment_plan_cell_copy.js と同じ形。いなべの出荷予定を多くして、在庫予測にマイナスを出す）。
-// 「今日」＝2026-11-02、基準日＝2026-11-02。拠点別の画面（いなべ）と3拠点の画面で、5つの表（本体3つ・詳細2つ）を見る。
+// 「今日」＝2026-11-02、基準日＝2026-11-02。拠点の画面（いなべ）と3拠点の画面（サイズ別。?site=3拠点&view=size）で、5つの表（本体3つ・詳細2つ）を見る。
+// （3拠点の拠点別の並びの色は verify_shipment_plan_three_sites_by_site.js で見る）
 // 確かめること（行の種類ごとの背景色。左の固定の列＝サイズの見出し・在庫や実績・比率の列も同じ色）：
 //  ① 全体計（合計の行）：今のまま（在庫・出荷予定 #f3ead4／収穫予測 #f3e6c4／在庫予測 #dfeadd）
-//  ② サイズ計（M・L・2L・袋。3拠点の画面では3拠点の合計の行）：#f8f1e2／#f8eed6／#e9f1e7
+//  ② サイズ計（M・L・2L・袋）：3拠点の画面（3拠点の合計の行）は #f8f1e2／#f8eed6／#e9f1e7。
+//     拠点の画面（いなべ）は、その色と白の中間の薄い色 #fcf8f1／#fcf7eb／#f4f8f3（文字の色・太さは変わらない）。3拠点からいなべに戻ると薄い色に戻る
 //  ③ 秀・優・2Lの内訳（2L・3L）の行（3拠点の画面では3拠点の合計の行）：3つのパネルとも同じ、少し濃いグレー #e8e8e2
 //  ③' 3拠点の画面の、秀・優・2Lの内訳の下の拠点の行：3つのパネルとも同じ、薄いグレー #f4f4f2
-//  ④ 拠点の行（サイズ計・全体計の下のいなべ・群馬・南丹）：今のまま
-//  ⑤ 基準日の列の強調・選んだセルの色（#bfe0fb が背景色より上に出る）・「2拠点」の薄い字・マイナスの赤字は変わらない
+//  ④ 拠点の行（サイズ計・全体計の下のいなべ・群馬・南丹）：白 #ffffff（拠点の見出し・左の2列・日の列・表の最後の行も。拠点別の、拠点のまとまりのサイズの行と同じ）
+//  ⑤ 基準日の列の強調・選んだセルの色（#bfe0fb が背景色より上に出る）・「2拠点」の薄い字・在庫予測のプラスの緑字・マイナスの赤字は変わらない
 // SHOT_DIR を指定すると、PC（1280px）とスマホ（390px）の幅の画面の写しをそこに保存する。
 // 実行：dashboard フォルダを 8812 番で配信してから
 //       node tests/shipment-plan/verify_shipment_plan_row_colors.js
@@ -307,13 +309,16 @@ const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 const PANEL = { table1: 'sched', table2: 'harvest', table2detail: 'harvest', table3: 'stock', table3detail: 'stock' };
 const TOTAL = { sched: rgb('#f3ead4'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
 const SIZE = { sched: rgb('#f8f1e2'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
+// 拠点の画面の M・L・2L・袋 の行：サイズ計の色と白の中間の薄い色
+const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f4f8f3') };
 const GRAY = rgb('#f4f4f2');
 const SHUYU = rgb('#e8e8e2');   // 秀・優・2Lの内訳の行（拠点の画面・3拠点の合計の行）
-// 拠点の行（サイズ計・全体計の下）：今までの色（変えない）。th＝サイズの見出し、fix＝左の2列、td＝日の列
+// 拠点の行（サイズ計・全体計の下）：白。th＝サイズの見出し、fix＝左の2列、td＝日の列、lastTd＝表の最後の行（合計の下の南丹）
+const WHITE = rgb('#ffffff');
 const SITE_ROW = {
-  sched:   { th: rgb('#fbf7ee'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
-  harvest: { th: rgb('#fbf3e3'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
-  stock:   { th: rgb('#eef4ec'), fix: rgb('#f5f9f4'), td: rgb('#f5f9f4'), lastTd: rgb('#f5f9f4') },
+  sched:   { th: WHITE, fix: WHITE, td: WHITE, lastTd: WHITE },
+  harvest: { th: WHITE, fix: WHITE, td: WHITE, lastTd: WHITE },
+  stock:   { th: WHITE, fix: WHITE, td: WHITE, lastTd: WHITE },
 };
 const SELECTED = 'rgb(191, 224, 251)';
 const TODAY = { sched: rgb('#fbecc2'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
@@ -344,10 +349,10 @@ function kindOf(r) {
   if (r.parent.total) return 'total';
   return r.parent.grade ? 'shuyu' : 'size';
 }
-function expectOf(r, panel) {
+function expectOf(r, panel, screen) {
   const k = kindOf(r);
   if (k === 'total') return { th: TOTAL[panel], fix: TOTAL[panel], day: TOTAL[panel] };
-  if (k === 'size') return { th: SIZE[panel], fix: SIZE[panel], day: SIZE[panel] };
+  if (k === 'size') { const c = screen === '3拠点' ? SIZE[panel] : LIGHT[panel]; return { th: c, fix: c, day: c }; }
   if (k === 'gray') return { th: GRAY, fix: GRAY, day: GRAY };
   if (k === 'shuyu') return { th: SHUYU, fix: SHUYU, day: SHUYU };
   const s = SITE_ROW[panel];
@@ -360,7 +365,7 @@ async function checkTables(page, screen, ids) {
     const rows = await readRows(page, id);
     const bad = [];
     rows.forEach(r => {
-      const e = expectOf(r, panel), k = kindOf(r);
+      const e = expectOf(r, panel, screen), k = kindOf(r);
       (seen[id + ':' + k] = seen[id + ':' + k] || []).push(r.site ? r.parent.label + '/' + r.site : r.label);
       const got = { th: r.th, fix2: r.fix2, fix3: r.fix3, day: r.day, today: r.today };
       const ok = r.th === e.th && r.fix2 === e.fix && r.fix3 === e.fix && r.day === e.day && (r.today === null || r.today === TODAY[panel]);   // 合計の行は基準日のマスが無い表がある
@@ -389,6 +394,21 @@ async function main() {
   check('いなべ：サイズ計は M・L・2L・袋', ALL.every(id => (seen1[id + ':size'] || []).join('・') === 'M・L・2L・袋'), ALL.map(id => seen1[id + ':size']));
   const neg = await page.evaluate(() => { const td = document.querySelector('#table3 tbody td.neg'); return td ? [getComputedStyle(td).color, getComputedStyle(document.documentElement).getPropertyValue('--red').trim()] : null; });
   check('いなべ：在庫予測のマイナスは赤字のまま', !!neg && neg[0] === rgb(neg[1]), neg);
+  const pos = await page.evaluate(() => { const td = document.querySelector('#table3 tbody tr.size-row td.pos'); return td ? [getComputedStyle(td).color, getComputedStyle(document.documentElement).getPropertyValue('--green').trim()] : null; });
+  check('いなべ：在庫予測の M・L・2L・袋 の行（薄い色）のプラスは緑字のまま', !!pos && pos[0] === rgb(pos[1]), pos);
+  const negSize = await page.evaluate(() => { const td = document.querySelector('#table3 tbody tr.size-row td.neg'); return td ? [getComputedStyle(td).color, getComputedStyle(document.documentElement).getPropertyValue('--red').trim()] : null; });
+  check('いなべ：在庫予測の M・L・2L・袋 の行（薄い色）のマイナスは赤字のまま', !!negSize && negSize[0] === rgb(negSize[1]), negSize);
+  // 薄い色にしたのは背景だけ：文字の色・太さは、サイズ計の色のとき（3拠点の画面の印を付けたとき）と同じ
+  const styleOf = () => page.evaluate(ids => ids.map(id => [...document.querySelectorAll('#' + id + ' tbody tr.size-row')].map(tr => [...tr.cells].map(c => { const st = getComputedStyle(c); const i = c.querySelector('input'); return [st.color, st.fontWeight, st.backgroundColor, i ? [getComputedStyle(i).backgroundColor, getComputedStyle(i).color, getComputedStyle(i).borderColor].join('/') : ''].join('|'); }))).flat(2), ALL);
+  const light = await styleOf();
+  await page.evaluate(() => document.body.classList.add('three-sites-view'));
+  const dark = await styleOf();
+  await page.evaluate(() => document.body.classList.remove('three-sites-view'));
+  const sameText = light.length > 0 && light.every((x, i) => { const a = x.split('|'), b = dark[i].split('|'); return a[0] === b[0] && a[1] === b[1] && a[3] === b[3]; });
+  const bgChanged = light.filter((x, i) => x.split('|')[2] !== dark[i].split('|')[2]).length;
+  check('いなべ：M・L・2L・袋 の行は背景だけが薄い色で、文字の色・太さ・入力欄の見た目はサイズ計の色のときと同じ（' + light.length + 'マス）', sameText && bgChanged > 0, light.filter((x, i) => x !== dark[i]).slice(0, 3).concat(dark.slice(0, 1)));
+  const lastLine = await page.evaluate(ids => ids.map(id => { const t = document.getElementById(id).tBodies[0]; return getComputedStyle(t.rows[t.rows.length - 1].cells[1]).borderBottomWidth; }), ALL);
+  check('いなべ：表の一番下（合計の行）の下には太い線を引かない（今までどおり）', lastLine.every(w => w !== '2px'), lastLine);
   // 選んだセルの色が上に出る（サイズ計・グレー・全体計・基準日の列）
   const picks = [['table1', 0, 5], ['table1', 2, 5], ['table1', 5, 5], ['table1', 0, 3], ['table3', 2, 4], ['table2', 6, 5], ['table3detail', 0, 5]];
   for (const [id, r, c] of picks) {
@@ -410,7 +430,7 @@ async function main() {
   await page.context().close();
 
   console.log('=== 3拠点の画面 ===');
-  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open');
+  const t = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO + '&harvestDetail=open&stockDetail=open');
   const p3 = t.page;
   await p3.waitForFunction(() => window.__threeSitesLoadMs != null && !document.querySelector('#threeSitesFrames iframe'), null, { timeout: 120000 });
   await p3.waitForTimeout(300);
@@ -419,7 +439,7 @@ async function main() {
   check('3拠点：収穫予測・在庫予測（詳細も）の濃いグレーの行は 秀・優の3拠点の合計の行だけ', ['table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen3[id + ':shuyu'] || []).join('・') === '秀・優'), ['table2', 'table2detail', 'table3', 'table3detail'].map(id => seen3[id + ':shuyu']));
   check('3拠点：在庫・出荷予定の薄いグレーの行は 秀・優・内訳2L・内訳3L の下の拠点の行（3×4＝12行）', (seen3['table1:gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹・内訳2L/いなべ・内訳2L/群馬・内訳2L/南丹・内訳3L/いなべ・内訳3L/群馬・内訳3L/南丹', seen3['table1:gray']);
   check('3拠点：収穫予測・在庫予測の薄いグレーの行は 秀・優の下の拠点の行（6行）', ['table2', 'table3'].every(id => (seen3[id + ':gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹'), ['table2', 'table3'].map(id => seen3[id + ':gray']));
-  check('3拠点：拠点の行（今のまま）は M・L・2L・袋・合計の下の15行', ['table1', 'table2', 'table3'].every(id => (seen3[id + ':site'] || []).length === 15), ['table1', 'table2', 'table3'].map(id => (seen3[id + ':site'] || []).length));
+  check('3拠点：白の拠点の行は M・L・2L・袋・合計の下の15行', ['table1', 'table2', 'table3'].every(id => (seen3[id + ':site'] || []).length === 15), ['table1', 'table2', 'table3'].map(id => (seen3[id + ':site'] || []).length));
   const gradeSite = await p3.evaluate(() => [...document.querySelectorAll('#table1 tr.grade-site-row')].map(tr => tr.dataset.rowLabel + '/' + tr.dataset.siteBreakdown));
   check('3拠点：薄いグレーの拠点の行（行の印 grade-site-row）は秀・優・内訳の下だけ', gradeSite.length === 12 && gradeSite.every(s => /^(秀|優|内訳2L|内訳3L)\//.test(s)), gradeSite);
   const partial = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum, #table1 td.partial-sum'); return td ? getComputedStyle(td).color : null; });
@@ -437,7 +457,7 @@ async function main() {
   // 内訳を隠しても、サイズ計・全体計・グレーの色はそのまま
   await p3.click('.breakdown-toggle[data-breakdown-panel="1"]');
   const hidden = await readRows(p3, 'table1');
-  check('3拠点：内訳を隠しても、見えている行の色は同じ', hidden.filter(r => r.visible).every(r => { const e = expectOf(r, 'sched'); return r.th === e.th && r.day === e.day; }) && hidden.filter(r => r.visible).length === 9);
+  check('3拠点：内訳を隠しても、見えている行の色は同じ', hidden.filter(r => r.visible).every(r => { const e = expectOf(r, 'sched', '3拠点'); return r.th === e.th && r.day === e.day; }) && hidden.filter(r => r.visible).length === 9);
   await p3.click('.breakdown-toggle[data-breakdown-panel="1"]');
   if (shotDir) {
     await p3.screenshot({ path: shotDir + '/three_pc.png', fullPage: true });
@@ -445,6 +465,12 @@ async function main() {
     await p3.waitForTimeout(400);
     await p3.screenshot({ path: shotDir + '/three_sp.png', fullPage: true });
   }
+  // 3拠点からいなべに戻ると、M・L・2L・袋 の行は薄い色に戻る（3拠点の合計の行の色が残らない）
+  if (shotDir) await p3.setViewportSize({ width: 1280, height: 900 });
+  await p3.click('#siteToggle button[data-site="いなべ"]');
+  await waitSiteRender(p3);
+  await p3.waitForTimeout(300);
+  await checkTables(p3, 'いなべ（3拠点から戻った）', ALL);
   check('3拠点：エラーが出ない', t.log.errors.length === 0, t.log.errors);
   await p3.context().close();
 

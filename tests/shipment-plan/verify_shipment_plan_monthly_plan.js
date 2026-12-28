@@ -232,7 +232,7 @@ async function note(page) { return page.evaluate(() => { const e = document.getE
 
 async function main() {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const Q = s => '?site=' + encodeURIComponent(s) + '&base=' + BASE_ISO;
+  const Q = s => '?site=' + encodeURIComponent(s) + (s === '3拠点' ? '&view=size' : '') + '&base=' + BASE_ISO; // 3拠点はサイズ別（view=size）で開く
 
   console.log('=== ① ② ④ いなべ：受注 → 月初計画（12月と1月をまたぐ） ===');
   const { page, log } = await setupPage(browser, Q('いなべ'));
