@@ -3212,8 +3212,9 @@ window.ShipmentStockFaint = {
   // 場合でも、常に両方の最新値を渡して呼び出すことで同期を保つ
   window.triggerHarvestForecastUpdate = function(){
     // 3拠点の画面で実績日を変えたとき：3拠点の数字を出し直す
+    // （在庫・出荷予定は実績日に関係しないので、消さずにそのまま残す。拠点の画面と同じ）
     if (window.__isThreeSitesView && window.__isThreeSitesView()) {
-      return window.__threeSitesView ? window.__threeSitesView.refresh() : undefined;
+      return window.__threeSitesView ? window.__threeSitesView.refresh({ harvestOnly: true }) : undefined;
     }
     if (typeof updateHarvestForecast !== 'function') return;
     var refInput = document.getElementById('refDateInput');
@@ -4563,8 +4564,12 @@ window.ShipmentStockFaint = {
     var cell = e.target.closest && e.target.closest('.selectable-cell');
     if (!cell) {
       // 表の外のクリックで選択を解除する。ただし集計の帯と、「詳細」の開閉（summary）では
-      // 解除しない（詳細を開閉しても他の表の選択は残す）。秀優・2L・3L のボタンも解除しない（隠した行のマスだけ外す）
-      if (!e.target.closest('.agg-bar') && !e.target.closest('summary') && !e.target.closest('.row-toggle')) clearCellSelection();
+      // 解除しない（詳細を開閉しても他の表の選択は残す）。秀優・2L・3L のボタンも解除しない（隠した行のマスだけ外す）。
+      // 3拠点の画面の実績日の欄（« ‹ 日付 › » 前日）も解除しない（実績日を変えても在庫・出荷予定の選択は残す。
+      // 出し直した収穫予測・在庫予測のセルは、表の書き換えを見張る処理が外す）
+      var nav = e.target.closest('.day-nav');
+      var actualNav = !!(nav && nav.querySelector('#harvestRefDateInput') && document.body.classList.contains('three-sites-view'));
+      if (!e.target.closest('.agg-bar') && !e.target.closest('summary') && !e.target.closest('.row-toggle') && !actualNav) clearCellSelection();
       return;
     }
     e.preventDefault(); // ドラッグ中に文字列選択（青い反転）が起きないようにする
@@ -4779,8 +4784,27 @@ window.ShipmentStockFaint = {
 
   // 基準日・実績日・拠点の切り替えや、詳細の再計算で表の数字が描き直されたら、選択を
   // 解除して帯を消す。各画面の描画処理には手を加えず、表の中身（文字）の書き換えを
-  // 見張って判断する（選択の色付けはclassの変更のため、ここでは反応しない）
-  var observer = new MutationObserver(function(){ clearCellSelection(); });
+  // 見張って判断する（選択の色付けはclassの変更のため、ここでは反応しない）。
+  // ただし3拠点の画面で、在庫・出荷予定（table1）以外の表だけが書き換わったとき（実績日を変えて収穫予測・在庫予測だけ
+  // 出し直したとき）は、書き換わった表で選んでいたセルだけ外し、在庫・出荷予定の選択は残す（全部外れたら帯を消す）
+  var observer = new MutationObserver(function(records){
+    var tables = [];
+    records.forEach(function(r){
+      var node = r.target.nodeType === 1 ? r.target : r.target.parentNode;
+      var t = node && node.closest ? node.closest('table') : null;
+      if (t && tables.indexOf(t) < 0) tables.push(t);
+    });
+    var t1 = document.getElementById('table1');
+    if (!document.body.classList.contains('three-sites-view') || !tables.length || tables.indexOf(t1) >= 0) { clearCellSelection(); return; }
+    var changed = false;
+    Array.from(cellSelection).forEach(function(c){
+      if (!document.contains(c) || tables.some(function(t){ return t.contains(c); })) { cellSelection.delete(c); changed = true; }
+    });
+    if (lastAnchorCell && (!document.contains(lastAnchorCell) || tables.some(function(t){ return t.contains(lastAnchorCell); }))) { lastAnchorCell = null; changed = true; }
+    if (!changed) return;
+    dragState = null;
+    if (!cellSelection.size) clearCellSelection(); else updateSelectionVisuals();
+  });
   markSelectableCells();
   SELECTABLE_TABLE_IDS.forEach(function(id){
     var table = document.getElementById(id);
@@ -4834,6 +4858,11 @@ window.ShipmentStockFaint = {
   // 最後に写し取った拠点ごとの画面の中身。サイズ別／拠点別の切り替えは、読み直さずにこれで出し直す
   // （基準日・実績日・出荷量を変えたときは読み直す＝run が入れ替える）
   var lastResults = null;
+  // 実績日を変えたときの出し直し（収穫予測・在庫予測だけ）を読み込み中か。そのあいだは lastResults の
+  // 収穫予測・在庫予測は古い実績日のものなので、並びを変えても在庫・出荷予定だけ出し直す
+  var harvestLoading = false;
+  // 予約した出し直しに、全部の出し直し（基準日・出荷量・拠点など）が含まれているか
+  var scheduledFull = false;
   window.__shipmentSheetCache = {};
 
   function isActive(){ return !!(window.__isThreeSitesView && window.__isThreeSitesView()); }
@@ -5001,8 +5030,8 @@ window.ShipmentStockFaint = {
   function originalRows(table){
     return Array.prototype.filter.call(table.querySelectorAll('tbody tr'), function(tr){ return !tr.hasAttribute('data-site-breakdown'); });
   }
-  function removeBreakdownRows(){
-    ALL_TABLES.forEach(function(id){
+  function removeBreakdownRows(ids){
+    (ids || ALL_TABLES).forEach(function(id){
       var t = document.getElementById(id);
       if (!t) return;
       Array.prototype.forEach.call(t.querySelectorAll('tr[data-site-breakdown]'), function(tr){ tr.parentNode.removeChild(tr); });
@@ -5287,6 +5316,41 @@ window.ShipmentStockFaint = {
     showToggles(true);
   }
 
+  // 実績日を変えたとき：収穫予測・在庫予測（と2つの詳細）だけを読み込み中の見せ方（「－」と「3拠点を読み込み中…」）にする。
+  // 在庫・出荷予定の表・見出しの印・注意・選んだセルはそのまま残す
+  var HARVEST_TABLES = PANELS[2].tables.concat(PANELS[3].tables);
+  function setLoadingHarvest(){
+    harvestLoading = true;
+    removeBreakdownRows(HARVEST_TABLES);
+    HARVEST_TABLES.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){ setCellValue(td, DASH, []); });
+    });
+    setNote('table2SiteNote', '3拠点を読み込み中…');
+    setNote('table3SiteNote', '3拠点を読み込み中…');
+    setReadOnlyDetail();
+  }
+  // 実績日を変えて読み直した結果に、前の結果の在庫・出荷予定（表・注意・使った計画）を合わせる。
+  // 在庫・出荷予定は実績日に関係しないので、前に出していたものをそのまま使う（読み直しても同じ数字）
+  function mergeHarvest(prev, results){
+    return results.map(function(r){
+      var old = prev.filter(function(x){ return x.site === r.site; })[0];
+      if (!old || !old.ok) return r;
+      var snap = { tables: {}, notes: {}, heads: {}, gradeLabels: {} };
+      var src = r.ok ? r.snap : null;
+      ALL_TABLES.forEach(function(id){ snap.tables[id] = id === 'table1' ? old.snap.tables[id] : (src ? src.tables[id] : []); });
+      Object.keys(old.snap.notes).forEach(function(k){
+        snap.notes[k] = PANELS[1].notes.indexOf(k) >= 0 ? old.snap.notes[k] : (src ? src.notes[k] : '');
+      });
+      snap.planVersions = old.snap.planVersions;
+      snap.planFallback = old.snap.planFallback;
+      snap.heads = src ? src.heads : old.snap.heads;
+      snap.gradeLabels = src ? src.gradeLabels : old.snap.gradeLabels;
+      return { site: r.site, ok: true, snap: snap, ms: r.ms, error: r.error || '' };
+    });
+  }
+
   // 詳細（収穫見込・収穫比率の手入力）は3拠点の画面では入力できない
   function setReadOnlyDetail(){
     document.querySelectorAll('#table2detail input').forEach(function(input){
@@ -5334,18 +5398,21 @@ window.ShipmentStockFaint = {
     if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(marks);
   }
 
-  function apply(results){
-    removeBreakdownRows();
+  // panels：出し直すパネル（省略で全部 [1, 2, 3]）。実績日を変えたときは [2, 3]（在庫・出荷予定はそのまま）
+  function apply(results, panels){
+    panels = panels || [1, 2, 3];
+    var ids = ALL_TABLES.filter(function(id){ return panels.indexOf(TABLE_PANEL[id]) >= 0; });
+    removeBreakdownRows(ids);
     var loadedByPanel = {};
     [1, 2, 3].forEach(function(p){
       loadedByPanel[p] = SITES.filter(function(site){ return panelLoaded(results.filter(function(r){ return r.site === site; })[0], p); });
     });
     var mode = viewMode();
-    ALL_TABLES.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]], mode); });
+    ids.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]], mode); });
     // 在庫・出荷予定の見出しの印（拠点ごとの画面で使った計画）
-    fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
+    if (panels.indexOf(1) >= 0) fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
     // 見出しの注意：読めなかった拠点と、拠点の画面に出ていた注意（拠点名を付ける）
-    [1, 2, 3].forEach(function(p){
+    panels.forEach(function(p){
       var failed = SITES.filter(function(s){ return loadedByPanel[p].indexOf(s) < 0; });
       PANELS[p].notes.forEach(function(noteId, k){
         var parts = [];
@@ -5360,7 +5427,7 @@ window.ShipmentStockFaint = {
     });
     // 見出しの文字（収穫実績の期間・秀優の比率）は、読めた最初の拠点のものを使う（拠点によらない）
     var first = results.filter(function(r){ return r.ok; })[0];
-    if (first) {
+    if (first && (panels.indexOf(2) >= 0 || panels.indexOf(3) >= 0)) {
       Object.keys(first.snap.heads).forEach(function(a){
         var text = a === 'data-harvest-actual-days' ? daysLabel(results, loadedByPanel[2]) : first.snap.heads[a];
         document.querySelectorAll('[' + a + ']').forEach(function(el){ el.textContent = text; });
@@ -5383,27 +5450,37 @@ window.ShipmentStockFaint = {
     window.__threeSitesLastResult = results.map(function(r){ return { site: r.site, ok: r.ok, ms: r.ms, error: r.error || '' }; });
   }
 
-  async function run(myToken){
+  // harvestOnly：実績日を変えたとき。前に出した結果があれば、在庫・出荷予定は消さずに残し、収穫予測・在庫予測（と2つの詳細）
+  // だけを読み込み中にして、読み直した3拠点の画面の中身で出し直す。前の結果が無い（最初の読み込み中など）ときは全部出し直す
+  async function run(myToken, harvestOnly){
     var t0 = elapsedNow();
-    setLoading();
+    var prev = harvestOnly && rendered && lastResults ? lastResults : null;
+    if (prev) setLoadingHarvest(); else { harvestLoading = false; setLoading(); }
     window.__shipmentSheetCache = {};
     removeFrames();
     var results = await Promise.all(SITES.map(function(site){ return loadSite(site, myToken); }));
+    // 後から別の出し直しが始まっていたら（実績日を続けて変えたときなど）、この古い結果は出さない
     if (myToken !== token || !isActive()) return;
-    apply(results);
+    harvestLoading = false;
+    if (prev) apply(mergeHarvest(prev, results), [2, 3]); else apply(results);
     removeFrames(); // 写し取ったら枠は閉じる
+    window.__threeSitesLastRunMode = prev ? 'harvest' : 'full';
     window.__threeSitesLoadMs = elapsedNow() - t0;
   }
 
-  // 3拠点の数字を出し直す（同じ時に何度呼ばれても1回にまとめる）
-  function refresh(){
+  // 3拠点の数字を出し直す（同じ時に何度呼ばれても1回にまとめる）。opts.harvestOnly：実績日を変えたとき
+  // （まとめた中に全部の出し直しがあれば、全部出し直す）
+  function refresh(opts){
+    if (!(opts && opts.harvestOnly)) scheduledFull = true;
     if (scheduled) return scheduled;
     var myToken = ++token;
     scheduled = new Promise(function(resolve){
       setTimeout(function(){
         scheduled = null;
+        var full = scheduledFull;
+        scheduledFull = false;
         if (myToken !== token || !isActive()) { resolve(); return; }
-        run(myToken).then(resolve, function(err){ console.error('[3拠点] 表示でエラー:', err); resolve(); });
+        run(myToken, !full).then(resolve, function(err){ console.error('[3拠点] 表示でエラー:', err); resolve(); });
       }, 0);
     });
     return scheduled;
@@ -5414,6 +5491,8 @@ window.ShipmentStockFaint = {
     document.body.classList.remove('three-sites-view');
     token++;
     scheduled = null;
+    scheduledFull = false;
+    harvestLoading = false;
     removeFrames();
     showToggles(false);
     lastResults = null;
@@ -5470,7 +5549,10 @@ window.ShipmentStockFaint = {
     b.addEventListener('click', function(){
       if (b.classList.contains('active')) return;
       document.querySelectorAll('#threeViewToggle button').forEach(function(x){ x.classList.toggle('active', x === b); });
-      if (isActive() && lastResults) apply(lastResults);
+      if (isActive() && lastResults) {
+        // 実績日を変えて読み込み中のときは、在庫・出荷予定だけ選んだ並びで出し直す（収穫予測・在庫予測は読み終わったときに選んでいる並びで出る）
+        if (harvestLoading) apply(lastResults, [1]); else apply(lastResults);
+      }
     });
   });
 
