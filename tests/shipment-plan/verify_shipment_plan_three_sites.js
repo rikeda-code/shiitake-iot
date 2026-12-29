@@ -601,7 +601,8 @@ async function main() {
     const agg = await p3.page.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum'); return window.__test.parseSelectionCellNumber(td.textContent) === parseFloat(td.textContent); });
     check('印のマスも、集計ではマスの数字として読める', agg);
     const days = await p3.page.evaluate(() => [...document.querySelectorAll('[data-harvest-actual-days]')].map(e => e.textContent));
-    check('収穫実績の日数：3拠点とも同じとき「1日分」だけ（本体・詳細）', days.length === 2 && days.every(d => d === '1日分'), days);
+    // 予定＋実績の収穫（table2actual）の見出しにも同じ日数が出る（左の列は上のパネルと同じ）
+    check('収穫実績の日数：3拠点とも同じとき「1日分」だけ（本体・詳細・予定＋実績の収穫）', days.length === 3 && days.every(d => d === '1日分'), days);
     await p3.page.close();
     const p4 = await setupPage(browser, '?site=' + encodeURIComponent('3拠点') + '&view=size&base=' + BASE_ISO, { gunmaTwoDays: true });
     await waitThreeSites(p4.page);

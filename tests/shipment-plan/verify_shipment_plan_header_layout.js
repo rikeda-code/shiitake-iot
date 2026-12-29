@@ -7,7 +7,8 @@
 //  ② 1〜3行目は画面の上に貼り付く（下の在庫予測の詳細までスクロールしても）。実績日は収穫予測のパネルのまま
 //  ③ 行の高さは前より高くない（前：PC 1行目 51px・2行目 58px・バー 21px、スマホ いなべ 1行目 105px・3拠点 163px・2行目 216px）
 //  ④ 「単位：kg」「基準日〜18日後の出荷予定」の文は出ない
-//  ⑤ ［予定｜予定＋実績］は見た目だけ：「予定」が選ばれ、「予定＋実績」は薄く押せない（title「準備中」）。押しても数字・URL は変わらない
+//  ⑤ ［予定｜予定＋実績］：最初は「予定」が選ばれ、「予定＋実績」は押せる（薄くしない）。押すと「予定＋実績」が選ばれ URL に planView=actual が付き、
+//     上の5つの表の数字は変わらない。「予定」に戻すと URL から消える（予定＋実績のパネルの中身は verify_shipment_plan_actual_view.js）
 //  ⑥ スマホでは2行目が2段（予定｜予定＋実績・出荷量 の段と、基準日の段）。PC・スマホとも横にはみ出さない
 // 実行：dashboard フォルダを 8812 番で配信してから
 //       node tests/shipment-plan/verify_shipment_plan_header_layout.js
@@ -403,18 +404,23 @@ async function main() {
       check(L + '並びの切り替えは拠点の切り替えのすぐ後ろのまま・見た目も同じ（3拠点のときだけ出る）',
         m.three.prevIsSite && m.three.cls === 'site-toggle ship-source-toggle three-view-toggle' && m.three.visible === c.three && (!c.three || (m.three.padding === '3px 4px' && m.three.h === 38)), m.three);
       const pt = await planToggle(page);
-      check(L + '［予定｜予定＋実績］：「予定」が選ばれ、「予定＋実績」は薄く押せない（title「準備中」）',
+      // 「予定＋実績」を押せるようにした（以前は薄く押せない「準備中」）
+      check(L + '［予定｜予定＋実績］：「予定」が選ばれ、「予定＋実績」は押せる（薄くしない・title に説明）',
         pt.length === 2 && pt[0].text === '予定' && pt[0].active && pt[0].pressed === 'true' && pt[1].text === '予定＋実績' && !pt[1].active && pt[1].pressed === 'false'
-        && pt[1].disabled === 'true' && pt[1].title === '準備中' && pt[1].opacity <= 0.5 && pt[1].cursor === 'not-allowed', pt);
+        && pt[1].disabled !== 'true' && pt[1].title.indexOf('予定＋実績') >= 0 && pt[1].opacity === 1 && pt[1].cursor === 'pointer', pt);
       if (shotDir) await page.screenshot({ path: shotDir + '/header_' + width + '_' + c.name + '.png', clip: { x: 0, y: 0, width, height: 420 } });
       if (width === 1280 && c.name === 'いなべ' || c.name === '3拠点（サイズ別）') {
-        // 「予定＋実績」を押しても何も変わらない
+        // 「予定＋実績」を押すと選んだ状態と URL が変わり、上の5つの表の数字は変わらない。「予定」で元に戻る
         const before = await readAll(page), url0 = page.url();
-        await page.click('#planViewToggle button[data-plan-view="plan-actual"]', { force: true });
+        await page.click('#planViewToggle button[data-plan-view="plan-actual"]');
         await page.waitForTimeout(500);
-        const after = await readAll(page), pt2 = await planToggle(page);
-        check(L + '「予定＋実績」を押しても、選んだ状態・5つの表の数字・URL は変わらない',
-          JSON.stringify(before) === JSON.stringify(after) && page.url() === url0 && pt2[0].active && !pt2[1].active, { url0, url: page.url(), pt2 });
+        const after = await readAll(page), pt2 = await planToggle(page), url1 = page.url();
+        check(L + '「予定＋実績」を押すと「予定＋実績」が選ばれ URL に planView=actual、上の5つの表の数字は変わらない',
+          JSON.stringify(before) === JSON.stringify(after) && new URL(url1).searchParams.get('planView') === 'actual' && !pt2[0].active && pt2[1].active && pt2[1].pressed === 'true', { url0, url: url1, pt2 });
+        await page.click('#planViewToggle button[data-plan-view="plan"]');
+        await page.waitForTimeout(300);
+        const pt3 = await planToggle(page);
+        check(L + '「予定」に戻すと「予定」が選ばれ、URL は元に戻る', page.url() === url0 && pt3[0].active && !pt3[1].active, { url0, url: page.url(), pt3 });
       }
       // 下（在庫予測の詳細）までスクロールしても、1〜3行目が上に貼り付いたまま
       await page.evaluate(() => window.scrollTo(0, document.getElementById('table3detail').getBoundingClientRect().top + window.scrollY - 300));

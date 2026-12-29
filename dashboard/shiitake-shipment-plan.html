@@ -176,9 +176,15 @@
   .header-row2 .ship-source-toggle button{ padding:3px 10px; }
   .header-row2 .day-nav.day-nav-compact{ padding:2px 6px; gap:5px; }
   .header-row2 .day-nav.day-nav-compact input[type="date"]{ padding:2px 6px; }
-  /* 予定｜予定＋実績：今は見た目だけ。「予定」を選んだ状態で、「予定＋実績」は薄く出して押せない（マウスを乗せると「準備中」） */
-  .plan-view-toggle button.soon{ opacity:.45; cursor:not-allowed; }
-  .plan-view-toggle button.soon:hover{ background:transparent; }
+  /* 予定＋実績のパネル（出荷・収穫・在庫）。「予定＋実績」のボタンを押したときだけ出す */
+  .actual-panel[hidden]{ display:none; }
+  /* 予定＋実績のパネルの見出し：今日より前の日（実績の列）の日付の上に「実績」の小さな印（青）。
+     印の分だけ見出しの上の余白を広げる（列の幅 74px は変わらない。上のパネルの見出しは変わらない） */
+  .actual-panel thead tr:first-child th[data-actual-mark]{ position:relative; padding-top:14px; }
+  .actual-panel thead tr:first-child th[data-actual-mark]::after{
+    content:attr(data-actual-mark); position:absolute; left:0; right:0; top:2px; text-align:center; font-size:10px; line-height:1;
+    font-weight:700; color:#2f6fa8; pointer-events:none; white-space:nowrap;
+  }
   /* 3拠点の並び（サイズ別／拠点別）。3拠点を選んだときだけ、拠点の切り替えの横に出す */
   .three-view-toggle[hidden]{ display:none; }
   /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日にさかのぼって使った計画（MRP・月初。受注計画はいつも最初の計画なので「受注」は出ない）を小さく出す。指定どおりの計画の日は出さない。
@@ -630,11 +636,11 @@
       <button type="button" class="active" data-three-view="site">拠点別</button>
       <button type="button" data-three-view="size">サイズ別</button>
     </div>
-    <!-- 2行目：予定｜予定＋実績（見た目だけ）・出荷量・基準日。1行目と一緒に画面の上に固定する -->
+    <!-- 2行目：予定｜予定＋実績・出荷量・基準日。1行目と一緒に画面の上に固定する -->
     <div class="header-row2" id="headerRow2">
       <div class="site-toggle ship-source-toggle plan-view-toggle" id="planViewToggle">
         <button type="button" class="active" data-plan-view="plan" aria-pressed="true">予定</button>
-        <button type="button" class="soon" data-plan-view="plan-actual" aria-pressed="false" aria-disabled="true" title="準備中">予定＋実績</button>
+        <button type="button" data-plan-view="plan-actual" aria-pressed="false" title="出荷・収穫・在庫の予定＋実績のパネルを開く（今日より前の日は実績、今日からは予定）">予定＋実績</button>
       </div>
       <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
         <span class="label">出荷量</span>
@@ -723,6 +729,49 @@
             <th class="sticky-1">合計</th>
             <td>－</td><td>－</td><td class="today-col">194.1</td>
           </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 出荷（予定＋実績）。在庫・出荷予定のすぐ下。「予定＋実績」のボタンで開く ============ -->
+  <section class="panel sched-panel actual-panel" id="shipActualSection" hidden>
+    <div class="panel-head">
+      <h2>出荷（予定＋実績）<span class="note site-note" id="table1actualNote" hidden></span></h2>
+      <span class="note">今日より前の日＝出荷の実績（販売抽出シート（商品別）の実績）／今日から＝上のパネルと同じ予定</span>
+    </div>
+    <div class="table-scroll">
+      <table class="sched" id="table1actual">
+        <colgroup>
+          <col class="size-col">
+          <col style="width:78px;">
+          <col style="width:74px;">
+          <col class="day-col" style="width:74px;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="sticky-1">サイズ</th>
+            <th>製品在庫</th>
+            <th>生在庫</th>
+            <th class="today-col">基準日</th>
+          </tr>
+          <tr class="weekday">
+            <th class="sticky-1">日付／曜日</th>
+            <th class="dcol" data-offset="-1"></th>
+            <th class="dcol" data-offset="-1"></th>
+            <th class="dcol today-col" data-offset="0"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="size-row"><th class="sticky-1">M</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">秀</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">優</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="l2" aria-pressed="true" title="2L・3Lの行を隠す" data-text="2L・3L▾"></button>2L</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row l2-row" data-row-label="内訳2L"><th class="sticky-1">2L</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row l2-row" data-row-label="内訳3L"><th class="sticky-1">3L</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1">袋</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
+          <tr><th class="sticky-1">合計</th><td>－</td><td>－</td><td class="today-col">－</td></tr>
         </tbody>
       </table>
     </div>
@@ -865,6 +914,41 @@
     </details>
   </section>
 
+  <!-- ============ 収穫（予定＋実績）。収穫予測の詳細のすぐ下。「予定＋実績」のボタンで開く ============ -->
+  <section class="panel harvest actual-panel" id="harvestActualSection" hidden>
+    <div class="panel-head">
+      <h2>収穫（予定＋実績）<span class="note site-note" id="table2actualNote" hidden></span></h2>
+      <span class="note">今日より前の日＝収穫の実績（収穫管理表）／今日から＝収穫予測と同じ</span>
+    </div>
+    <div class="table-scroll">
+      <table id="table2actual">
+        <colgroup>
+          <col class="size-col">
+          <col style="width:78px;">
+          <col style="width:74px;">
+          <col class="day-col" style="width:74px;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="sticky-1">サイズ</th>
+            <th class="actual-col">収穫実績<span class="actual-sub">（14日平均）</span><span class="actual-sub" data-harvest-actual-period>－</span><span class="actual-sub" data-harvest-actual-days></span></th>
+            <th class="ratio-col">収穫比率</th>
+            <th class="dcol today-col" data-offset="0"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="size-row"><th class="sticky-1">M</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">秀</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">優</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1">2L</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1">袋</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr><th class="sticky-1">合計</th><td class="actual-col">－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- ============ 在庫予測 ============ -->
   <section class="panel stock">
     <div class="panel-head">
@@ -986,6 +1070,41 @@
     </details>
   </section>
 
+  <!-- ============ 在庫（予定＋実績）。在庫予測の詳細のすぐ下。「予定＋実績」のボタンで開く ============ -->
+  <section class="panel stock actual-panel" id="stockActualSection" hidden>
+    <div class="panel-head">
+      <h2>在庫（予定＋実績）<span class="note site-note" id="table3actualNote" hidden></span></h2>
+      <span class="note">今日より前の日＝在庫の実績（その日の終わり）／今日から＝昨日の実績に予定の収穫・出荷を足し引き</span>
+    </div>
+    <div class="table-scroll">
+      <table id="table3actual">
+        <colgroup>
+          <col class="size-col">
+          <col style="width:78px;">
+          <col style="width:74px;">
+          <col class="day-col" style="width:74px;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="sticky-1">サイズ</th>
+            <th>在庫実績</th>
+            <th class="ratio-col">在庫比率</th>
+            <th class="dcol today-col" data-offset="0"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="size-row"><th class="sticky-1">M</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1"><button type="button" class="row-toggle" data-row-toggle="shuyu" aria-pressed="true" title="秀・優の行を隠す" data-text="秀優▾"></button>L</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">秀</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="grade-row shuyu-row"><th class="sticky-1">優</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1">2L</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr class="size-row"><th class="sticky-1">袋</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+          <tr><th class="sticky-1">合計</th><td>－</td><td class="ratio-col">－</td><td class="today-col">－</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
 </div>
 
 <script>
@@ -1035,7 +1154,7 @@ window.ShipmentStockFaint = {
 // それでも入らないときは、小数点以下を出さずに整数で見せる（セルの中の文字は変えず、見た目だけ。CSS の td.fit-int）。
 // 入りきるかどうかは、実際の文字の幅を測って決める。表の中身が変わるたび・詳細を開いたとき・画面の幅が変わったときに測り直す
 (function(){
-  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail', 'table1actual', 'table2actual', 'table3actual'];
   var MIN_PX = 12;
   var meter = null;
   function textWidth(text, cs, px){
@@ -1129,7 +1248,7 @@ window.ShipmentStockFaint = {
 (function(){
   var N = window.SHIPMENT_DAY_COUNT;
   var FIXED = window.SHIPMENT_FIXED_COLS;
-  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  var TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail', 'table1actual', 'table2actual', 'table3actual'];
   var OFFSET_ATTRS = ['data-offset', 'data-shipment-offset', 'data-harvest-offset',
     'data-harvest-total-offset', 'data-harvest-detail-offset', 'data-harvest-input-offset',
     'data-stock-forecast-offset', 'data-stock-detail-offset'];
@@ -1165,7 +1284,7 @@ window.ShipmentStockFaint = {
       if (cells.length !== FIXED + 1) return; // 基準日の列まで（4マス）だけがある行を広げる
       var template = cells[FIXED];
       // 在庫・出荷予定の見出し1行目（基準日・翌日・2日後…）だけは文字を入れる
-      var isLabelRow = id === 'table1' && tr.parentNode.tagName === 'THEAD' && !tr.classList.contains('weekday');
+      var isLabelRow = (id === 'table1' || id === 'table1actual') && tr.parentNode.tagName === 'THEAD' && !tr.classList.contains('weekday');
       var frag = document.createDocumentFragment();
       for (var o = 1; o < N; o++) frag.appendChild(makeDayCell(template, o, isLabelRow));
       tr.appendChild(frag);
@@ -1317,6 +1436,7 @@ window.ShipmentStockFaint = {
 // base＝基準日（YYYY-MM-DD。今日のときは省略）、actual＝実績日（YYYY-MM-DD。前日のときは省略）、
 // ship＝mrp（出荷予定をMRP修正＝販売予実抽出シートの修正計画で見る）／monthly（月初計画で見る）。受注のときは省略。
 // view＝size（3拠点をサイズ別の並びで見る。site＝3拠点のときだけ）。拠点別（3拠点の既定）のときは省略。view＝site も拠点別。
+// planView＝actual（［予定｜予定＋実績］で「予定＋実績」を選び、出荷・収穫・在庫の予定＋実績のパネルを開く）。「予定」のときは省略。
 // 拠点の切り替え・詳細の開閉・日付の変更のたびに history.replaceState で書き換える（履歴は増やさない）。
 // クエリが無い・値がおかしいときは いなべ・詳細は閉じた状態・基準日は今日・実績日は前日
 // （日付がおかしいときは、その日付だけ既定に戻す）。翌日以降に開き直しても、クエリの日付のまま表示する。
@@ -1385,6 +1505,8 @@ window.ShipmentStockFaint = {
     state.ship = ship === 'mrp' ? 'revised' : ship === 'monthly' ? 'monthly' : 'order';
     // 3拠点の並び：view=size のときだけサイズ別。無い・view=site・おかしい値は拠点別。3拠点でないときは拠点別（使わない）
     state.view = (state.site === '3拠点' && params.get('view') === 'size') ? 'size' : 'site';
+    // 予定＋実績のパネル：planView=actual のときだけ開く。無い・おかしい値は「予定」（閉じる）
+    state.planView = params.get('planView') === 'actual' ? 'actual' : 'plan';
     return state;
   }
 
@@ -1403,6 +1525,8 @@ window.ShipmentStockFaint = {
     state.ship = shipBtn ? shipBtn.getAttribute('data-ship-source') : 'order';
     var viewBtn = document.querySelector('#threeViewToggle button.active');
     state.view = viewBtn && viewBtn.getAttribute('data-three-view') === 'size' ? 'size' : 'site';
+    var pvBtn = document.querySelector('#planViewToggle button.active');
+    state.planView = pvBtn && pvBtn.getAttribute('data-plan-view') === 'plan-actual' ? 'actual' : 'plan';
     return state;
   }
 
@@ -1426,6 +1550,7 @@ window.ShipmentStockFaint = {
     else params.delete('ship');
     // 3拠点の並び：サイズ別のときだけ view=size を付ける（拠点別は付けない＝?site=3拠点。拠点の画面でも付けない）
     if (state.site === '3拠点' && state.view === 'size') params.set('view', 'size'); else params.delete('view');
+    if (state.planView === 'actual') params.set('planView', 'actual'); else params.delete('planView');
     var url = location.pathname + joinSearch(parts.prefix, params.toString()) + location.hash;
     try { history.replaceState(history.state, '', url); } catch (e) { console.warn('[表示状態] URLを書き換えられませんでした:', e); }
   }
@@ -1459,6 +1584,33 @@ window.ShipmentStockFaint = {
   document.querySelectorAll('#shipSourceToggle button').forEach(function(b){
     b.classList.toggle('active', b.getAttribute('data-ship-source') === initial.ship);
     b.addEventListener('click', function(){ setTimeout(writeStateToUrl, 0); });
+  });
+
+  // 予定｜予定＋実績：「予定＋実績」で出荷・収穫・在庫の予定＋実績のパネル（3つ）を開き、「予定」で閉じる。
+  // 開き閉じはこのボタンだけ（日付・拠点・出荷量を変えても変わらない）。開いたときの数字の読み込みは、
+  // 下の本体のスクリプトの window.__onPlanViewChange（拠点の画面：予定＋実績のパネルを計算する／3拠点：何もしない。
+  // 3拠点の見えない枠ではいつも計算しているので、開くだけで出る）
+  var ACTUAL_SECTIONS = ['shipActualSection', 'harvestActualSection', 'stockActualSection'];
+  function setPlanView(view){
+    document.querySelectorAll('#planViewToggle button').forEach(function(b){
+      var on = (b.getAttribute('data-plan-view') === 'plan-actual') === (view === 'actual');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    ACTUAL_SECTIONS.forEach(function(id){
+      var el = document.getElementById(id);
+      if (el) el.hidden = view !== 'actual';
+    });
+  }
+  setPlanView(initial.planView);
+  document.querySelectorAll('#planViewToggle button').forEach(function(b){
+    b.addEventListener('click', function(){
+      var view = b.getAttribute('data-plan-view') === 'plan-actual' ? 'actual' : 'plan';
+      if (b.classList.contains('active')) return;
+      setPlanView(view);
+      writeStateToUrl();
+      if (typeof window.__onPlanViewChange === 'function') window.__onPlanViewChange(view);
+    });
   });
 
   // このスクリプトは拠点ボタンの見た目を切り替える処理より前に読み込まれるため、
@@ -1528,13 +1680,14 @@ window.ShipmentStockFaint = {
   // dailyTotal＝拠点ごとの日別の収穫合計予測値の取得先。{id, gid}なら「転写」タブ（年月の列×日番号の行）、
   // {type:'monthlySheets', sourceColumn, id, gids}なら月ごとのシート（日付・収穫見込の列。直近工数計画の南丹と同じ元。
   // 場所はDB共有「ファーム売上高・収穫量」のsourceColumn列から読み、id・gidsは読めないときの予備）。
+  // actualGid＝販売抽出シート(商品別)の拠点ごとの実績タブ（「いなべ_実績」など。受注タブと同じ形）のgid（予定＋実績のパネルの出荷の実績）。
   // 南丹だけ次の2つが違う：masterGid＝在庫ファイルの「マスターシート」タブのgid（あれば製品在庫を
   // 品目ごとの「箱数×1cs重量」で計算する。無ければallocationGidの按分ルール）、
   // productBreakdown2L＝パネル1の2Lの内訳（「2L」「3L」の行）の製品在庫の品目と係数（南丹は無し。品目の計算から出す）、
   // gradeForecast:false＝収穫時点では秀・優に分けていないため、収穫予測・在庫予測の秀・優は「－」
   var SITE_DATA = {
     'いなべ': {
-      allocationGid: '276290820', orderGid: '545062393',
+      allocationGid: '276290820', orderGid: '545062393', actualGid: '1095512122',
       harvestUrlColumn: 'いなべ',
       // 2Lの内訳（パネル1の「2L」「3L」の行の製品在庫）。在庫ファイルの「2L製品在庫」の式
       // （2026/10/1〜：(優2L8＋優3L6)×2.8＋(秀2L8＋秀3L6)×3.08）と同じ品目・係数で、2L・3Lに分けて集計する
@@ -1545,7 +1698,7 @@ window.ShipmentStockFaint = {
       dailyTotal: { id: '1B7XEllKSlCEfkBPmNf_fvAz48I6XvMS3hfT_Dy4w_Tw', gid: '1164843574' }, // 「2026.5いなべ収穫計画」の「転写」タブ
     },
     '群馬': {
-      allocationGid: '272244694', orderGid: '1218802781',
+      allocationGid: '272244694', orderGid: '1218802781', actualGid: '1157026839',
       harvestUrlColumn: '群馬',
       // 2Lの内訳：在庫ファイルの「2L製品在庫」の式（2026/10/1〜）と同じ品目・係数。
       // 3Lの商品が無いので、3Lは空の一覧（＝「－」）
@@ -1558,7 +1711,7 @@ window.ShipmentStockFaint = {
       dailyTotal: { id: '1iZK3xgGkPhXTlnx_DGunW8YQ8bZZFE-r_5Si513r46Y', gid: '1272257227' }, // 「2026.5群馬収穫計画」の「転写」タブ
     },
     '南丹': {
-      masterGid: '1337213550', orderGid: '24647903',
+      masterGid: '1337213550', orderGid: '24647903', actualGid: '502246564',
       harvestUrlColumn: '南丹',
       gradeForecast: false,
       // 「ファーム売上高・収穫量」の月ごとのシート（「南丹◯月売上高 ＆ 収穫量」）。場所はDB共有
@@ -3207,6 +3360,461 @@ window.ShipmentStockFaint = {
     }
   };
 
+  /* ===================== 予定＋実績のパネル（出荷・収穫・在庫） ===================== */
+  // ［予定｜予定＋実績］で「予定＋実績」を選んだときに出す3つのパネル（table1actual・table2actual・table3actual）。
+  // 行・列は上のパネル（在庫・出荷予定、収穫予測、在庫予測）と同じ（基準日〜18日後）。
+  //  ・今日より前の日（実績の列。見出しに「実績」の印）：出荷＝販売抽出シート(商品別)の拠点の実績タブ、
+  //    収穫＝収穫管理表（14日平均と同じファイル）のその日の行、在庫＝椎茸在庫ファイルのその日の列（その日の終わりの在庫）
+  //  ・今日から（予定の列）：出荷・収穫は上のパネルと同じ数字。在庫は、昨日の在庫の実績の合計を左の在庫比率で
+  //    サイズに分け、予定の収穫を足し・出荷予定を引いて積み上げる（在庫予測と同じ計算。基準日が今日なら在庫予測と同じ数字）
+  //  ・左の列（製品在庫・生在庫、収穫実績（14日平均）・収穫比率、在庫実績・在庫比率）は上のパネルと同じ
+  // 上のパネルの数字・動きは変えない（上のパネルの表示を読むだけ）。拠点の画面ではパネルを開いているときだけ計算し、
+  // 3拠点の計算用の見えない枠（embed=3sites）ではいつも計算する（3拠点は拠点ごとの数字を足す）
+  var ACTUAL_TABLE_IDS = ['table1actual', 'table2actual', 'table3actual'];
+  var ACTUAL_MARK = '実績';
+  var ACTUAL_VALUE_CLASSES = ['zero', 'pos', 'neg', 'no-harvest'];
+  // 「今日」：日付の入力欄と同じく、画面を開いたときの日付
+  var ACTUAL_TODAY = (function(){ var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); })();
+  var actualRequestToken = 0;
+
+  function isEmbedded3Sites(){
+    return window.parent !== window && /[?&]embed=3sites(&|$)/.test(location.search);
+  }
+  function isPlanActualOpen(){
+    var b = document.querySelector('#planViewToggle button.active');
+    return !!b && b.getAttribute('data-plan-view') === 'plan-actual';
+  }
+  function refDateOfInput(){
+    var el = document.getElementById('refDateInput');
+    if (!el || !el.value) return null;
+    var p = el.value.split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2]);
+  }
+  function dayAt(ref, o){ return new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + o); }
+  // 実績の列か（今日より前の日）
+  function isActualDay(d){ return d.getTime() < ACTUAL_TODAY.getTime(); }
+
+  // 予定＋実績のパネルの見出しの「実績」の印と、実績の列のマス（td.act-day）。3拠点の画面でも同じ（拠点によらない）
+  function markActualColumns(ref){
+    if (!ref) return;
+    ACTUAL_TABLE_IDS.forEach(function(id){
+      var table = document.getElementById(id);
+      if (!table) return;
+      var head = table.querySelector('thead tr');
+      for (var o = 0; o < PLAN_DAY_COUNT; o++) {
+        var d = dayAt(ref, o);
+        var on = isActualDay(d);
+        var th = head && head.cells[3 + o];
+        if (th) {
+          if (on) { th.setAttribute('data-actual-mark', ACTUAL_MARK); th.title = (d.getMonth() + 1) + '/' + d.getDate() + 'は実績'; }
+          else { th.removeAttribute('data-actual-mark'); th.removeAttribute('title'); }
+        }
+        Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function(tr){
+          var td = tr.querySelectorAll('td')[2 + o];
+          if (td) td.classList.toggle('act-day', on);
+        });
+      }
+    });
+  }
+  window.__markActualColumns = function(){ markActualColumns(refDateOfInput()); };
+
+  // 表の行を名前で引く（M・L・秀・優・2L・内訳2L・内訳3L・袋・合計）。3拠点の内訳の行は除く
+  function rowsByLabel(table){
+    var out = {};
+    if (!table) return out;
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function(tr){
+      if (tr.hasAttribute('data-site-breakdown')) return;
+      var label = tr.getAttribute('data-row-label');
+      if (!label) {
+        var th = tr.querySelector('th');
+        var m = (th ? th.textContent.trim() : '').match(/^(合計|2L|秀|優|袋|M|L)/);
+        label = m ? m[1] : '';
+      }
+      if (label && !out[label]) out[label] = tr;
+    });
+    return out;
+  }
+  function tdOf(tr, idx){ return tr ? tr.querySelectorAll('td')[idx] || null : null; }
+  // 上のパネルのマスの文字と色（0の薄い色・在庫予測のプラス/マイナス・薄い文字）を写す
+  function copyCell(src, dst){
+    if (!dst) return;
+    dst.textContent = src ? src.textContent : STOCK_DASH;
+    ACTUAL_VALUE_CLASSES.forEach(function(c){ dst.classList.toggle(c, !!src && src.classList.contains(c)); });
+  }
+  function setActualCell(td, v){
+    if (!td) return;
+    td.textContent = fmtStockNumber(v === undefined ? null : v);
+    ACTUAL_VALUE_CLASSES.forEach(function(c){ td.classList.remove(c); });
+    applyZeroClass(td, v);
+  }
+  // 上の表（srcId）の全部のマスを、予定＋実績の表（dstId）の同じ行・同じ列に写す
+  function copyWholeTable(srcId, dstId){
+    var src = rowsByLabel(document.getElementById(srcId));
+    var dst = rowsByLabel(document.getElementById(dstId));
+    Object.keys(dst).forEach(function(label){
+      var tds = dst[label].querySelectorAll('td');
+      for (var i = 0; i < tds.length; i++) copyCell(tdOf(src[label], i), tds[i]);
+    });
+  }
+  function setActualNote(id, text){
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function round2(v){ return Math.round(v * 100) / 100; }
+  function round1(v){ return Math.round(v * 10) / 10; }
+
+  /* ----- 出荷の実績（販売抽出シート(商品別)の「いなべ_実績」などのタブ） ----- */
+  // 実績タブの重量の1行を、どのサイズにどれだけ入れるか：[{ key, share }]（key＝M・L・2L・sub2L・sub3L・袋）。
+  // 今の秀・優の出荷予定（sumGradeShipmentFromRaw）と同じく、サイズが2つの品目は半分ずつにする：
+  //  ・等級が袋①・袋②の行は袋（サイズの列が「L」などでも袋）
+  //  ・サイズ：M→M、S→M、L→L、2L→2L（内訳は2L）、3L→2L（内訳は3L）、袋→袋。「L・M」はLとMに半分ずつ、
+  //    「2L・3L」は2Lに全部（内訳の2L・3Lに半分ずつ）
+  //  ・サイズが空欄・分からない文字の行はどこにも入れない（[]）
+  function splitShipActualRow(gradeText, sizeText){
+    var grade = String(gradeText == null ? '' : gradeText).trim();
+    if (grade === '袋①' || grade === '袋②') return [{ key: '袋', share: 1 }];
+    var size = String(sizeText == null ? '' : sizeText).normalize('NFKC').trim();
+    var tokens = size.split(/[・\/*]/).map(function(t){ return t.trim(); }).filter(Boolean);
+    if (!tokens.length) return [];
+    var share = 1 / tokens.length;
+    var out = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var tk = tokens[i];
+      if (tk === 'M' || tk === 'S') out.push({ key: 'M', share: share });
+      else if (tk === 'L') out.push({ key: 'L', share: share });
+      else if (tk === '2L' || tk === '3L') { out.push({ key: '2L', share: share }); out.push({ key: tk === '2L' ? 'sub2L' : 'sub3L', share: share }); }
+      else if (tk === '袋') out.push({ key: '袋', share: share });
+      else return [];
+    }
+    return out;
+  }
+  // 実績タブ（json）の colIdx 列（その日）の出荷の実績。{ M, L, 2L, sub2L, sub3L, 袋, 秀, 優, unknown }。
+  // そのサイズに入る行が全部空欄なら null（「－」）。秀・優は今の秀・優の出荷予定と同じ決まり
+  // （等級が秀・優で、サイズに「L」を含む行。「L」だけなら全部、ほかのサイズと混ざっていれば半分）
+  function computeShipActualDay(json, colIdx){
+    var keys = ['M', 'L', '2L', 'sub2L', 'sub3L', '袋', '秀', '優'];
+    var sum = {}, any = {};
+    keys.forEach(function(k){ sum[k] = 0; any[k] = false; });
+    var unknown = [];
+    var rows = (json && json.table && json.table.rows) || [];
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i] && rows[i].c;
+      if (!c || !c[1] || c[1].v !== '重量') continue;
+      var v = readCellNumber(json, i, colIdx);
+      if (v === null) continue;
+      var grade = c[4] && c[4].v;
+      var sizeVal = c[5] && c[5].v;
+      var parts = splitShipActualRow(grade, sizeVal);
+      if (!parts.length) unknown.push(String((c[3] && c[3].v) || '').trim() || ('行' + (i + 1)));
+      parts.forEach(function(pt){ sum[pt.key] += v * pt.share; any[pt.key] = true; });
+      if ((grade === '秀' || grade === '優') && hasLToken(sizeVal)) {
+        sum[grade] += v * ((String(sizeVal).trim() === 'L') ? 1 : 0.5);
+        any[grade] = true;
+      }
+    }
+    var out = { unknown: unknown };
+    keys.forEach(function(k){ out[k] = any[k] ? round2(sum[k]) : null; });
+    return out;
+  }
+  // 実績の日（dates）ごとの出荷の実績。読めない日・列が無い日は null
+  async function fetchShipActualDays(siteCfg, dates){
+    var json = await fetchCsvSheet(SALES_RAW_SHEET_ID, siteCfg.actualGid);
+    return dates.map(function(d){
+      var colIdx = findDateColIndex(json, d);
+      return colIdx < 0 ? null : computeShipActualDay(json, colIdx);
+    });
+  }
+
+  /* ----- 収穫の実績（収穫管理表の「収獲目標値」タブ。14日平均と同じファイル） ----- */
+  function monthKeyOf(d){ return d.getFullYear() * 12 + d.getMonth(); }
+  // 収穫管理表（json）の日付の行のうち、今日までで M・L・2L・袋 の合計が0より大きい最後の日（無ければ null）
+  function lastHarvestFilledDay(json){
+    var rows = (json && json.table && json.table.rows) || [];
+    var cols = findHarvestSizeCols(json);
+    var last = null;
+    for (var i = 1; i < rows.length; i++) {
+      var c = rows[i] && rows[i].c;
+      if (!c) continue;
+      var d = gvizCellToDate(c[0]);
+      if (!d || d.getTime() > ACTUAL_TODAY.getTime()) continue;
+      var total = 0;
+      ['M', 'L', '2L', '袋'].forEach(function(size){ var v = sumHarvestCols(json, i, cols[size]); if (v !== null) total += v; });
+      if (total > 0 && (!last || d.getTime() > last.getTime())) last = d;
+    }
+    return last;
+  }
+  // 実績の日（dates）ごとの収穫の実績 { values:[{M,L,2L,袋}|null], lastFilled }。
+  // 拠点の「最後に数字が入っている日」（lastFilled）より後の日は、呼び出し側で「－」にする。
+  // lastFilled は今日の月からさかのぼって探す（実績の日の一番古い月まで）
+  async function fetchHarvestActualDays(siteCfg, dates){
+    var urlJson = await fetchCsvSheet(DB_SHARE_SHEET_ID, HARVEST_URL_SHEET_GID);
+    var rows = (urlJson.table && urlJson.table.rows) || [];
+    var headerRow = (rows[0] && rows[0].c) || [];
+    var siteCol = -1;
+    for (var h = 1; h < headerRow.length; h++) {
+      if (headerRow[h] && String(headerRow[h].v).trim() === siteCfg.harvestUrlColumn) { siteCol = h; break; }
+    }
+    function sourceOfMonth(key){
+      if (siteCol < 0) return null;
+      for (var i = 1; i < rows.length; i++) {
+        var c = rows[i] && rows[i].c;
+        if (!c) continue;
+        var md = gvizCellToDate(c[0]);
+        if (!md || monthKeyOf(md) !== key) continue;
+        var url = c[siteCol] && c[siteCol].v;
+        if (!url) return null;
+        var m = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
+        if (!m) return null;
+        var gidMatch = String(url).match(/gid=(\d+)/);
+        return { id: m[1], gid: gidMatch ? gidMatch[1] : HARVEST_TARGET_GID };
+      }
+      return null;
+    }
+    var sheets = {};
+    function loadMonth(key){
+      if (!(key in sheets)) {
+        var src = sourceOfMonth(key);
+        sheets[key] = src ? fetchCsvSheet(src.id, src.gid).then(function(json){ return { json: json, cols: findHarvestSizeCols(json) }; }).catch(function(){ return null; }) : Promise.resolve(null);
+      }
+      return sheets[key];
+    }
+    var dateMonths = {};
+    dates.forEach(function(d){ dateMonths[monthKeyOf(d)] = true; });
+    var oldest = Math.min.apply(null, dates.map(monthKeyOf));
+    var lastFilled = null;
+    for (var key = monthKeyOf(ACTUAL_TODAY); key >= oldest; key--) {
+      if (lastFilled && !dateMonths[key]) continue; // 最後の日が分かったら、あとは実績の日の月だけ読む
+      var sheet = await loadMonth(key);
+      if (!lastFilled && sheet) lastFilled = lastHarvestFilledDay(sheet.json);
+    }
+    var values = [];
+    for (var k = 0; k < dates.length; k++) {
+      var sh = await loadMonth(monthKeyOf(dates[k]));
+      var rowIdx = sh ? findRowIndexByDate(sh.json, dates[k]) : -1;
+      if (rowIdx < 0) { values.push(null); continue; }
+      var v = {};
+      ['M', 'L', '2L', '袋'].forEach(function(size){ v[size] = sumHarvestCols(sh.json, rowIdx, sh.cols[size]); });
+      values.push(v);
+    }
+    return { values: values, lastFilled: lastFilled };
+  }
+
+  /* ----- 在庫の実績（椎茸在庫ファイルのその日の列。基準日の前日の読み方と同じ） ----- */
+  // 実績の日（dates）ごとのサイズ別の在庫（製品在庫＋生在庫。空欄・0は0）。{M,L,2L,袋} か、読めない・列が無い日は null
+  async function fetchStockActualDays(site, siteCfg, dates){
+    var files = {}, masters = {};
+    var out = [];
+    for (var k = 0; k < dates.length; k++) {
+      var d = dates[k];
+      var info = await resolveStockSheetInfo(site, d);
+      if (!info) { out.push(null); continue; }
+      var fkey = info.sheetId + '|' + info.gid;
+      if (!files[fkey]) files[fkey] = fetchCsvSheet(info.sheetId, info.gid).then(function(json){ return { json: json, rows: {} }; });
+      var file = await files[fkey];
+      var json = file.json;
+      var colIdx = findDateColIndex(json, d);
+      if (colIdx < 0) { out.push(null); continue; }
+      var nantan = null;
+      if (siteCfg.masterGid) {
+        if (!masters[info.sheetId]) masters[info.sheetId] = fetchCsvSheet(info.sheetId, siteCfg.masterGid);
+        nantan = computeNantanProductStock(json, await masters[info.sheetId], colIdx);
+      }
+      var v = {};
+      ['M', 'L', '2L', '袋'].forEach(function(size){
+        var labels = STOCK_ROW_LABELS[size];
+        if (!(labels.raw in file.rows)) file.rows[labels.raw] = findRowIndexByLabel(json, labels.raw);
+        if (!(labels.product in file.rows)) file.rows[labels.product] = findRowIndexByLabel(json, labels.product);
+        var raw = readCellNumber(json, file.rows[labels.raw], colIdx);
+        var product = siteCfg.masterGid ? (nantan ? nantan.sizes[size] : null) : readCellNumber(json, file.rows[labels.product], colIdx);
+        v[size] = round1((product || 0) + (raw || 0));
+      });
+      out.push(v);
+    }
+    return out;
+  }
+
+  // 在庫の予定の列（今日から）の積み上げ。start＝{M,L,2L,袋,秀,優}（今日の前の日の在庫。null は「－」）、
+  // harvest[size][o]・shipment[size][o]＝上のパネルの表示文字（「－」・空欄は0）。from〜to の列を計算して { size: [値] } を返す
+  // （在庫予測と同じく、毎日小数1桁に丸めて次の日に使う）
+  function computeStockPlanSeries(start, harvest, shipment, from, to){
+    var out = {};
+    Object.keys(start).forEach(function(size){
+      var prev = start[size];
+      out[size] = [];
+      for (var o = from; o < to; o++) {
+        if (prev === null || prev === undefined) { out[size].push(null); continue; }
+        var h = parseFloat(String(harvest[size][o] || '').replace(/,/g, ''));
+        var s = parseFloat(String(shipment[size][o] || '').replace(/,/g, ''));
+        var v = round1(prev + (isNaN(h) ? 0 : h) - (isNaN(s) ? 0 : s));
+        out[size].push(v);
+        prev = v;
+      }
+    });
+    return out;
+  }
+
+  // 3つの表を描き直す。opts.harvestOnly：実績日を変えたとき（出荷は実績日に関係しないので読み直さない）
+  var lastShipActual = null; // { key: 拠点|基準日|今日, days: [...] }
+  window.updateActualPanels = async function(opts){
+    if (window.__isThreeSitesView && window.__isThreeSitesView()) return; // 3拠点の画面（拠点ごとの画面の数字を足して出す）
+    if (!isPlanActualOpen() && !isEmbedded3Sites()) return;
+    var myToken = ++actualRequestToken;
+    function isStale(){ return myToken !== actualRequestToken; }
+    var ref = refDateOfInput();
+    if (!ref) return;
+    var site = activeSite();
+    var siteCfg = SITE_DATA[site];
+    markActualColumns(ref);
+    var t1 = document.getElementById('table1actual'), t2 = document.getElementById('table2actual'), t3 = document.getElementById('table3actual');
+    // まず上のパネルの数字をそのまま写す（予定の列・左の列。実績の列は下で書き換える）
+    copyWholeTable('table1', 'table1actual');
+    copyWholeTable('table2', 'table2actual');
+    copyWholeTable('table3', 'table3actual');
+    var actualOffsets = [], dates = [];
+    for (var o = 0; o < PLAN_DAY_COUNT; o++) {
+      var d = dayAt(ref, o);
+      if (isActualDay(d)) { actualOffsets.push(o); dates.push(d); }
+    }
+    ['table1actualNote', 'table2actualNote', 'table3actualNote'].forEach(function(id){ setActualNote(id, ''); });
+    var r1 = rowsByLabel(t1), r2 = rowsByLabel(t2), r3 = rowsByLabel(t3);
+    function dashActual(rows){
+      Object.keys(rows).forEach(function(label){ actualOffsets.forEach(function(o){ setActualCell(tdOf(rows[label], 2 + o), null); }); });
+    }
+    if (!siteCfg) { dashActual(r1); dashActual(r2); dashActual(r3); return; }
+    if (!actualOffsets.length) return; // 基準日が今日・明日：全部予定（上のパネルと同じ）
+    dashActual(r1); dashActual(r2); dashActual(r3);
+    var actualCols = actualOffsets.map(function(o){ return 2 + o; });
+    var shipKey = site + '|' + ref.getTime() + '|' + ACTUAL_TODAY.getTime();
+    var shipPromise = (opts && opts.harvestOnly && lastShipActual && lastShipActual.key === shipKey)
+      ? Promise.resolve(lastShipActual.days)
+      : fetchShipActualDays(siteCfg, dates);
+    var results = await Promise.all([
+      shipPromise.catch(function(e){ console.error('[予定＋実績 出荷] 取得エラー:', e); return null; }),
+      fetchHarvestActualDays(siteCfg, dates).catch(function(e){ console.error('[予定＋実績 収穫] 取得エラー:', e); return null; }),
+      fetchStockActualDays(site, siteCfg, dates).catch(function(e){ console.error('[予定＋実績 在庫] 取得エラー:', e); return null; }),
+    ]);
+    if (isStale()) return;
+    var ship = results[0], harvest = results[1], stock = results[2];
+
+    // 出荷
+    if (ship) lastShipActual = { key: shipKey, days: ship };
+    else setActualNote('table1actualNote', '出荷の実績を読めませんでした');
+    var unknown = [];
+    actualOffsets.forEach(function(o, k){
+      var day = ship ? ship[k] : null;
+      if (day && day.unknown.length) unknown = unknown.concat(day.unknown);
+      [['M', 'M'], ['L', 'L'], ['秀', '秀'], ['優', '優'], ['2L', '2L'], ['内訳2L', 'sub2L'], ['内訳3L', 'sub3L'], ['袋', '袋']].forEach(function(p){
+        setActualCell(tdOf(r1[p[0]], 2 + o), day ? day[p[1]] : null);
+      });
+    });
+    if (unknown.length) console.warn('[予定＋実績 出荷] サイズが分からないため数えなかった品目:', unknown);
+    recomputeTotalRow(t1, actualCols);
+
+    // 収穫（秀・優は収穫時点で分けていないので「－」）
+    if (!harvest) setActualNote('table2actualNote', '収穫の実績を読めませんでした');
+    actualOffsets.forEach(function(o, k){
+      var d = dates[k];
+      var v = (harvest && harvest.lastFilled && d.getTime() <= harvest.lastFilled.getTime()) ? harvest.values[k] : null;
+      ['M', 'L', '2L', '袋'].forEach(function(size){ setActualCell(tdOf(r2[size], 2 + o), v ? v[size] : null); });
+      ['秀', '優'].forEach(function(g){ setActualCell(tdOf(r2[g], 2 + o), null); });
+    });
+    recomputeTotalRow(t2, actualCols);
+    if (r2['合計']) actualCols.forEach(function(c){
+      var td = tdOf(r2['合計'], c);
+      if (td) td.textContent = td.textContent.replace(/,/g, ''); // 収穫予測の合計の行と同じく桁区切りなし
+    });
+
+    // 在庫
+    if (!stock) setActualNote('table3actualNote', '在庫の実績を読めませんでした');
+    // 秀・優：在庫予測の在庫実績と同じく、Lに「収穫_秀優比率」の在庫予測の比率（見出しの「秀_NN」）を掛ける。南丹は「－」
+    var gradeRatio = {};
+    ['秀', '優'].forEach(function(g){
+      var el = document.querySelector('[data-stock-forecast-grade-label="' + g + '"]');
+      var m = el ? el.textContent.trim().match(/_(-?[\d.]+)$/) : null;
+      gradeRatio[g] = m ? parseFloat(m[1]) / 100 : null;
+    });
+    var stockByOffset = {};
+    actualOffsets.forEach(function(o, k){
+      var v = stock ? stock[k] : null;
+      stockByOffset[o] = v;
+      ['M', 'L', '2L', '袋'].forEach(function(size){ setActualCell(tdOf(r3[size], 2 + o), v ? v[size] : null); });
+      ['秀', '優'].forEach(function(g){
+        setActualCell(tdOf(r3[g], 2 + o), (v && gradeRatio[g] !== null) ? round1(v['L'] * gradeRatio[g]) : null);
+      });
+    });
+    // 予定の列（今日から）：昨日の在庫の実績の合計（0なら0）を、左の在庫比率（在庫実績の数字の割合）でサイズに分けて始める
+    var firstPlan = actualOffsets[actualOffsets.length - 1] + 1;
+    if (firstPlan < PLAN_DAY_COUNT) {
+      var y = stockByOffset[firstPlan - 1];
+      var yTotal = y ? y['M'] + y['L'] + y['2L'] + y['袋'] : null;
+      var base = {}, baseTotal = 0;
+      ['M', 'L', '2L', '袋'].forEach(function(size){
+        var t = (tdOf(r3[size], 0) || {}).textContent;
+        var n = parseFloat(String(t || '').replace(/,/g, ''));
+        base[size] = isNaN(n) ? 0 : n;
+        baseTotal += base[size];
+      });
+      var start = {};
+      ['M', 'L', '2L', '袋'].forEach(function(size){
+        if (yTotal === null) start[size] = null;
+        else if (yTotal === 0) start[size] = 0;
+        else start[size] = baseTotal > 0 ? yTotal * base[size] / baseTotal : null;
+      });
+      ['秀', '優'].forEach(function(g){ start[g] = (start['L'] !== null && gradeRatio[g] !== null) ? start['L'] * gradeRatio[g] : null; });
+      var harvestTexts = {}, shipTexts = {};
+      Object.keys(start).forEach(function(size){
+        harvestTexts[size] = []; shipTexts[size] = [];
+        for (var o2 = 0; o2 < PLAN_DAY_COUNT; o2++) {
+          var hc = document.querySelector('[data-harvest="' + size + '"][data-harvest-offset="' + o2 + '"]');
+          var sc = document.querySelector('[data-shipment="' + size + '"][data-shipment-offset="' + o2 + '"]');
+          harvestTexts[size].push(hc ? hc.textContent.trim() : '');
+          shipTexts[size].push(sc ? sc.textContent.trim() : '');
+        }
+      });
+      var series = computeStockPlanSeries(start, harvestTexts, shipTexts, firstPlan, PLAN_DAY_COUNT);
+      Object.keys(series).forEach(function(size){
+        series[size].forEach(function(v, k){
+          var o3 = firstPlan + k;
+          var td = tdOf(r3[size], 2 + o3);
+          if (!td) return;
+          td.textContent = v === null ? STOCK_DASH : v.toFixed(1);
+          td.classList.remove('zero');
+          window.ShipmentStockFaint.applyCell(td, v, window.ShipmentStockFaint.isNoHarvest(harvestTexts[size][o3], v));
+        });
+      });
+    }
+    var allDayCols = [];
+    for (var c = 2; c < PLAN_DAY_COUNT + 2; c++) allDayCols.push(c);
+    recomputeTotalRow(t3, allDayCols);
+    window.ShipmentStockFaint.applyTotalRow(t3, 2, PLAN_DAY_COUNT);
+    // 実績の列の合計は、在庫予測のプラス/マイナスの色を付けない（在庫そのもの）
+    if (r3['合計']) actualCols.forEach(function(c){
+      var td = tdOf(r3['合計'], c);
+      if (td) { td.classList.remove('pos', 'neg', 'no-harvest'); applyZeroClass(td, parseTotalCellNumber(td.textContent)); }
+    });
+  };
+
+  // 「予定＋実績」のボタンで開いたとき：拠点の画面なら計算する（3拠点の画面は見えない枠でいつも計算しているので、そのまま出る）。
+  // 開いた表を、ほかの表と同じ横の位置にそろえ、数字の幅を測り直す
+  window.__onPlanViewChange = function(view){
+    if (view !== 'actual') return;
+    if (window.__test && window.__test.setSharedScrollLeft) window.__test.setSharedScrollLeft(window.__test.getSharedScrollLeft());
+    if (window.ShipmentFitNumbers) window.ShipmentFitNumbers.schedule();
+    if (window.__isThreeSitesView && window.__isThreeSitesView()) return;
+    markActualColumns(refDateOfInput());
+    return window.updateActualPanels();
+  };
+
+  window.__test = window.__test || {};
+  Object.assign(window.__test, {
+    splitShipActualRow: splitShipActualRow,
+    computeShipActualDay: computeShipActualDay,
+    lastHarvestFilledDay: lastHarvestFilledDay,
+    computeStockPlanSeries: computeStockPlanSeries,
+  });
+
   // 実績日（harvestRefDateInput）・基準日（refDateInput）の両方の現在値を読んで
   // updateHarvestForecastを呼び出す共通ヘルパー。どちらのピッカーが変更された
   // 場合でも、常に両方の最新値を渡して呼び出すことで同期を保つ
@@ -3281,6 +3889,8 @@ window.ShipmentStockFaint = {
 
   function render(){
     var ref = fromISO(input.value);
+    // 予定＋実績のパネルの見出しの「実績」の印（今日より前の日）。3拠点の画面でも付ける
+    if (typeof window.__markActualColumns === 'function') window.__markActualColumns();
     dcols.forEach(function(cell){
       var offset = parseInt(cell.getAttribute('data-offset'), 10);
       cell.textContent = fmt(addDays(ref, offset));
@@ -3316,6 +3926,11 @@ window.ShipmentStockFaint = {
       if (typeof updateHarvestStockDetail === 'function') return updateHarvestStockDetail();
     }).catch(function(err){
       console.error('[詳細] 更新でエラーが発生しました:', err);
+    }).then(function(){
+      // 予定＋実績のパネル（上のパネルの数字を使うので、最後に計算する）。開いていないときは何もしない
+      if (typeof updateActualPanels === 'function') return updateActualPanels();
+    }).catch(function(err){
+      console.error('[予定＋実績] 更新でエラーが発生しました:', err);
     });
     window.__shipmentPlanLastRender = done;
     return done;
@@ -4315,7 +4930,11 @@ window.ShipmentStockFaint = {
   function afterHarvestRefChange(){
     var p = (typeof triggerHarvestForecastUpdate === 'function') ? triggerHarvestForecastUpdate() : Promise.resolve();
     Promise.resolve(p).finally(function(){
-      if (typeof updateHarvestStockDetail === 'function') updateHarvestStockDetail();
+      var d = (typeof updateHarvestStockDetail === 'function') ? updateHarvestStockDetail() : null;
+      // 予定＋実績のパネル：収穫の左の列（14日平均・比率）と在庫の予定の列が実績日で変わるので出し直す（出荷は読み直さない）
+      Promise.resolve(d).catch(function(){}).then(function(){
+        if (typeof updateActualPanels === 'function') return updateActualPanels({ harvestOnly: true });
+      }).catch(function(err){ console.error('[予定＋実績] 更新でエラーが発生しました:', err); });
     });
   }
   ['harvestPrevDay', 'harvestNextDay', 'harvestPrevMonth', 'harvestNextMonth', 'harvestTodayBtn'].forEach(function(id){
@@ -4363,8 +4982,8 @@ window.ShipmentStockFaint = {
 // （各セルの表示文字列を読むだけ）。
 (function(){
   var DASH = '－';
-  // 選べる表：在庫・出荷予定・収穫予測・在庫予測と、収穫予測・在庫予測の「詳細」
-  var SELECTABLE_TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  // 選べる表：在庫・出荷予定・収穫予測・在庫予測と、収穫予測・在庫予測の「詳細」、予定＋実績のパネル（出荷・収穫・在庫）
+  var SELECTABLE_TABLE_IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail', 'table1actual', 'table2actual', 'table3actual'];
   var SIZE_ROWS = ['M', 'L', '秀', '優', '2L', '内訳2L', '内訳3L', '袋'];
 
   // 選べるセル：上の表のtbodyの<td>（数字のセル）。見出し（thead・行頭のサイズ名<th>）と、
@@ -4840,15 +5459,16 @@ window.ShipmentStockFaint = {
   var SITE_TIMEOUT_MS = 120000; // 拠点ごとの画面がこの時間内に描き終わらなければ「読めなかった」とする
   var NOT_EDITABLE_NOTE = '3拠点の画面では入力できません。入力は拠点を選んでから';
   // パネルごとの表（最初が、その拠点を読めたかを見る表）と、見出しの注意の場所
+  // 予定＋実績のパネル（table1actual・table2actual・table3actual）も、上のパネルと同じパネルの番号で一緒に出し直す
   var PANELS = {
-    1: { tables: ['table1'], notes: ['table1SiteNote', 'table1ShipmentNote'] },
-    2: { tables: ['table2', 'table2detail'], notes: ['table2SiteNote'] },
-    3: { tables: ['table3', 'table3detail'], notes: ['table3SiteNote'] },
+    1: { tables: ['table1', 'table1actual'], notes: ['table1SiteNote', 'table1ShipmentNote', 'table1actualNote'] },
+    2: { tables: ['table2', 'table2detail', 'table2actual'], notes: ['table2SiteNote', 'table2actualNote'] },
+    3: { tables: ['table3', 'table3detail', 'table3actual'], notes: ['table3SiteNote', 'table3actualNote'] },
   };
-  var TABLE_PANEL = { table1: 1, table2: 2, table2detail: 2, table3: 3, table3detail: 3 };
-  var ALL_TABLES = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
+  var TABLE_PANEL = { table1: 1, table2: 2, table2detail: 2, table3: 3, table3detail: 3, table1actual: 1, table2actual: 2, table3actual: 3 };
+  var ALL_TABLES = ['table1', 'table2', 'table2detail', 'table3', 'table3detail', 'table1actual', 'table2actual', 'table3actual'];
   // 内訳の行に写すマスの class（見た目の色・固定の列だけ。data-… は写さない）
-  var KEEP_CLASSES = ['sticky-1', 'today-col', 'fix-col-2', 'fix-col-3', 'actual-col', 'ratio-col'];
+  var KEEP_CLASSES = ['sticky-1', 'today-col', 'fix-col-2', 'fix-col-3', 'actual-col', 'ratio-col', 'act-day'];
   var VALUE_CLASSES = ['zero', 'pos', 'neg', 'no-harvest', 'harvest-manual'];
 
   var token = 0;
@@ -4997,7 +5617,7 @@ window.ShipmentStockFaint = {
         };
       });
     });
-    ['table1SiteNote', 'table1ShipmentNote', 'table2SiteNote', 'table3SiteNote', 'harvestDetailSaveStatus'].forEach(function(id){
+    ['table1SiteNote', 'table1ShipmentNote', 'table2SiteNote', 'table3SiteNote', 'harvestDetailSaveStatus', 'table1actualNote', 'table2actualNote', 'table3actualNote'].forEach(function(id){
       var el = doc.getElementById(id);
       out.notes[id] = (el && !el.hidden) ? el.textContent.trim() : '';
     });
@@ -5224,7 +5844,9 @@ window.ShipmentStockFaint = {
             if (row && parseNum(row.cells[c] && row.cells[c].text) !== null) summed.push(r.site);
             else if (missingUsual(bySite[r.site], i, c, isLeftCol(td), dayCols)) missing.push(r.site);
           });
-          if (missing.length) setPartialMark(td, summed, missing);
+          // 予定＋実績の出荷の実績の列：出荷の無い日（休み）の「－」は0として足す（薄くしない）
+          var shipHoliday = id === 'table1actual' && td.classList.contains('act-day');
+          if (missing.length && !shipHoliday) setPartialMark(td, summed, missing);
         }
         if (c === 0) actualSum[i] = v;
       });
@@ -5343,7 +5965,8 @@ window.ShipmentStockFaint = {
       if (!old || !old.ok) return r;
       var snap = { tables: {}, notes: {}, heads: {}, gradeLabels: {} };
       var src = r.ok ? r.snap : null;
-      ALL_TABLES.forEach(function(id){ snap.tables[id] = id === 'table1' ? old.snap.tables[id] : (src ? src.tables[id] : []); });
+      // 在庫・出荷予定と出荷（予定＋実績）（パネル1）は前の結果のまま
+      ALL_TABLES.forEach(function(id){ snap.tables[id] = TABLE_PANEL[id] === 1 ? old.snap.tables[id] : (src ? src.tables[id] : []); });
       Object.keys(old.snap.notes).forEach(function(k){
         snap.notes[k] = PANELS[1].notes.indexOf(k) >= 0 ? old.snap.notes[k] : (src ? src.notes[k] : '');
       });
@@ -5521,7 +6144,7 @@ window.ShipmentStockFaint = {
       var t = document.getElementById(id);
       if (t) t.classList.remove('hide-site-breakdown');
     });
-    ['table1SiteNote', 'table1ShipmentNote', 'table2SiteNote', 'table3SiteNote'].forEach(function(id){ setNote(id, ''); });
+    ['table1SiteNote', 'table1ShipmentNote', 'table2SiteNote', 'table3SiteNote', 'table1actualNote', 'table2actualNote', 'table3actualNote'].forEach(function(id){ setNote(id, ''); });
     document.querySelectorAll('#table2detail input').forEach(function(input){
       input.value = '';
       input.classList.remove('harvest-manual');
