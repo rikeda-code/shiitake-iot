@@ -4,13 +4,13 @@
 // 「今日」＝2026-11-02、基準日＝2026-11-02。拠点の画面（いなべ）と3拠点の画面（サイズ別。?site=3拠点&view=size）で、5つの表（本体3つ・詳細2つ）を見る。
 // （3拠点の拠点別の並びの色は verify_shipment_plan_three_sites_by_site.js で見る）
 // 確かめること（行の種類ごとの背景色。左の固定の列＝サイズの見出し・在庫や実績・比率の列も同じ色）：
-//  ① 全体計（合計の行）：今のまま（在庫・出荷予定 #f3ead4／収穫予測 #f3e6c4／在庫予測 #dfeadd）
-//  ② サイズ計（M・L・2L・袋）：3拠点の画面（3拠点の合計の行）は #f8f1e2／#f8eed6／#e9f1e7。
-//     拠点の画面（いなべ）は、その色と白の中間の薄い色 #fcf8f1／#fcf7eb、在庫予測はもっと薄い #f8fbf7（文字の色・太さは変わらない）。3拠点からいなべに戻ると薄い色に戻る
+//  ① 全体計（合計の行）：在庫・出荷予定 #f6e9dd（オレンジ系。以前は黄色系の #f3ead4）／収穫予測 #f3e6c4／在庫予測 #dfeadd
+//  ② サイズ計（M・L・2L・袋）：3拠点の画面（3拠点の合計の行）は #faf0e8／#f8eed6／#e9f1e7。
+//     拠点の画面（いなべ）は、その色と白の中間の薄い色 #fdf8f4／#fcf7eb、在庫予測はもっと薄い #f8fbf7（文字の色・太さは変わらない）。3拠点からいなべに戻ると薄い色に戻る
 //  ③ 秀・優・2Lの内訳（2L・3L）の行（3拠点の画面では3拠点の合計の行）：3つのパネルとも同じ、少し濃いグレー #e8e8e2
 //  ③' 3拠点の画面の、秀・優・2Lの内訳の下の拠点の行：3つのパネルとも同じ、薄いグレー #f4f4f2
 //  ④ 拠点の行（サイズ計の下のいなべ・群馬・南丹）：白 #ffffff（拠点の見出し・左の2列・日の列も）
-//  ④' 全体計（合計の行）の下のいなべ・群馬・南丹（各拠点の合計。表の最後の3行）：拠点の画面の M・L・2L・袋 と同じ薄い色 #fcf8f1／#fcf7eb／#f8fbf7
+//  ④' 全体計（合計の行）の下のいなべ・群馬・南丹（各拠点の合計。表の最後の3行）：拠点の画面の M・L・2L・袋 と同じ薄い色 #fdf8f4／#fcf7eb／#f8fbf7
 //  ⑤ 基準日の列の強調・選んだセルの色（#bfe0fb が背景色より上に出る）・「2拠点」の薄い字・在庫予測のプラスの緑字・マイナスの赤字は変わらない
 // SHOT_DIR を指定すると、PC（1280px）とスマホ（390px）の幅の画面の写しをそこに保存する。
 // 実行：dashboard フォルダを 8812 番で配信してから
@@ -308,10 +308,11 @@ async function pressCopy(page) { await page.keyboard.press('Control+c'); await p
 const rgb = h => 'rgb(' + [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(', ') + ')';
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 const PANEL = { table1: 'sched', table2: 'harvest', table2detail: 'harvest', table3: 'stock', table3detail: 'stock' };
-const TOTAL = { sched: rgb('#f3ead4'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
-const SIZE = { sched: rgb('#f8f1e2'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
+// 在庫・出荷予定（sched）はオレンジ系（収穫予測の黄色系と見分けるため。以前は #f3ead4・#f8f1e2・#fcf8f1・#fbecc2）
+const TOTAL = { sched: rgb('#f6e9dd'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
+const SIZE = { sched: rgb('#faf0e8'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
 // 拠点の画面の M・L・2L・袋 の行：サイズ計の色と白の中間の薄い色
-const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f8fbf7') };
+const LIGHT = { sched: rgb('#fdf8f4'), harvest: rgb('#fcf7eb'), stock: rgb('#f8fbf7') };
 const GRAY = rgb('#f4f4f2');
 const SHUYU = rgb('#e8e8e2');   // 秀・優・2Lの内訳の行（拠点の画面・3拠点の合計の行）
 // 拠点の行（サイズ計・全体計の下）：白。th＝サイズの見出し、fix＝左の2列、td＝日の列、lastTd＝表の最後の行（合計の下の南丹）
@@ -322,7 +323,7 @@ const SITE_ROW = {
   stock:   { th: WHITE, fix: WHITE, td: WHITE, lastTd: WHITE },
 };
 const SELECTED = 'rgb(191, 224, 251)';
-const TODAY = { sched: rgb('#fbecc2'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
+const TODAY = { sched: rgb('#fdead9'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
 
 // 表の行ごとに、行の種類と、サイズの見出し・左の2列・基準日の列・日の列の背景色を読む
 async function readRows(page, id) {

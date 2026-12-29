@@ -8,7 +8,7 @@
 //     サイズ別⇄拠点別は読み直さない（拠点の画面を開き直さない）。読み込み中に切り替えても、読み終わったら選んだ並びで出る
 //  ② 拠点別の並び：3拠点の合計のまとまりの下に いなべ・群馬・南丹 のまとまり。行の見出しは「いなべ M」など。行の並びはどのまとまりも同じ
 //  ③ 拠点のまとまりの数字＝その拠点の画面の数字、3拠点の合計のまとまり＝サイズ別の3拠点の行（5つの表すべて）
-//  ④ 行の色（サイズの行はサイズ計の色と白の中間の薄い色 #fcf8f1／#fcf7eb（在庫予測はもっと薄い #f8fbf7）、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、
+//  ④ 行の色（サイズの行はサイズ計の色と白の中間の薄い色 #fdf8f4／#fcf7eb（在庫予測はもっと薄い #f8fbf7）、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、
 //     基準日の列・選んだセルの色が上、在庫予測の緑・赤の字はそのまま）、まとまりの間と表の一番下（拠点別・サイズ別とも）の太い線
 //  ⑤ さかのぼった印（見出しはサイズ別と同じ、拠点のまとまりはさかのぼった日のマスだけ、合計のまとまりには出さない）、
 //     薄い色（合計のまとまりだけ）、コピーに印が入らない、数字を小さくする処理がまとまりにも効く
@@ -313,24 +313,27 @@ async function pressCopy(page) { await page.keyboard.press('Control+c'); await p
 const rgb = h => 'rgb(' + [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(', ') + ')';
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 const PANEL = { table1: 'sched', table2: 'harvest', table2detail: 'harvest', table3: 'stock', table3detail: 'stock' };
-const TOTAL = { sched: rgb('#f3ead4'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
-const SIZE = { sched: rgb('#f8f1e2'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
+// 在庫・出荷予定（sched）はオレンジ系（収穫予測の黄色系と見分けるため。以前は #f3ead4・#f8f1e2・#fbf7ee・#fbecc2・#fcf8f1・太い線 #b9a27a）
+const TOTAL = { sched: rgb('#f6e9dd'), harvest: rgb('#f3e6c4'), stock: rgb('#dfeadd') };
+const SIZE = { sched: rgb('#faf0e8'), harvest: rgb('#f8eed6'), stock: rgb('#e9f1e7') };
 const GRAY = rgb('#f4f4f2');
 const SHUYU = rgb('#e8e8e2');   // 秀・優・2Lの内訳の行（拠点の画面・3拠点の合計の行）
 // 拠点の行（サイズ計・全体計の下）：今までの色（変えない）。th＝サイズの見出し、fix＝左の2列、td＝日の列
 const SITE_ROW = {
-  sched:   { th: rgb('#fbf7ee'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
+  sched:   { th: rgb('#fcf7f2'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
   harvest: { th: rgb('#fbf3e3'), fix: rgb('#fffdf8'), td: TRANSPARENT, lastTd: rgb('#fffdf8') },
   stock:   { th: rgb('#eef4ec'), fix: rgb('#f5f9f4'), td: rgb('#f5f9f4'), lastTd: rgb('#f5f9f4') },
 };
 const SELECTED = 'rgb(191, 224, 251)';
-const TODAY = { sched: rgb('#fbecc2'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
+const TODAY = { sched: rgb('#fdead9'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
 const WHITE = 'rgb(255, 255, 255)';
 // 拠点別の、拠点のまとまりのサイズの行：サイズ計の色と白の中間の薄い色（拠点の画面の M・L・2L・袋 と同じ）
-const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f8fbf7') };
+const LIGHT = { sched: rgb('#fdf8f4'), harvest: rgb('#fcf7eb'), stock: rgb('#f8fbf7') };
 // 在庫予測（本体・詳細）の拠点別の一番上（3拠点の合計のまとまり）の M・L・2L・袋：拠点のサイズの行より濃く、合計の行より薄い（サイズ別は #e9f1e7 のまま）
 const TOP_STOCK_SIZE = rgb('#f1f6ef');
 const THICK = { width: '2px', color: rgb('#b9a27a') };
+const THICK_SHIP = { width: '2px', color: rgb('#bfa085') }; // 在庫・出荷予定（table1・table1actual）の太い線
+const thickOf = id => /^table1/.test(id) ? THICK_SHIP : THICK;
 const ALL = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
 const ROWS1 = ['M', 'L', '秀', '優', '2L', '2L', '3L', '袋', '合計'];
 const ROWS2 = ['M', 'L', '秀', '優', '2L', '袋', '合計'];
@@ -506,9 +509,9 @@ async function main() {
   // 表の一番下の太い線：拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行。それより上の行には下の太い線は無い
   ALL.forEach(id => {
     [['拠点別', site0[id]], ['サイズ別', size0[id]]].forEach(([view, rows]) => {
-      const last = rows[rows.length - 1], thick = b => b === THICK.width + ' ' + THICK.color;
+      const last = rows[rows.length - 1], thick = b => b === thickOf(id).width + ' ' + thickOf(id).color;
       const lastName = view === '拠点別' ? '南丹 合計' : '南丹';
-      check(view + '：' + id + ' の一番下の行（' + last.th + '）の下にまとまりの間と同じ太い線（2px #b9a27a。見出し・左の列も）', last.th === lastName && last.borderBottom.every(thick) && rows.slice(0, -1).every(r => !r.borderBottom.some(thick)), [last.th, last.borderBottom.slice(0, 3)]);
+      check(view + '：' + id + ' の一番下の行（' + last.th + '）の下にまとまりの間と同じ太い線（2px #b9a27a、在庫・出荷予定は #bfa085。見出し・左の列も）', last.th === lastName && last.borderBottom.every(thick) && rows.slice(0, -1).every(r => !r.borderBottom.some(thick)), [last.th, last.borderBottom.slice(0, 3)]);
     });
   });
   {

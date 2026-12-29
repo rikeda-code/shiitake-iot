@@ -6,7 +6,7 @@
 //   3拠点のサイズ別では合計の行の下に線が無く、拠点別では拠点の合計の行の下に細い線と太い線が重なっていた。
 // 確かめること（画面の写しの色を、行の間ごとに縦に読む。左の固定の3列と日の列2つ）：
 //  ① どの行の間も「上の行の色 → 線 → 下の行の色」の3つだけ（白いすき間・線の抜けが無い）
-//  ② 線は細い線（#ece2c9・1px）。拠点別のまとまりの間（3拠点の合計の下・拠点の合計の下）だけ太い線（#b9a27a・2px）で、細い線は重ならない
+//  ② 線は細い線（#ece2c9・1px）。拠点別のまとまりの間（3拠点の合計の下・拠点の合計の下）だけ太い線（#b9a27a・2px。在庫・出荷予定は #bfa085）で、細い線は重ならない
 //  ③ 3拠点の表の一番下の行の下の太い線（2px）は残る
 //  ④ どの行の高さも整数の px（固定の列と日の列で丸め方がずれない）
 // 画面：3拠点の拠点別（?site=3拠点）・サイズ別（?site=3拠点&view=size）・いなべ・群馬・南丹
@@ -291,6 +291,8 @@ async function waitThreeSites(page, prevMs) {
 
 const IDS = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
 const THIN = '#ece2c9', THICK = '#b9a27a', PAPER = '#f7f2e7';
+// 在庫・出荷予定（table1・table1actual）の太い線はオレンジ系（収穫予測の黄色系と見分けるため）
+const THICK_SHIP = '#bfa085';
 
 // 見えている行の間ごとに、読む場所（左の固定の3列と日の列2つの、マスの左の端から1pxの所。入力欄にかからない）と、行の高さを集める。
 // 一番下の行の下は、パネルの角の丸みにかからないよう、左の端の列（サイズ）と右の端から16pxの中は読まない
@@ -328,14 +330,15 @@ async function sample(page, list) {
 }
 // 行の間が「上の行の色 → 線 → 下の行の色」になっているか。線の色・太さも見る
 function judge(p, cols) {
-  const want = p.thick ? [THICK, 2] : [THIN, 1];
+  const thickColor = /^table1/.test(p.id) ? THICK_SHIP : THICK;
+  const want = p.thick ? [thickColor, 2] : [THIN, 1];
   const bad = [];
   cols.forEach((runs, k) => {
-    const seq = runs.map(r => r[0] + (r[0] === THIN || r[0] === THICK ? '×' + r[1] : '')).join('>');
+    const seq = runs.map(r => r[0] + (r[0] === THIN || r[0] === thickColor ? '×' + r[1] : '')).join('>');
     if (p.last) {
       // 一番下の行の下：3拠点（内訳を出しているとき）は太い線 2px、拠点の画面・内訳を隠したときは線なし
       const line = runs.length >= 2 ? runs[1] : null;
-      const ok = p.wantBottom ? (runs.length >= 2 && line[0] === THICK && line[1] === 2) : !runs.some(r => r[0] === THIN || r[0] === THICK);
+      const ok = p.wantBottom ? (runs.length >= 2 && line[0] === thickColor && line[1] === 2) : !runs.some(r => r[0] === THIN || r[0] === thickColor);
       if (!ok) bad.push('x=' + p.xs[k] + ' y=' + p.y0 + '〜' + p.y1 + ' ' + seq);
       return;
     }
