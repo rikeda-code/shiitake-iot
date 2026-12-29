@@ -8,7 +8,7 @@
 //     サイズ別⇄拠点別は読み直さない（拠点の画面を開き直さない）。読み込み中に切り替えても、読み終わったら選んだ並びで出る
 //  ② 拠点別の並び：3拠点の合計のまとまりの下に いなべ・群馬・南丹 のまとまり。行の見出しは「いなべ M」など。行の並びはどのまとまりも同じ
 //  ③ 拠点のまとまりの数字＝その拠点の画面の数字、3拠点の合計のまとまり＝サイズ別の3拠点の行（5つの表すべて）
-//  ④ 行の色（サイズの行はサイズ計の色と白の中間の薄い色 #fcf8f1／#fcf7eb／#f4f8f3、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、
+//  ④ 行の色（サイズの行はサイズ計の色と白の中間の薄い色 #fcf8f1／#fcf7eb（在庫予測はもっと薄い #f8fbf7）、秀・優・2Lの内訳は #f4f4f2、拠点の合計はサイズ計の色、
 //     基準日の列・選んだセルの色が上、在庫予測の緑・赤の字はそのまま）、まとまりの間と表の一番下（拠点別・サイズ別とも）の太い線
 //  ⑤ さかのぼった印（見出しはサイズ別と同じ、拠点のまとまりはさかのぼった日のマスだけ、合計のまとまりには出さない）、
 //     薄い色（合計のまとまりだけ）、コピーに印が入らない、数字を小さくする処理がまとまりにも効く
@@ -327,7 +327,9 @@ const SELECTED = 'rgb(191, 224, 251)';
 const TODAY = { sched: rgb('#fbecc2'), harvest: rgb('#fbecc2'), stock: rgb('#e3ede2') };
 const WHITE = 'rgb(255, 255, 255)';
 // 拠点別の、拠点のまとまりのサイズの行：サイズ計の色と白の中間の薄い色（拠点の画面の M・L・2L・袋 と同じ）
-const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f4f8f3') };
+const LIGHT = { sched: rgb('#fcf8f1'), harvest: rgb('#fcf7eb'), stock: rgb('#f8fbf7') };
+// 在庫予測（本体・詳細）の拠点別の一番上（3拠点の合計のまとまり）の M・L・2L・袋：拠点のサイズの行より濃く、合計の行より薄い（サイズ別は #e9f1e7 のまま）
+const TOP_STOCK_SIZE = rgb('#f1f6ef');
 const THICK = { width: '2px', color: rgb('#b9a27a') };
 const ALL = ['table1', 'table2', 'table2detail', 'table3', 'table3detail'];
 const ROWS1 = ['M', 'L', '秀', '優', '2L', '2L', '3L', '袋', '合計'];
@@ -493,7 +495,13 @@ async function main() {
     check('拠点別：' + id + '（' + panel + '）の拠点のまとまりの色（サイズの行 サイズ計と白の中間の薄い色・秀・優・2Lの内訳 #f4f4f2・拠点の合計 サイズ計の色・基準日の列は基準日の色）（' + JSON.stringify(kinds) + '）',
       bad.length === 0 && kinds.total === 3 && kinds.grade === (id === 'table1' ? 12 : 6) && kinds.size === 12, bad.slice(0, 3));
     const top = site0[id].filter(r => !r.site), sz = size0[id].filter(r => !r.site);
-    check('拠点別：' + id + ' の3拠点の合計のまとまりの色＝サイズ別の3拠点の行の色', top.every((r, i) => r.bgTh === sz[i].bgTh && r.bgDay === sz[i].bgDay && r.bgFix === sz[i].bgFix && r.bgToday === sz[i].bgToday), top.map((r, i) => [r.th, r.bgDay, sz[i].bgDay]));
+    // 在庫予測（本体・詳細）の M・L・2L・袋 だけは、拠点別では #f1f6ef、サイズ別では #e9f1e7（サイズ計の色）。ほかの行・ほかの表はサイズ別と同じ色
+    const stockSize = r => panel === 'stock' && /(^| )size-row( |$)/.test(r.cls);
+    check('拠点別：' + id + ' の3拠点の合計のまとまりの色＝サイズ別の3拠点の行の色' + (panel === 'stock' ? '（M・L・2L・袋 だけは拠点別 #f1f6ef・サイズ別 #e9f1e7）' : ''),
+      top.length === sz.length && top.every((r, i) => stockSize(r)
+        ? (r.bgTh === TOP_STOCK_SIZE && r.bgDay === TOP_STOCK_SIZE && (r.bgFix === null || r.bgFix === TOP_STOCK_SIZE) && sz[i].bgTh === SIZE.stock && sz[i].bgDay === SIZE.stock && (sz[i].bgFix === null || sz[i].bgFix === SIZE.stock) && r.bgToday === TODAY.stock && sz[i].bgToday === TODAY.stock)
+        : (r.bgTh === sz[i].bgTh && r.bgDay === sz[i].bgDay && r.bgFix === sz[i].bgFix && r.bgToday === sz[i].bgToday))
+      && (panel !== 'stock' || top.filter(stockSize).length === 4), top.map((r, i) => [r.th, r.bgDay, sz[i].bgDay]));
   });
   // 表の一番下の太い線：拠点別は南丹の合計の行、サイズ別は合計の下の南丹の行。それより上の行には下の太い線は無い
   ALL.forEach(id => {
@@ -518,6 +526,19 @@ async function main() {
     const s = await p3.evaluate(r => { const td = document.getElementById('table1').tBodies[0].rows[r].cells[5]; return [getComputedStyle(td).backgroundColor, td.classList.contains('cell-selected')]; }, r);
     check('拠点別：拠点のまとまりのマスを選ぶと、選んだ色（#bfe0fb）が上に出る', s[1] && s[0] === SELECTED, s);
     await clearSel(p3);
+  }
+  {
+    // 在庫予測の新しい薄い色の行（一番上の3拠点の M：#f1f6ef、「群馬 L」：#f8fbf7）でも、選んだ色が上に出る。緑字・赤字の色は変わらない
+    for (const [label, site] of [['M', ''], ['L', '群馬']]) {
+      const r = await rowIndex(p3, 'table3', label, site);
+      await cellLoc(p3, 'table3', r, 5).scrollIntoViewIfNeeded();
+      const before = await p3.evaluate(r => { const td = document.getElementById('table3').tBodies[0].rows[r].cells[5]; return [getComputedStyle(td).backgroundColor, getComputedStyle(td).color, td.className]; }, r);
+      await cellLoc(p3, 'table3', r, 5).click();
+      const s = await p3.evaluate(r => { const td = document.getElementById('table3').tBodies[0].rows[r].cells[5]; return [getComputedStyle(td).backgroundColor, td.classList.contains('cell-selected'), getComputedStyle(td).color]; }, r);
+      const want = site ? LIGHT.stock : TOP_STOCK_SIZE;
+      check('拠点別：在庫予測の「' + (site ? site + ' ' : '') + label + '」の行（' + (site ? '#f8fbf7' : '#f1f6ef') + '）のマスを選ぶと選んだ色が上に出て、字の色は変わらない', before[0] === want && s[1] && s[0] === SELECTED && s[2] === before[1], [before, s]);
+      await clearSel(p3);
+    }
   }
 
   // ⑤ 印・薄い色・コピー・数字を小さくする

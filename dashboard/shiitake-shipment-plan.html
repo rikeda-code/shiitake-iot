@@ -358,7 +358,11 @@
      3拠点の画面（body.three-sites-view）では、同じ行が3拠点の合計の行なので、上のサイズ計の色のまま */
   body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:#fcf8f1; }
   body:not(.three-sites-view) .harvest tbody tr.size-row td, body:not(.three-sites-view) .harvest tbody tr.size-row th{ background:#fcf7eb; }
-  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f4f8f3; }
+  /* 在庫予測（緑系）は合計の行との差がはっきりするよう、ほかの表より白に近い #f8fbf7 */
+  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f8fbf7; }
+  /* 在庫予測：3拠点の拠点別の一番上（3拠点の合計のまとまり）の M・L・2L・袋 は、サマリの行なので、下の拠点のサイズの行（#f8fbf7）より濃く、
+     合計の行（#e9f1e7）より薄い #f1f6ef。拠点別のまとまりの行（.site-block-row）がある表だけ（サイズ別は #e9f1e7 のまま） */
+  body.three-sites-view .stock table:has(tbody tr.site-block-row) tbody tr.size-row td, body.three-sites-view .stock table:has(tbody tr.site-block-row) tbody tr.size-row th{ background:#f1f6ef; }
   /* 秀・優・2Lの内訳（2L・3L）の行（3拠点では合計の行。拠点の画面ではその行そのもの）は少し濃いグレー。
      3拠点の画面のその下の拠点の行（.grade-site-row）は薄いグレー */
   table tbody tr.grade-row td, table tbody tr.grade-row th{ background:#e8e8e2; }
@@ -370,7 +374,7 @@
   table tbody tr.site-block-row td, table tbody tr.site-block-row th{ background:#fff; font-weight:400; border-bottom:1px solid var(--line-soft); }
   .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:#fcf8f1; }
   .harvest tbody tr.site-block-row td, .harvest tbody tr.site-block-row th{ background:#fcf7eb; }
-  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f4f8f3; }
+  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f8fbf7; }
   table tbody tr.site-block-row th.sticky-1{ font-size:12px; font-weight:700; padding-left:5px; padding-right:2px; overflow:hidden; text-overflow:clip; }
   table tbody tr.site-block-row.grade-block-row td, table tbody tr.site-block-row.grade-block-row th{ background:#f4f4f2; }
   table tbody tr.site-block-row.grade-block-row th.sticky-1{ font-weight:500; color:var(--ink-soft); }
