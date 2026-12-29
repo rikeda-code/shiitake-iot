@@ -6,7 +6,8 @@
 // 確かめること：
 //  一番下に見えている行のどのマスも、同じ種類の行（行の印・合計かどうか・秀優などの行の名前が同じ）の同じ列・同じマスの印のマスと、
 //  字の太さ・字の色・背景が同じであること（基準日の列もほかの日の列も、左の列も）。とくに基準日の列の太さ。
-//  同じ印のマスが上に無いマス（上は緑字で一番下だけ赤字など）は、同じ種類の行の同じ列のマスと字の太さ・背景を比べる
+//  同じ印のマスが上に無いマス（上は緑字で一番下だけ赤字など）は、同じ種類の行の同じ列のマスと字の太さ・背景を比べる。
+//  3拠点のサイズ別の合計の行の下の いなべ・群馬・南丹 は薄い色の別の種類（いなべ・群馬 と 一番下の南丹 を比べる）
 // 画面：3拠点の拠点別（?site=3拠点）・サイズ別（?site=3拠点&view=size）・いなべ・群馬・南丹
 // 状態：そのまま／［秀優］で秀・優を隠す／［2L・3L］で2Lの内訳を隠す／両方を隠す／［内訳を隠す］（3拠点だけ）／出し直したあと
 // 実行：dashboard フォルダを 8812 番で配信してから
@@ -296,10 +297,14 @@ async function compareLast(page) {
     const rows = [...t.tBodies[0].rows].filter(tr => tr.getClientRects().length);
     const last = rows[rows.length - 1];
     const groups = {}, groups2 = {};
+    let afterTotal = false;
     rows.forEach(tr => {
       const th = tr.cells[0].textContent.trim();
+      if (tr.classList.contains('total-row')) afterTotal = true;
+      // 3拠点のサイズ別の、合計の行の下の いなべ・群馬・南丹（各拠点の合計）は薄い色なので、ほかの内訳の行（白）とは別の種類にする
+      const underTotal = afterTotal && tr.classList.contains('site-breakdown-row');
       const grade = tr.classList.contains('grade-row') || tr.classList.contains('grade-site-row') || tr.classList.contains('grade-block-row');
-      const kind = [...tr.classList].filter(k => k !== 'site-block-first').sort().join('.') + (/合計/.test(th) ? '#合計' : '') + (grade ? '#' + (tr.getAttribute('data-row-label') || th.replace(/^(いなべ|群馬|南丹) /, '')) : '');
+      const kind = [...tr.classList].filter(k => k !== 'site-block-first').sort().join('.') + (/合計/.test(th) ? '#合計' : '') + (underTotal ? '#合計の下' : '') + (grade ? '#' + (tr.getAttribute('data-row-label') || th.replace(/^(いなべ|群馬|南丹) /, '')) : '');
       [...tr.cells].forEach((c, ci) => {
         const cls = [...c.classList].filter(k => ['selectable-cell', 'cell-selected', 'fit-small', 'fit-int'].indexOf(k) < 0).sort().join('.');
         const st = getComputedStyle(c);

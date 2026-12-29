@@ -337,6 +337,11 @@
   table tbody tr.site-breakdown-row:last-child td, table tbody tr.site-breakdown-row:last-child th{ background:#fff; font-weight:400; }
   /* ただし基準日の列は、ほかの拠点の行と同じく太字のまま（上の決まりが基準日の列の太字 .today-col より強いため、打ち消し直す） */
   table tbody tr.site-breakdown-row:last-child td.today-col{ font-weight:700; }
+  /* 3拠点のサイズ別：一番下の「合計」の行の下の いなべ・群馬・南丹（各拠点の合計）は、白ではなく拠点の画面の M・L・2L・袋 と同じ薄い色
+     （合計の行 .total-row より後ろの内訳の行。拠点別は内訳の行が無いので変わらない） */
+  .sched tbody tr.total-row ~ tr.site-breakdown-row td, .sched tbody tr.total-row ~ tr.site-breakdown-row th{ background:#fcf8f1; }
+  .harvest tbody tr.total-row ~ tr.site-breakdown-row td, .harvest tbody tr.total-row ~ tr.site-breakdown-row th{ background:#fcf7eb; }
+  .stock tbody tr.total-row ~ tr.site-breakdown-row td, .stock tbody tr.total-row ~ tr.site-breakdown-row th{ background:#f8fbf7; }
   table.hide-site-breakdown tr.site-breakdown-row, table.hide-site-breakdown tr.site-block-row{ display:none; }
   /* 秀優・2L・3L のボタン（L・2L の行の見出しの中）。押すと秀・優の行／2Lの内訳の行（3拠点では下の拠点の行も）を隠す。
      ボタンの文字は CSS（data-text）で出すので、見出しの文字（行の名前として読む）は「L」「2L」のまま */
@@ -358,7 +363,11 @@
      3拠点の画面（body.three-sites-view）では、同じ行が3拠点の合計の行なので、上のサイズ計の色のまま */
   body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:#fcf8f1; }
   body:not(.three-sites-view) .harvest tbody tr.size-row td, body:not(.three-sites-view) .harvest tbody tr.size-row th{ background:#fcf7eb; }
-  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f4f8f3; }
+  /* 在庫予測（緑系）は合計の行との差がはっきりするよう、ほかの表より白に近い #f8fbf7 */
+  body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f8fbf7; }
+  /* 在庫予測：3拠点の拠点別の一番上（3拠点の合計のまとまり）の M・L・2L・袋 は、サマリの行なので、下の拠点のサイズの行（#f8fbf7）より濃く、
+     合計の行（#e9f1e7）より薄い #f1f6ef。拠点別のまとまりの行（.site-block-row）がある表だけ（サイズ別は #e9f1e7 のまま） */
+  body.three-sites-view .stock table:has(tbody tr.site-block-row) tbody tr.size-row td, body.three-sites-view .stock table:has(tbody tr.site-block-row) tbody tr.size-row th{ background:#f1f6ef; }
   /* 秀・優・2Lの内訳（2L・3L）の行（3拠点では合計の行。拠点の画面ではその行そのもの）は少し濃いグレー。
      3拠点の画面のその下の拠点の行（.grade-site-row）は薄いグレー */
   table tbody tr.grade-row td, table tbody tr.grade-row th{ background:#e8e8e2; }
@@ -370,7 +379,7 @@
   table tbody tr.site-block-row td, table tbody tr.site-block-row th{ background:#fff; font-weight:400; border-bottom:1px solid var(--line-soft); }
   .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:#fcf8f1; }
   .harvest tbody tr.site-block-row td, .harvest tbody tr.site-block-row th{ background:#fcf7eb; }
-  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f4f8f3; }
+  .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f8fbf7; }
   table tbody tr.site-block-row th.sticky-1{ font-size:12px; font-weight:700; padding-left:5px; padding-right:2px; overflow:hidden; text-overflow:clip; }
   table tbody tr.site-block-row.grade-block-row td, table tbody tr.site-block-row.grade-block-row th{ background:#f4f4f2; }
   table tbody tr.site-block-row.grade-block-row th.sticky-1{ font-weight:500; color:var(--ink-soft); }
