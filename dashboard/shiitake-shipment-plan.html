@@ -39,18 +39,19 @@
   .wrap{ max-width:1180px; margin:0 auto; }
 
   /* ---------- Header ---------- */
-  /* 拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、タイトルの文字の高さの真ん中にそろえて並べる
-     （直近工数計画 #592 と同じ形）。幅が足りないときは折り返してタイトルの下に出る（折り返したときの上下のすき間は今までどおり 20px） */
+  /* 1行目：タイトル・拠点の切り替え（3拠点のときは並びの切り替えも）。拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、
+     タイトルの文字の高さの真ん中にそろえて並べる（直近工数計画 #592 と同じ形）。幅が足りないときは折り返してタイトルの下に出る。
+     2行目（.header-row2）：予定｜予定＋実績・出荷量・基準日。行の上下のすき間は 6px（高さをできるだけ低くする） */
   header{
     display:flex;
     align-items:center;
     justify-content:flex-start;
-    gap:20px 28px;
+    gap:6px 28px;
     padding-bottom:6px;
     border-bottom:2px solid var(--brown);
-    margin-bottom:8px;
+    margin-bottom:0;
     flex-wrap:wrap;
-    /* タイトル・拠点ボタン・下の罫線を画面の上に固定する。下を流れる表・パネルが透けないよう
+    /* 1行目・2行目と下の罫線を画面の上に固定する（その下の横スクロールのバーも固定）。下を流れる表・パネルが透けないよう
        ページと同じ背景色で塗り、表（左端固定のサイズ名の列を含む）・パネル・集計の帯より手前に出す。
        スマートフォンのノッチ等に重ならないよう、上の安全領域の分だけ内側に余白を取る */
     position:sticky;
@@ -69,6 +70,7 @@
     font-family: Meiryo, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
     font-weight:700;
     font-size:clamp(24px,3.4vw,34px);
+    line-height:1.2;
     margin:0;
     color:var(--brown-deep);
     letter-spacing:.02em;
@@ -165,6 +167,18 @@
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
+  /* 2行目：予定｜予定＋実績・出荷量・基準日を1行に並べる（入らないときは折り返す）。ほかの行より高くしないよう、枠の内側の余白を小さくする */
+  /* 1行目の拠点の切り替えは、タイトルの文字の高さ（約41px）より高くならないよう、上下の余白を小さくする */
+  header > #siteToggle{ padding:3px 5px; }
+  header > #siteToggle button{ padding-top:5px; padding-bottom:5px; }
+  .header-row2{ flex-basis:100%; display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap; }
+  .header-row2 .ship-source-toggle{ padding:2px 3px; }
+  .header-row2 .ship-source-toggle button{ padding:3px 10px; }
+  .header-row2 .day-nav.day-nav-compact{ padding:2px 6px; gap:5px; }
+  .header-row2 .day-nav.day-nav-compact input[type="date"]{ padding:2px 6px; }
+  /* 予定｜予定＋実績：今は見た目だけ。「予定」を選んだ状態で、「予定＋実績」は薄く出して押せない（マウスを乗せると「準備中」） */
+  .plan-view-toggle button.soon{ opacity:.45; cursor:not-allowed; }
+  .plan-view-toggle button.soon:hover{ background:transparent; }
   /* 3拠点の並び（サイズ別／拠点別）。3拠点を選んだときだけ、拠点の切り替えの横に出す */
   .three-view-toggle[hidden]{ display:none; }
   /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日にさかのぼって使った計画（MRP・月初。受注計画はいつも最初の計画なので「受注」は出ない）を小さく出す。指定どおりの計画の日は出さない。
@@ -230,24 +244,22 @@
   .panel-head h2 .site-note + .site-note{ margin-left:8px; } /* 在庫の注意と出荷予定の注意が両方出たとき */
 
   /* 横スクロール：5つの表は JS で同じ位置にそろえる。表ごとのスクロールバーは出さず、
-     在庫・出荷予定の表のすぐ上のバー（.hscroll-bar）1本だけで動かす */
+     画面の上の見出し（1行目・2行目）のすぐ下のバー（.hscroll-bar。3行目）1本だけで動かす */
   /* scroll-padding-left：セル・入力欄を画面に入れるとき（Tab で入力欄へ移るときなど）、左に固定した
      3列（74＋78＋74px）の下に隠れないようにする */
   .table-scroll{ overflow-x:auto; scrollbar-width:none; -ms-overflow-style:none; scroll-padding-left:226px; }
   .table-scroll::-webkit-scrollbar{ display:none; }
 
-  /* 在庫・出荷予定のパネルは、見出しの部分と表の部分の2つに分け、その間に横スクロールのバーを
-     置く（バーが下の在庫予測のパネルまで画面の上に貼り付いていられるよう、パネルの外に出す） */
-  .panel.panel-split-top{ border-bottom:none; border-radius:14px 14px 0 0; margin-bottom:0; box-shadow:none; }
-  .panel.panel-split-bottom{ border-top:none; border-radius:0 0 14px 14px; }
+  /* 横スクロールのバー（3行目）：見出しのすぐ下に置き、見出しと一緒に画面の上に貼り付ける（パネルの外に置くので、
+     下の在庫予測のパネルまでスクロールしても貼り付いたまま）。上は見出しの罫線に付ける */
   .hscroll-bar{
     position:sticky;
     top:var(--sticky-header-h, 0px);
     z-index:35;
     background:var(--panel);
-    border-left:1px solid var(--line);
-    border-right:1px solid var(--line);
-    border-bottom:1px solid var(--line-soft);
+    border:1px solid var(--line);
+    border-top:none;
+    margin-bottom:8px;
     padding:4px 10px 4px 0;
   }
   .hscroll-bar.no-overflow .hscroll-track{ visibility:hidden; }
@@ -537,6 +549,13 @@
     .day-nav{ width:100%; justify-content:space-between; }
     .panel-head-right{ width:100%; justify-content:space-between; }
     .site-toggle{ width:100%; justify-content:center; }
+    /* 2行目は、予定｜予定＋実績・出荷量 の段と、基準日の段の2段にする */
+    .header-row2{ column-gap:6px; }
+    .header-row2 .site-toggle{ width:auto; }
+    .header-row2 .ship-source-toggle .label{ padding:0 2px; font-size:12px; }
+    .header-row2 .ship-source-toggle button{ padding:3px 6px; font-size:12px; }
+    .header-row2 .day-nav{ width:100%; }
+    .header-row2 .day-nav.day-nav-compact{ gap:3px; }
   }
   /* ===================== セル範囲選択・集計帯 ===================== */
   /* 直近工数計画（work-hours-forecast.html、PR #498）と同じ見た目・考え方。
@@ -611,37 +630,39 @@
       <button type="button" class="active" data-three-view="site">拠点別</button>
       <button type="button" data-three-view="size">サイズ別</button>
     </div>
-  </header>
-
-  <!-- ============ 出荷予定 ============ -->
-  <section class="panel panel-split-top">
-    <div class="panel-head">
-      <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span><button type="button" class="breakdown-toggle" data-breakdown-panel="1" aria-pressed="true" hidden>内訳を隠す</button></h2>
-      <div class="panel-head-right">
-        <span class="note" id="planRangeNote">単位：kg　/　基準日〜18日後の出荷予定</span>
-        <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
-          <span class="label">出荷量</span>
-          <button type="button" class="active" data-ship-source="order">受注</button>
-          <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
-          <button type="button" data-ship-source="monthly" title="月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります">月初計画</button>
-        </div>
-        <div class="day-nav day-nav-compact">
-          <button id="prevMonth" aria-label="前月">«</button>
-          <button id="prevDay" aria-label="前日">‹</button>
-          <span class="label">基準日</span>
-          <input type="date" id="refDateInput">
-          <button id="nextDay" aria-label="翌日">›</button>
-          <button id="nextMonth" aria-label="翌月">»</button>
-          <button id="todayBtn" class="today-btn">明日</button>
-        </div>
+    <!-- 2行目：予定｜予定＋実績（見た目だけ）・出荷量・基準日。1行目と一緒に画面の上に固定する -->
+    <div class="header-row2" id="headerRow2">
+      <div class="site-toggle ship-source-toggle plan-view-toggle" id="planViewToggle">
+        <button type="button" class="active" data-plan-view="plan" aria-pressed="true">予定</button>
+        <button type="button" class="soon" data-plan-view="plan-actual" aria-pressed="false" aria-disabled="true" title="準備中">予定＋実績</button>
+      </div>
+      <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
+        <span class="label">出荷量</span>
+        <button type="button" class="active" data-ship-source="order">受注</button>
+        <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
+        <button type="button" data-ship-source="monthly" title="月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります">月初計画</button>
+      </div>
+      <div class="day-nav day-nav-compact">
+        <button id="prevMonth" aria-label="前月">«</button>
+        <button id="prevDay" aria-label="前日">‹</button>
+        <span class="label">基準日</span>
+        <input type="date" id="refDateInput">
+        <button id="nextDay" aria-label="翌日">›</button>
+        <button id="nextMonth" aria-label="翌月">»</button>
+        <button id="todayBtn" class="today-btn">明日</button>
       </div>
     </div>
-  </section>
-  <!-- 5つの表で共通の横スクロールのバー（画面の上の見出しのすぐ下に貼り付く） -->
+  </header>
+  <!-- 3行目：5つの表で共通の横スクロールのバー（画面の上の見出しのすぐ下に貼り付く） -->
   <div class="hscroll-bar" id="hscrollBar">
     <div class="hscroll-track" id="hscrollTrack"><div class="hscroll-thumb" id="hscrollThumb"></div></div>
   </div>
-  <section class="panel panel-split-bottom">
+
+  <!-- ============ 出荷予定 ============ -->
+  <section class="panel sched-panel">
+    <div class="panel-head">
+      <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span><button type="button" class="breakdown-toggle" data-breakdown-panel="1" aria-pressed="true" hidden>内訳を隠す</button></h2>
+    </div>
     <div class="table-scroll">
       <table class="sched" id="table1">
         <colgroup>

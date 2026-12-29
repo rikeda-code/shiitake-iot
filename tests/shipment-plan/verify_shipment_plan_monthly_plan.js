@@ -355,7 +355,7 @@ async function main() {
       const m = await t.page.evaluate(() => {
         const tg = document.getElementById('shipSourceToggle');
         const bs = [...tg.querySelectorAll('button')].map(b => b.getBoundingClientRect());
-        const r = tg.getBoundingClientRect(), panel = tg.closest('.panel-head').getBoundingClientRect();
+        const r = tg.getBoundingClientRect(), panel = tg.closest('header').getBoundingClientRect();
         return {
           oneRow: bs.every(b => Math.abs(b.top - bs[0].top) < 2) && Math.abs(tg.querySelector('.label').getBoundingClientRect().top + tg.querySelector('.label').getBoundingClientRect().height / 2 - (bs[0].top + bs[0].height / 2)) < 4,
           inside: r.left >= panel.left - 0.5 && r.right <= panel.right + 0.5,
@@ -363,7 +363,7 @@ async function main() {
           overflowX: document.documentElement.scrollWidth <= window.innerWidth,
         };
       });
-      check(vp.width + 'px・' + site + '：出荷量のボタン3つが1行に並び、見出しの中に収まる（はみ出しなし）', m.oneRow && m.inside && m.noWrap && m.overflowX, m);
+      check(vp.width + 'px・' + site + '：出荷量のボタン3つが1行に並び、画面の上の見出し（2行目）の中に収まる（はみ出しなし）', m.oneRow && m.inside && m.noWrap && m.overflowX, m);
       if (process.env.SHOT_DIR) await t.page.screenshot({ path: process.env.SHOT_DIR + '/head_' + site + '_' + vp.width + '.png', clip: { x: 0, y: 0, width: vp.width, height: Math.min(560, vp.height) } });
       await t.page.context().close();
     }
