@@ -5299,15 +5299,24 @@ window.ShipmentStockFaint = {
     el.hidden = !text;
   }
 
+  // 読み込み中の表：行（3拠点の内訳の行・拠点のまとまりの行も）は消さずに残し、中の数字だけ「－」にする。
+  // 行を消すと表が一気に短くなり、開いている詳細が閉じたように見えて、画面のスクロールの位置も上に飛ぶため。
+  // 読み終わったら apply が同じ処理の中で行を作り直す（途中の短い表は画面に出ない）
+  function dashTables(ids){
+    ids.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){
+        setCellValue(td, DASH, []);
+        // 内訳の行の、使った計画の印（MRP・月初）と、数字を小さくした指定も外す
+        if (td.closest('tr[data-site-breakdown]')) { td.removeAttribute('data-plan-mark'); td.removeAttribute('title'); td.style.fontSize = ''; }
+      });
+    });
+  }
   function setLoading(){
     document.body.classList.add('three-sites-view'); // 拠点の画面の行の色（サイズの行の薄い色）を3拠点では使わない
     lastResults = null;
-    removeBreakdownRows();
-    ALL_TABLES.forEach(function(id){
-      var t = document.getElementById(id);
-      if (!t) return;
-      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){ setCellValue(td, DASH, []); });
-    });
+    dashTables(ALL_TABLES);
     setNote('table1SiteNote', '3拠点を読み込み中…');
     setNote('table1ShipmentNote', '');
     setNote('table2SiteNote', '3拠点を読み込み中…');
@@ -5321,12 +5330,7 @@ window.ShipmentStockFaint = {
   var HARVEST_TABLES = PANELS[2].tables.concat(PANELS[3].tables);
   function setLoadingHarvest(){
     harvestLoading = true;
-    removeBreakdownRows(HARVEST_TABLES);
-    HARVEST_TABLES.forEach(function(id){
-      var t = document.getElementById(id);
-      if (!t) return;
-      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){ setCellValue(td, DASH, []); });
-    });
+    dashTables(HARVEST_TABLES);
     setNote('table2SiteNote', '3拠点を読み込み中…');
     setNote('table3SiteNote', '3拠点を読み込み中…');
     setReadOnlyDetail();
