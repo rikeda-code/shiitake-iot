@@ -16,6 +16,15 @@
     --brown-deep:#5a341a;
     --amber:#f6d98a;
     --amber-soft:#fbecc2;
+    /* 在庫・出荷予定（と予定＋実績の出荷）の表の色：オレンジ系（収穫予測の黄色系と見分けるため）。
+       黄色系の色と明るさ（相対輝度）をそろえ、色合いだけを少し赤みのあるオレンジにしている */
+    --ship-head:#fdead9;   /* 見出しの行・基準日の列（黄色系の #fbecc2） */
+    --ship-th:#fcf7f2;     /* 行の見出し（#fbf7ee） */
+    --ship-total:#f6e9dd;  /* 合計の行（#f3ead4） */
+    --ship-size:#faf0e8;   /* サイズ計（3拠点）・拠点別の拠点の合計（#f8f1e2） */
+    --ship-pale:#fdf8f4;   /* 薄い色：サイズ計と白の中間（#fcf8f1） */
+    --ship-line:#e1cebe;   /* 見出しの下の線（#ddd0b6） */
+    --ship-thick:#bfa085;  /* 3拠点の太い線（#b9a27a） */
     --green:#3f6b4c;
     --green-soft:#e3ede2;
     --green-deep:#2c4c36;
@@ -357,7 +366,7 @@
   table tbody tr.site-breakdown-row:last-child td.today-col{ font-weight:700; }
   /* 3拠点のサイズ別：一番下の「合計」の行の下の いなべ・群馬・南丹（各拠点の合計）は、白ではなく拠点の画面の M・L・2L・袋 と同じ薄い色
      （合計の行 .total-row より後ろの内訳の行。拠点別は内訳の行が無いので変わらない） */
-  .sched tbody tr.total-row ~ tr.site-breakdown-row td, .sched tbody tr.total-row ~ tr.site-breakdown-row th{ background:#fcf8f1; }
+  .sched tbody tr.total-row ~ tr.site-breakdown-row td, .sched tbody tr.total-row ~ tr.site-breakdown-row th{ background:var(--ship-pale); }
   .harvest tbody tr.total-row ~ tr.site-breakdown-row td, .harvest tbody tr.total-row ~ tr.site-breakdown-row th{ background:#fcf7eb; }
   .stock tbody tr.total-row ~ tr.site-breakdown-row td, .stock tbody tr.total-row ~ tr.site-breakdown-row th{ background:#f8fbf7; }
   table.hide-site-breakdown tr.site-breakdown-row, table.hide-site-breakdown tr.site-block-row{ display:none; }
@@ -374,12 +383,12 @@
   .row-toggle[aria-pressed="false"]{ background:var(--amber-soft); color:var(--brown-deep); }
   /* ---------- 行の背景色（全体計＞サイズ計＞拠点の行。秀・優・2Lの内訳の行は濃いめのグレー、その下の拠点の行は薄いグレー） ----------
      基準日の列（!important）・選んだセル（!important）はこれより上に出る */
-  .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:#f8f1e2; }
+  .sched tbody tr.size-row td, .sched tbody tr.size-row th{ background:var(--ship-size); }
   .harvest tbody tr.size-row td, .harvest tbody tr.size-row th{ background:#f8eed6; }
   .stock tbody tr.size-row td, .stock tbody tr.size-row th{ background:#e9f1e7; }
   /* 拠点の画面（いなべ・群馬・南丹）の M・L・2L・袋 の行は、サイズ計の色と白の中間の薄い色（表ごとの色の系統）。
      3拠点の画面（body.three-sites-view）では、同じ行が3拠点の合計の行なので、上のサイズ計の色のまま */
-  body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:#fcf8f1; }
+  body:not(.three-sites-view) .sched tbody tr.size-row td, body:not(.three-sites-view) .sched tbody tr.size-row th{ background:var(--ship-pale); }
   body:not(.three-sites-view) .harvest tbody tr.size-row td, body:not(.three-sites-view) .harvest tbody tr.size-row th{ background:#fcf7eb; }
   /* 在庫予測（緑系）は合計の行との差がはっきりするよう、ほかの表より白に近い #f8fbf7 */
   body:not(.three-sites-view) .stock tbody tr.size-row td, body:not(.three-sites-view) .stock tbody tr.size-row th{ background:#f8fbf7; }
@@ -395,13 +404,13 @@
      拠点の合計の行はサイズ計と同じ色。まとまりの間と、最後のまとまり（南丹）の下に太めの線。
      行の見出しは「いなべ M」のように拠点名付きで、幅（74px）に入るよう文字を少し小さくする */
   table tbody tr.site-block-row td, table tbody tr.site-block-row th{ background:#fff; font-weight:400; border-bottom:1px solid var(--line-soft); }
-  .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:#fcf8f1; }
+  .sched tbody tr.site-block-row td, .sched tbody tr.site-block-row th{ background:var(--ship-pale); }
   .harvest tbody tr.site-block-row td, .harvest tbody tr.site-block-row th{ background:#fcf7eb; }
   .stock tbody tr.site-block-row td, .stock tbody tr.site-block-row th{ background:#f8fbf7; }
   table tbody tr.site-block-row th.sticky-1{ font-size:12px; font-weight:700; padding-left:5px; padding-right:2px; overflow:hidden; text-overflow:clip; }
   table tbody tr.site-block-row.grade-block-row td, table tbody tr.site-block-row.grade-block-row th{ background:#f4f4f2; }
   table tbody tr.site-block-row.grade-block-row th.sticky-1{ font-weight:500; color:var(--ink-soft); }
-  .sched tbody tr.site-block-row.site-block-total td, .sched tbody tr.site-block-row.site-block-total th{ background:#f8f1e2; font-weight:700; }
+  .sched tbody tr.site-block-row.site-block-total td, .sched tbody tr.site-block-row.site-block-total th{ background:var(--ship-size); font-weight:700; }
   .harvest tbody tr.site-block-row.site-block-total td, .harvest tbody tr.site-block-row.site-block-total th{ background:#f8eed6; font-weight:700; }
   .stock tbody tr.site-block-row.site-block-total td, .stock tbody tr.site-block-row.site-block-total th{ background:#e9f1e7; font-weight:700; }
   table tbody tr.site-block-row td.harvest-manual{ color:#2f6fa8; font-weight:700; }
@@ -455,8 +464,8 @@
 
   col.size-col{ width:74px; }
 
-  .sched td.today-col{ background:var(--amber-soft) !important; font-weight:700; }
-  .sched th.today-col{ background:var(--amber-soft) !important; font-weight:700; }
+  .sched td.today-col{ background:var(--ship-head) !important; font-weight:700; }
+  .sched th.today-col{ background:var(--ship-head) !important; font-weight:700; }
   .harvest td.today-col{ background:var(--amber-soft) !important; font-weight:700; }
   .harvest th.today-col{ background:var(--amber-soft) !important; font-weight:700; }
   .stock td.today-col{ background:var(--green-soft) !important; font-weight:700; }
@@ -482,6 +491,15 @@
   .stock .group-label{ background:var(--green-deep); }
 
   .harvest thead th{ background:var(--amber-soft); }
+  /* 在庫・出荷予定（table1・予定＋実績の出荷 table1actual）：オレンジ系（上の :root の --ship-…） */
+  .sched thead th, .sched thead tr.weekday th{ background:var(--ship-head); border-bottom-color:var(--ship-line); }
+  .sched tbody th{ background:var(--ship-th); }
+  .sched tbody tr:last-child td, .sched tbody tr:last-child th,
+  .sched tbody tr.total-row td, .sched tbody tr.total-row th{ background:var(--ship-total); }
+  .sched tbody tr.site-block-first td, .sched tbody tr.site-block-first th{ border-top-color:var(--ship-thick); }
+  .sched tbody tr.site-block-row:last-child td, .sched tbody tr.site-block-row:last-child th,
+  .sched tbody tr.site-breakdown-row:last-child td, .sched tbody tr.site-breakdown-row:last-child th{ border-bottom-color:var(--ship-thick); }
+  .sched .row-toggle:hover, .sched .row-toggle[aria-pressed="false"]{ background:var(--ship-head); }
   .harvest tbody th{ background:#fbf3e3; }
   .harvest tbody tr:last-child td, .harvest tbody tr:last-child th{ background:#f3e6c4; }
 

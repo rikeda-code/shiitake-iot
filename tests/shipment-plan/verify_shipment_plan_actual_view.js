@@ -298,6 +298,17 @@ async function main() {
     check('② 上のパネルには印を付けない', upperMarks === 0, upperMarks);
 
     const t1 = await readTable(page, 'table1'), a1 = await readTable(page, 'table1actual');
+    // 色：出荷（在庫・出荷予定と予定＋実績の出荷）はオレンジ系、収穫は黄色系のまま
+    const colors = await page.evaluate(() => {
+      const bg = el => el ? getComputedStyle(el).backgroundColor : null;
+      const of = id => { const t = document.getElementById(id); const rows = [...t.tBodies[0].rows];
+        return { head: bg(t.querySelector('thead th:not(.today-col)')), today: bg(t.querySelector('thead th.today-col')), size: bg(rows[0].cells[1]), total: bg(rows[rows.length - 1].cells[1]), grade: bg(t.querySelector('tbody tr.grade-row td')) }; };
+      return { t1: of('table1'), a1: of('table1actual'), t2: of('table2'), a2: of('table2actual') };
+    });
+    check('② 色：予定＋実績の出荷は在庫・出荷予定と同じオレンジ系（見出し #fdead9・M の行 #fdf8f4・合計 #f6e9dd・秀・優のグレーはそのまま）',
+      JSON.stringify(colors.t1) === JSON.stringify(colors.a1) && colors.t1.head === 'rgb(253, 234, 217)' && colors.t1.today === 'rgb(253, 234, 217)'
+      && colors.t1.size === 'rgb(253, 248, 244)' && colors.t1.total === 'rgb(246, 233, 221)' && colors.t1.grade === 'rgb(232, 232, 226)', colors);
+    check('② 色：収穫（上のパネル・予定＋実績）は黄色系のまま（見出し #fbecc2）で、出荷と違う色', colors.t2.head === 'rgb(251, 236, 194)' && colors.a2.head === colors.t2.head && colors.t2.head !== colors.t1.head, colors);
     const t2 = await readTable(page, 'table2'), a2 = await readTable(page, 'table2actual');
     const t3 = await readTable(page, 'table3'), a3 = await readTable(page, 'table3actual');
     // 出荷
