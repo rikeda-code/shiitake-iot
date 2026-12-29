@@ -9,7 +9,8 @@
 //     拠点の画面（いなべ）は、その色と白の中間の薄い色 #fcf8f1／#fcf7eb、在庫予測はもっと薄い #f8fbf7（文字の色・太さは変わらない）。3拠点からいなべに戻ると薄い色に戻る
 //  ③ 秀・優・2Lの内訳（2L・3L）の行（3拠点の画面では3拠点の合計の行）：3つのパネルとも同じ、少し濃いグレー #e8e8e2
 //  ③' 3拠点の画面の、秀・優・2Lの内訳の下の拠点の行：3つのパネルとも同じ、薄いグレー #f4f4f2
-//  ④ 拠点の行（サイズ計・全体計の下のいなべ・群馬・南丹）：白 #ffffff（拠点の見出し・左の2列・日の列・表の最後の行も。拠点別の、拠点のまとまりのサイズの行と同じ）
+//  ④ 拠点の行（サイズ計の下のいなべ・群馬・南丹）：白 #ffffff（拠点の見出し・左の2列・日の列も）
+//  ④' 全体計（合計の行）の下のいなべ・群馬・南丹（各拠点の合計。表の最後の3行）：拠点の画面の M・L・2L・袋 と同じ薄い色 #fcf8f1／#fcf7eb／#f8fbf7
 //  ⑤ 基準日の列の強調・選んだセルの色（#bfe0fb が背景色より上に出る）・「2拠点」の薄い字・在庫予測のプラスの緑字・マイナスの赤字は変わらない
 // SHOT_DIR を指定すると、PC（1280px）とスマホ（390px）の幅の画面の写しをそこに保存する。
 // 実行：dashboard フォルダを 8812 番で配信してから
@@ -345,7 +346,7 @@ async function readRows(page, id) {
   }, id);
 }
 function kindOf(r) {
-  if (r.site) return r.parent.grade ? 'gray' : 'site';
+  if (r.site) return r.parent.grade ? 'gray' : r.parent.total ? 'sitetotal' : 'site';
   if (r.parent.total) return 'total';
   return r.parent.grade ? 'shuyu' : 'size';
 }
@@ -355,6 +356,7 @@ function expectOf(r, panel, screen) {
   if (k === 'size') { const c = screen === '3拠点' ? SIZE[panel] : LIGHT[panel]; return { th: c, fix: c, day: c }; }
   if (k === 'gray') return { th: GRAY, fix: GRAY, day: GRAY };
   if (k === 'shuyu') return { th: SHUYU, fix: SHUYU, day: SHUYU };
+  if (k === 'sitetotal') return { th: LIGHT[panel], fix: LIGHT[panel], day: LIGHT[panel] };
   const s = SITE_ROW[panel];
   return { th: s.th, fix: r.last ? s.lastTd : s.fix, day: r.last ? s.lastTd : s.td };
 }
@@ -372,7 +374,7 @@ async function checkTables(page, screen, ids) {
       if (!ok) bad.push({ row: r.site ? r.parent.label + '/' + r.site : r.label, kind: k, got, expect: Object.assign({ today: TODAY[panel] }, e) });
     });
     // 薄いグレーの行（秀・優・2Lの内訳の下の拠点の行）は3拠点の画面だけにある
-    const kinds = ['total', 'size', 'shuyu'].concat(screen === '3拠点' ? ['gray', 'site'] : []);
+    const kinds = ['total', 'size', 'shuyu'].concat(screen === '3拠点' ? ['gray', 'site', 'sitetotal'] : []);
     const counts = kinds.map(k => k + ' ' + (seen[id + ':' + k] || []).length).join('・');
     check(screen + '：' + id + '（' + panel + '）の行の色（' + counts + '）', bad.length === 0 && kinds.every(k => (seen[id + ':' + k] || []).length > 0), bad.slice(0, 4));
   }
@@ -439,7 +441,8 @@ async function main() {
   check('3拠点：収穫予測・在庫予測（詳細も）の濃いグレーの行は 秀・優の3拠点の合計の行だけ', ['table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen3[id + ':shuyu'] || []).join('・') === '秀・優'), ['table2', 'table2detail', 'table3', 'table3detail'].map(id => seen3[id + ':shuyu']));
   check('3拠点：在庫・出荷予定の薄いグレーの行は 秀・優・内訳2L・内訳3L の下の拠点の行（3×4＝12行）', (seen3['table1:gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹・内訳2L/いなべ・内訳2L/群馬・内訳2L/南丹・内訳3L/いなべ・内訳3L/群馬・内訳3L/南丹', seen3['table1:gray']);
   check('3拠点：収穫予測・在庫予測の薄いグレーの行は 秀・優の下の拠点の行（6行）', ['table2', 'table3'].every(id => (seen3[id + ':gray'] || []).join('・') === '秀/いなべ・秀/群馬・秀/南丹・優/いなべ・優/群馬・優/南丹'), ['table2', 'table3'].map(id => seen3[id + ':gray']));
-  check('3拠点：白の拠点の行は M・L・2L・袋・合計の下の15行', ['table1', 'table2', 'table3'].every(id => (seen3[id + ':site'] || []).length === 15), ['table1', 'table2', 'table3'].map(id => (seen3[id + ':site'] || []).length));
+  check('3拠点：白の拠点の行は M・L・2L・袋 の下の12行', ['table1', 'table2', 'table3'].every(id => (seen3[id + ':site'] || []).length === 12), ['table1', 'table2', 'table3'].map(id => (seen3[id + ':site'] || []).length));
+  check('3拠点：薄い色の拠点の行は 合計の下の いなべ・群馬・南丹 の3行（5つの表とも）', ['table1', 'table2', 'table2detail', 'table3', 'table3detail'].every(id => (seen3[id + ':sitetotal'] || []).join('・') === '合計/いなべ・合計/群馬・合計/南丹'), ['table1', 'table2', 'table2detail', 'table3', 'table3detail'].map(id => seen3[id + ':sitetotal']));
   const gradeSite = await p3.evaluate(() => [...document.querySelectorAll('#table1 tr.grade-site-row')].map(tr => tr.dataset.rowLabel + '/' + tr.dataset.siteBreakdown));
   check('3拠点：薄いグレーの拠点の行（行の印 grade-site-row）は秀・優・内訳の下だけ', gradeSite.length === 12 && gradeSite.every(s => /^(秀|優|内訳2L|内訳3L)\//.test(s)), gradeSite);
   const partial = await p3.evaluate(() => { const td = document.querySelector('#table2 td.partial-sum, #table1 td.partial-sum'); return td ? getComputedStyle(td).color : null; });
