@@ -367,10 +367,12 @@ async function viewState(page) {
       const h = document.querySelector('header');
       const cs = getComputedStyle(h);
       return { position: cs.position, top: cs.top, zIndex: Number(cs.zIndex), bg: cs.backgroundColor, paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(),
-        hasTitle: !!h.querySelector('h1'), hasToggle: !!h.querySelector('#siteToggle'), hasDayNav: !!h.querySelector('.day-nav'), border: cs.borderBottomWidth };
+        hasTitle: !!h.querySelector('h1'), hasToggle: !!h.querySelector('#siteToggle'), hasRow2: !!h.querySelector('#headerRow2 #planViewToggle') && !!h.querySelector('#headerRow2 #shipSourceToggle') && !!h.querySelector('#headerRow2 #refDateInput'),
+        hasHarvestNav: !!h.querySelector('#harvestRefDateInput'), border: cs.borderBottomWidth };
     });
-    check(`幅${width}px：タイトル・拠点ボタン・下の罫線が固定（sticky・top:0）で、基準日・実績日の操作欄は含まない`,
-      before.position === 'sticky' && before.top === '0px' && before.hasTitle && before.hasToggle && !before.hasDayNav && before.border === '2px', before);
+    // 画面の上の並びを変えた：1行目（タイトル・拠点）と2行目（予定｜予定＋実績・出荷量・基準日）を固定する。実績日は収穫予測のパネルのまま
+    check(`幅${width}px：タイトル・拠点ボタン・2行目（予定｜予定＋実績・出荷量・基準日）・下の罫線が固定（sticky・top:0）で、実績日の操作欄は含まない`,
+      before.position === 'sticky' && before.top === '0px' && before.hasTitle && before.hasToggle && before.hasRow2 && !before.hasHarvestNav && before.border === '2px', before);
     check(`幅${width}px：固定部分はページと同じ背景色（${before.paper}）で塗られ、表・パネル・集計の帯（z-index 30）より手前`,
       before.bg === 'rgb(247, 242, 231)' && before.zIndex > 30, before);
     // 収穫予測パネルが見えるところまでスクロール
@@ -380,16 +382,17 @@ async function viewState(page) {
       const h = document.querySelector('header').getBoundingClientRect();
       const t1 = document.getElementById('table1').getBoundingClientRect();
       const nav = document.getElementById('refDateInput').getBoundingClientRect();
+      const hnav = document.getElementById('harvestRefDateInput').getBoundingClientRect();
       // 固定部分の中の点で一番手前にある要素が固定部分自身であること（下を流れる表が透けない）
       const pts = [[Math.round(h.left + 5), h.bottom - 4], [Math.round(h.left + h.width / 2), h.bottom - 4], [Math.round(h.left + 5), h.top + 5]];
       const front = pts.map(([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('header')); });
       // その点の下にパネル（表）が流れていること
       const behind = pts.map(([x, y]) => document.elementsFromPoint(x, y).some(e => e.closest && e.closest('section.panel')));
-      return { headTop: h.top, headBottom: h.bottom, scrollY: window.scrollY, t1Top: t1.top, navBottom: nav.bottom, front, behind };
+      return { headTop: h.top, headBottom: h.bottom, scrollY: window.scrollY, t1Top: t1.top, navTop: nav.top, navBottom: nav.bottom, hnavBottom: hnav.bottom, front, behind };
     });
     check(`幅${width}px：スクロールしてもタイトル部分が画面の上に残る`, after.scrollY > 100 && Math.abs(after.headTop) < 1, after);
-    check(`幅${width}px：パネル（在庫・出荷予定）は固定部分の下を流れ、基準日の操作欄は一緒にスクロールして見えなくなる`,
-      after.t1Top < after.headBottom && after.navBottom < after.headBottom, after);
+    check(`幅${width}px：パネル（在庫・出荷予定）は固定部分の下を流れ、基準日の操作欄は固定部分の中に残り、実績日の操作欄は一緒にスクロールして見えなくなる`,
+      after.t1Top < after.headBottom && after.navTop >= after.headTop - 0.5 && after.navBottom <= after.headBottom + 0.5 && after.hnavBottom < after.headBottom, after);
     check(`幅${width}px：固定部分は下を流れるパネル・表より手前に描かれる（透けない）`, after.front.every(Boolean) && after.behind.some(Boolean), after);
     // スクロールした状態で拠点ボタンが押せる
     await page.click('#siteToggle button[data-site="群馬"]');
@@ -861,6 +864,7 @@ async function viewState(page) {
       });
       out.head = t('#table1 thead th.today-col');
       out.note = (Array.from(document.querySelectorAll('.note')).map(e => e.textContent.trim()).find(x => x.indexOf('出荷予定') >= 0)) || '';
+      out.noteText = !!document.getElementById('planRangeNote') || /単位：kg|基準日〜18日後の出荷予定/.test(document.body.innerText);
       return out;
     });
     check('在庫・出荷予定パネルの製品在庫・生在庫は「－」のまま（表示は変えない）', Object.values(v.table1).every(p => p[0] === '－' && p[1] === '－'), v.table1);
@@ -871,8 +875,8 @@ async function viewState(page) {
     check('詳細（収穫見込で計算）の在庫予測も計算される（M・L・2L・袋、9日分とも数字で、在庫実績 0.0 から 収穫見込−出荷予定 を積み上げた値）',
       ['M', 'L', '2L', '袋'].every(z => v.detail[z].every((x, o) => x !== '－' && parseFloat(String(x).replace(/,/g, '')) === v.detailExpect[z][o])), { detail: v.detail, expect: v.detailExpect });
     check('見出しの「当日」は「基準日」になっている', v.head === '基準日', v.head);
-    // 表示期間を19日（基準日〜18日後）に延ばしたため、説明の文も18日後に変わる
-    check('パネル右上の説明は「単位：kg　/　基準日〜18日後の出荷予定」', v.note === '単位：kg　/　基準日〜18日後の出荷予定', v.note);
+    // 画面の上の並びを変えたときに、説明の文（単位：kg　/　基準日〜18日後の出荷予定）は消した
+    check('「単位：kg」「基準日〜18日後の出荷予定」の説明の文は出さない', v.note === '' && !v.noteText, v);
     await page.close();
   }
 

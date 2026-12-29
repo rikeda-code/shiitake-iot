@@ -250,7 +250,8 @@ const allSame = a => a.every(v => v === a[0]);
         labels: cells('#table1 thead tr:first-child th'),
         t1dates: cells('#table1 thead tr.weekday th.dcol'),
         otherDates: ['table2', 'table2detail', 'table3', 'table3detail'].map(id => cells('#' + id + ' thead th.dcol')),
-        note: document.getElementById('planRangeNote').textContent,
+        note: document.getElementById('planRangeNote') ? document.getElementById('planRangeNote').textContent : null,
+        noteText: /単位：kg|基準日〜18日後の出荷予定/.test(document.body.innerText),
         offsets: ['data-shipment-offset', 'data-harvest-offset', 'data-harvest-detail-offset', 'data-harvest-input-offset', 'data-stock-forecast-offset', 'data-stock-detail-offset', 'data-harvest-total-offset']
           .map(a => Array.from(document.querySelectorAll('[' + a + ']')).reduce((m, e) => Math.max(m, Number(e.getAttribute(a))), -1)),
         todayCols: document.querySelectorAll('#table1 tbody td.today-col').length,
@@ -278,7 +279,8 @@ const allSame = a => a.every(v => v === a[0]);
     check('在庫・出荷予定の日付と曜日（11/13 金 ×2、11/14 土〜12/2 水。11月→12月をまたぐ）', JSON.stringify(info.t1dates) === JSON.stringify(exp1), info.t1dates);
     const exp2 = exp1.slice(2);
     check('収穫予測・在庫予測とその詳細の日付も同じ19日', info.otherDates.every(d => JSON.stringify(d) === JSON.stringify(exp2)), info.otherDates);
-    check('見出しの文は「基準日〜18日後の出荷予定」', info.note.indexOf('基準日〜18日後の出荷予定') !== -1, info.note);
+    // 画面の上の並びを変えたときに「単位：kg」「基準日〜18日後の出荷予定」の文は消した
+    check('「単位：kg」「基準日〜18日後の出荷予定」の文は出さない', info.note === null && !info.noteText, info);
     check('各セルの番号（data-…-offset）は 0〜18 まで', info.offsets.every(n => n === 18), info.offsets);
     check('基準日の色は基準日の列だけ（行ごとに1マス）', info.todayCols === 9, info.todayCols);
 
@@ -357,8 +359,8 @@ const allSame = a => a.every(v => v === a[0]);
         hiddenBars: scrollers.map(e => getComputedStyle(e).scrollbarWidth === 'none' && e.offsetHeight === e.clientHeight),
         bars: document.querySelectorAll('.hscroll-bar').length,
         barTop: r(bar).top, barBottom: r(bar).bottom, barH: r(bar).height,
-        headBottom: r(document.querySelector('.panel-split-top .panel-head')).bottom,
-        table1Top: r(document.getElementById('table1')).top,
+        headBottom: r(document.querySelector('header')).bottom,
+        table1Top: r(document.getElementById('table1').closest('section.panel')).top,
         barVisible: getComputedStyle(document.getElementById('hscrollTrack')).visibility === 'visible',
         overflow: scrollers[0].scrollWidth > scrollers[0].clientWidth,
       };
@@ -366,8 +368,8 @@ const allSame = a => a.every(v => v === a[0]);
     check('表は5つとも横に収まらずスクロールできる（19列）', layout.overflow, layout);
     check('各表のスクロールバーは隠れている（5つとも）', layout.scrollerCount === 5 && layout.hiddenBars.every(Boolean), layout.hiddenBars);
     check('横スクロールのバーは1本だけで、表示されている', layout.bars === 1 && layout.barVisible && layout.barH > 8, layout);
-    check('バーはパネル1の見出しの下・表のすぐ上にある',
-      Math.abs(layout.barTop - layout.headBottom) <= 1.5 && Math.abs(layout.barBottom - layout.table1Top) <= 1.5, layout);
+    check('バーは画面の上の見出し（1行目・2行目）のすぐ下・在庫・出荷予定のパネルのすぐ上（8px あけて）にある',
+      Math.abs(layout.barTop - layout.headBottom) <= 1.5 && Math.abs(layout.table1Top - layout.barBottom - 8) <= 1.5, layout);
 
     const s0 = await readScroll(page);
     check('開いたときは左端（5つとも 0）', s0.lefts.every(v => v === 0), s0);

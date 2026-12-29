@@ -39,18 +39,19 @@
   .wrap{ max-width:1180px; margin:0 auto; }
 
   /* ---------- Header ---------- */
-  /* 拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、タイトルの文字の高さの真ん中にそろえて並べる
-     （直近工数計画 #592 と同じ形）。幅が足りないときは折り返してタイトルの下に出る（折り返したときの上下のすき間は今までどおり 20px） */
+  /* 1行目：タイトル・拠点の切り替え（3拠点のときは並びの切り替えも）。拠点の切り替えボタンはタイトルのすぐ右（28px あけて）に、
+     タイトルの文字の高さの真ん中にそろえて並べる（直近工数計画 #592 と同じ形）。幅が足りないときは折り返してタイトルの下に出る。
+     2行目（.header-row2）：予定｜予定＋実績・出荷量・基準日。行の上下のすき間は 6px（高さをできるだけ低くする） */
   header{
     display:flex;
     align-items:center;
     justify-content:flex-start;
-    gap:20px 28px;
+    gap:6px 28px;
     padding-bottom:6px;
     border-bottom:2px solid var(--brown);
-    margin-bottom:8px;
+    margin-bottom:0;
     flex-wrap:wrap;
-    /* タイトル・拠点ボタン・下の罫線を画面の上に固定する。下を流れる表・パネルが透けないよう
+    /* 1行目・2行目と下の罫線を画面の上に固定する（その下の横スクロールのバーも固定）。下を流れる表・パネルが透けないよう
        ページと同じ背景色で塗り、表（左端固定のサイズ名の列を含む）・パネル・集計の帯より手前に出す。
        スマートフォンのノッチ等に重ならないよう、上の安全領域の分だけ内側に余白を取る */
     position:sticky;
@@ -69,6 +70,7 @@
     font-family: Meiryo, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
     font-weight:700;
     font-size:clamp(24px,3.4vw,34px);
+    line-height:1.2;
     margin:0;
     color:var(--brown-deep);
     letter-spacing:.02em;
@@ -165,6 +167,18 @@
   .ship-source-toggle{ display:flex; align-items:center; gap:3px; padding:3px 4px; box-shadow:none; }
   .ship-source-toggle .label{ font-size:12.5px; color:var(--ink-soft); padding:0 4px; white-space:nowrap; }
   .ship-source-toggle button{ padding:4px 10px; font-size:13px; }
+  /* 2行目：予定｜予定＋実績・出荷量・基準日を1行に並べる（入らないときは折り返す）。ほかの行より高くしないよう、枠の内側の余白を小さくする */
+  /* 1行目の拠点の切り替えは、タイトルの文字の高さ（約41px）より高くならないよう、上下の余白を小さくする */
+  header > #siteToggle{ padding:3px 5px; }
+  header > #siteToggle button{ padding-top:5px; padding-bottom:5px; }
+  .header-row2{ flex-basis:100%; display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap; }
+  .header-row2 .ship-source-toggle{ padding:2px 3px; }
+  .header-row2 .ship-source-toggle button{ padding:3px 10px; }
+  .header-row2 .day-nav.day-nav-compact{ padding:2px 6px; gap:5px; }
+  .header-row2 .day-nav.day-nav-compact input[type="date"]{ padding:2px 6px; }
+  /* 予定｜予定＋実績：今は見た目だけ。「予定」を選んだ状態で、「予定＋実績」は薄く出して押せない（マウスを乗せると「準備中」） */
+  .plan-view-toggle button.soon{ opacity:.45; cursor:not-allowed; }
+  .plan-view-toggle button.soon:hover{ background:transparent; }
   /* 3拠点の並び（サイズ別／拠点別）。3拠点を選んだときだけ、拠点の切り替えの横に出す */
   .three-view-toggle[hidden]{ display:none; }
   /* 在庫・出荷予定の見出し（基準日・翌日…）の右上に、その日にさかのぼって使った計画（MRP・月初。受注計画はいつも最初の計画なので「受注」は出ない）を小さく出す。指定どおりの計画の日は出さない。
@@ -230,24 +244,22 @@
   .panel-head h2 .site-note + .site-note{ margin-left:8px; } /* 在庫の注意と出荷予定の注意が両方出たとき */
 
   /* 横スクロール：5つの表は JS で同じ位置にそろえる。表ごとのスクロールバーは出さず、
-     在庫・出荷予定の表のすぐ上のバー（.hscroll-bar）1本だけで動かす */
+     画面の上の見出し（1行目・2行目）のすぐ下のバー（.hscroll-bar。3行目）1本だけで動かす */
   /* scroll-padding-left：セル・入力欄を画面に入れるとき（Tab で入力欄へ移るときなど）、左に固定した
      3列（74＋78＋74px）の下に隠れないようにする */
   .table-scroll{ overflow-x:auto; scrollbar-width:none; -ms-overflow-style:none; scroll-padding-left:226px; }
   .table-scroll::-webkit-scrollbar{ display:none; }
 
-  /* 在庫・出荷予定のパネルは、見出しの部分と表の部分の2つに分け、その間に横スクロールのバーを
-     置く（バーが下の在庫予測のパネルまで画面の上に貼り付いていられるよう、パネルの外に出す） */
-  .panel.panel-split-top{ border-bottom:none; border-radius:14px 14px 0 0; margin-bottom:0; box-shadow:none; }
-  .panel.panel-split-bottom{ border-top:none; border-radius:0 0 14px 14px; }
+  /* 横スクロールのバー（3行目）：見出しのすぐ下に置き、見出しと一緒に画面の上に貼り付ける（パネルの外に置くので、
+     下の在庫予測のパネルまでスクロールしても貼り付いたまま）。上は見出しの罫線に付ける */
   .hscroll-bar{
     position:sticky;
     top:var(--sticky-header-h, 0px);
     z-index:35;
     background:var(--panel);
-    border-left:1px solid var(--line);
-    border-right:1px solid var(--line);
-    border-bottom:1px solid var(--line-soft);
+    border:1px solid var(--line);
+    border-top:none;
+    margin-bottom:8px;
     padding:4px 10px 4px 0;
   }
   .hscroll-bar.no-overflow .hscroll-track{ visibility:hidden; }
@@ -537,6 +549,13 @@
     .day-nav{ width:100%; justify-content:space-between; }
     .panel-head-right{ width:100%; justify-content:space-between; }
     .site-toggle{ width:100%; justify-content:center; }
+    /* 2行目は、予定｜予定＋実績・出荷量 の段と、基準日の段の2段にする */
+    .header-row2{ column-gap:6px; }
+    .header-row2 .site-toggle{ width:auto; }
+    .header-row2 .ship-source-toggle .label{ padding:0 2px; font-size:12px; }
+    .header-row2 .ship-source-toggle button{ padding:3px 6px; font-size:12px; }
+    .header-row2 .day-nav{ width:100%; }
+    .header-row2 .day-nav.day-nav-compact{ gap:3px; }
   }
   /* ===================== セル範囲選択・集計帯 ===================== */
   /* 直近工数計画（work-hours-forecast.html、PR #498）と同じ見た目・考え方。
@@ -611,37 +630,39 @@
       <button type="button" class="active" data-three-view="site">拠点別</button>
       <button type="button" data-three-view="size">サイズ別</button>
     </div>
-  </header>
-
-  <!-- ============ 出荷予定 ============ -->
-  <section class="panel panel-split-top">
-    <div class="panel-head">
-      <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span><button type="button" class="breakdown-toggle" data-breakdown-panel="1" aria-pressed="true" hidden>内訳を隠す</button></h2>
-      <div class="panel-head-right">
-        <span class="note" id="planRangeNote">単位：kg　/　基準日〜18日後の出荷予定</span>
-        <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
-          <span class="label">出荷量</span>
-          <button type="button" class="active" data-ship-source="order">受注</button>
-          <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
-          <button type="button" data-ship-source="monthly" title="月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります">月初計画</button>
-        </div>
-        <div class="day-nav day-nav-compact">
-          <button id="prevMonth" aria-label="前月">«</button>
-          <button id="prevDay" aria-label="前日">‹</button>
-          <span class="label">基準日</span>
-          <input type="date" id="refDateInput">
-          <button id="nextDay" aria-label="翌日">›</button>
-          <button id="nextMonth" aria-label="翌月">»</button>
-          <button id="todayBtn" class="today-btn">明日</button>
-        </div>
+    <!-- 2行目：予定｜予定＋実績（見た目だけ）・出荷量・基準日。1行目と一緒に画面の上に固定する -->
+    <div class="header-row2" id="headerRow2">
+      <div class="site-toggle ship-source-toggle plan-view-toggle" id="planViewToggle">
+        <button type="button" class="active" data-plan-view="plan" aria-pressed="true">予定</button>
+        <button type="button" class="soon" data-plan-view="plan-actual" aria-pressed="false" aria-disabled="true" title="準備中">予定＋実績</button>
+      </div>
+      <div class="site-toggle ship-source-toggle" id="shipSourceToggle" title="出荷予定（在庫予測の計算にも使う）を、受注計画で見るか、MRP修正（販売予実抽出シートの修正計画）で見るか、月初計画（販売予実抽出シートの月初計画）で見るか">
+        <span class="label">出荷量</span>
+        <button type="button" class="active" data-ship-source="order">受注</button>
+        <button type="button" data-ship-source="revised" title="MRP修正（販売予実抽出シートの修正計画）で見る。秀・優は「－」になります">MRP修正</button>
+        <button type="button" data-ship-source="monthly" title="月初計画（販売予実抽出シートの月初計画）で見る。秀・優は「－」になります">月初計画</button>
+      </div>
+      <div class="day-nav day-nav-compact">
+        <button id="prevMonth" aria-label="前月">«</button>
+        <button id="prevDay" aria-label="前日">‹</button>
+        <span class="label">基準日</span>
+        <input type="date" id="refDateInput">
+        <button id="nextDay" aria-label="翌日">›</button>
+        <button id="nextMonth" aria-label="翌月">»</button>
+        <button id="todayBtn" class="today-btn">明日</button>
       </div>
     </div>
-  </section>
-  <!-- 5つの表で共通の横スクロールのバー（画面の上の見出しのすぐ下に貼り付く） -->
+  </header>
+  <!-- 3行目：5つの表で共通の横スクロールのバー（画面の上の見出しのすぐ下に貼り付く） -->
   <div class="hscroll-bar" id="hscrollBar">
     <div class="hscroll-track" id="hscrollTrack"><div class="hscroll-thumb" id="hscrollThumb"></div></div>
   </div>
-  <section class="panel panel-split-bottom">
+
+  <!-- ============ 出荷予定 ============ -->
+  <section class="panel sched-panel">
+    <div class="panel-head">
+      <h2>在庫 ・ 出荷予定<span class="note site-note" id="table1SiteNote" hidden></span><span class="note site-note" id="table1ShipmentNote" hidden></span><button type="button" class="breakdown-toggle" data-breakdown-panel="1" aria-pressed="true" hidden>内訳を隠す</button></h2>
+    </div>
     <div class="table-scroll">
       <table class="sched" id="table1">
         <colgroup>
@@ -3191,8 +3212,9 @@ window.ShipmentStockFaint = {
   // 場合でも、常に両方の最新値を渡して呼び出すことで同期を保つ
   window.triggerHarvestForecastUpdate = function(){
     // 3拠点の画面で実績日を変えたとき：3拠点の数字を出し直す
+    // （在庫・出荷予定は実績日に関係しないので、消さずにそのまま残す。拠点の画面と同じ）
     if (window.__isThreeSitesView && window.__isThreeSitesView()) {
-      return window.__threeSitesView ? window.__threeSitesView.refresh() : undefined;
+      return window.__threeSitesView ? window.__threeSitesView.refresh({ harvestOnly: true }) : undefined;
     }
     if (typeof updateHarvestForecast !== 'function') return;
     var refInput = document.getElementById('refDateInput');
@@ -4542,8 +4564,12 @@ window.ShipmentStockFaint = {
     var cell = e.target.closest && e.target.closest('.selectable-cell');
     if (!cell) {
       // 表の外のクリックで選択を解除する。ただし集計の帯と、「詳細」の開閉（summary）では
-      // 解除しない（詳細を開閉しても他の表の選択は残す）。秀優・2L・3L のボタンも解除しない（隠した行のマスだけ外す）
-      if (!e.target.closest('.agg-bar') && !e.target.closest('summary') && !e.target.closest('.row-toggle')) clearCellSelection();
+      // 解除しない（詳細を開閉しても他の表の選択は残す）。秀優・2L・3L のボタンも解除しない（隠した行のマスだけ外す）。
+      // 3拠点の画面の実績日の欄（« ‹ 日付 › » 前日）も解除しない（実績日を変えても在庫・出荷予定の選択は残す。
+      // 出し直した収穫予測・在庫予測のセルは、表の書き換えを見張る処理が外す）
+      var nav = e.target.closest('.day-nav');
+      var actualNav = !!(nav && nav.querySelector('#harvestRefDateInput') && document.body.classList.contains('three-sites-view'));
+      if (!e.target.closest('.agg-bar') && !e.target.closest('summary') && !e.target.closest('.row-toggle') && !actualNav) clearCellSelection();
       return;
     }
     e.preventDefault(); // ドラッグ中に文字列選択（青い反転）が起きないようにする
@@ -4758,8 +4784,27 @@ window.ShipmentStockFaint = {
 
   // 基準日・実績日・拠点の切り替えや、詳細の再計算で表の数字が描き直されたら、選択を
   // 解除して帯を消す。各画面の描画処理には手を加えず、表の中身（文字）の書き換えを
-  // 見張って判断する（選択の色付けはclassの変更のため、ここでは反応しない）
-  var observer = new MutationObserver(function(){ clearCellSelection(); });
+  // 見張って判断する（選択の色付けはclassの変更のため、ここでは反応しない）。
+  // ただし3拠点の画面で、在庫・出荷予定（table1）以外の表だけが書き換わったとき（実績日を変えて収穫予測・在庫予測だけ
+  // 出し直したとき）は、書き換わった表で選んでいたセルだけ外し、在庫・出荷予定の選択は残す（全部外れたら帯を消す）
+  var observer = new MutationObserver(function(records){
+    var tables = [];
+    records.forEach(function(r){
+      var node = r.target.nodeType === 1 ? r.target : r.target.parentNode;
+      var t = node && node.closest ? node.closest('table') : null;
+      if (t && tables.indexOf(t) < 0) tables.push(t);
+    });
+    var t1 = document.getElementById('table1');
+    if (!document.body.classList.contains('three-sites-view') || !tables.length || tables.indexOf(t1) >= 0) { clearCellSelection(); return; }
+    var changed = false;
+    Array.from(cellSelection).forEach(function(c){
+      if (!document.contains(c) || tables.some(function(t){ return t.contains(c); })) { cellSelection.delete(c); changed = true; }
+    });
+    if (lastAnchorCell && (!document.contains(lastAnchorCell) || tables.some(function(t){ return t.contains(lastAnchorCell); }))) { lastAnchorCell = null; changed = true; }
+    if (!changed) return;
+    dragState = null;
+    if (!cellSelection.size) clearCellSelection(); else updateSelectionVisuals();
+  });
   markSelectableCells();
   SELECTABLE_TABLE_IDS.forEach(function(id){
     var table = document.getElementById(id);
@@ -4813,6 +4858,11 @@ window.ShipmentStockFaint = {
   // 最後に写し取った拠点ごとの画面の中身。サイズ別／拠点別の切り替えは、読み直さずにこれで出し直す
   // （基準日・実績日・出荷量を変えたときは読み直す＝run が入れ替える）
   var lastResults = null;
+  // 実績日を変えたときの出し直し（収穫予測・在庫予測だけ）を読み込み中か。そのあいだは lastResults の
+  // 収穫予測・在庫予測は古い実績日のものなので、並びを変えても在庫・出荷予定だけ出し直す
+  var harvestLoading = false;
+  // 予約した出し直しに、全部の出し直し（基準日・出荷量・拠点など）が含まれているか
+  var scheduledFull = false;
   window.__shipmentSheetCache = {};
 
   function isActive(){ return !!(window.__isThreeSitesView && window.__isThreeSitesView()); }
@@ -4980,8 +5030,8 @@ window.ShipmentStockFaint = {
   function originalRows(table){
     return Array.prototype.filter.call(table.querySelectorAll('tbody tr'), function(tr){ return !tr.hasAttribute('data-site-breakdown'); });
   }
-  function removeBreakdownRows(){
-    ALL_TABLES.forEach(function(id){
+  function removeBreakdownRows(ids){
+    (ids || ALL_TABLES).forEach(function(id){
       var t = document.getElementById(id);
       if (!t) return;
       Array.prototype.forEach.call(t.querySelectorAll('tr[data-site-breakdown]'), function(tr){ tr.parentNode.removeChild(tr); });
@@ -5249,21 +5299,60 @@ window.ShipmentStockFaint = {
     el.hidden = !text;
   }
 
+  // 読み込み中の表：行（3拠点の内訳の行・拠点のまとまりの行も）は消さずに残し、中の数字だけ「－」にする。
+  // 行を消すと表が一気に短くなり、開いている詳細が閉じたように見えて、画面のスクロールの位置も上に飛ぶため。
+  // 読み終わったら apply が同じ処理の中で行を作り直す（途中の短い表は画面に出ない）
+  function dashTables(ids){
+    ids.forEach(function(id){
+      var t = document.getElementById(id);
+      if (!t) return;
+      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){
+        setCellValue(td, DASH, []);
+        // 内訳の行の、使った計画の印（MRP・月初）と、数字を小さくした指定も外す
+        if (td.closest('tr[data-site-breakdown]')) { td.removeAttribute('data-plan-mark'); td.removeAttribute('title'); td.style.fontSize = ''; }
+      });
+    });
+  }
   function setLoading(){
     document.body.classList.add('three-sites-view'); // 拠点の画面の行の色（サイズの行の薄い色）を3拠点では使わない
     lastResults = null;
-    removeBreakdownRows();
-    ALL_TABLES.forEach(function(id){
-      var t = document.getElementById(id);
-      if (!t) return;
-      Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function(td){ setCellValue(td, DASH, []); });
-    });
+    dashTables(ALL_TABLES);
     setNote('table1SiteNote', '3拠点を読み込み中…');
     setNote('table1ShipmentNote', '');
     setNote('table2SiteNote', '3拠点を読み込み中…');
     setNote('table3SiteNote', '3拠点を読み込み中…');
     setReadOnlyDetail();
     showToggles(true);
+  }
+
+  // 実績日を変えたとき：収穫予測・在庫予測（と2つの詳細）だけを読み込み中の見せ方（「－」と「3拠点を読み込み中…」）にする。
+  // 在庫・出荷予定の表・見出しの印・注意・選んだセルはそのまま残す
+  var HARVEST_TABLES = PANELS[2].tables.concat(PANELS[3].tables);
+  function setLoadingHarvest(){
+    harvestLoading = true;
+    dashTables(HARVEST_TABLES);
+    setNote('table2SiteNote', '3拠点を読み込み中…');
+    setNote('table3SiteNote', '3拠点を読み込み中…');
+    setReadOnlyDetail();
+  }
+  // 実績日を変えて読み直した結果に、前の結果の在庫・出荷予定（表・注意・使った計画）を合わせる。
+  // 在庫・出荷予定は実績日に関係しないので、前に出していたものをそのまま使う（読み直しても同じ数字）
+  function mergeHarvest(prev, results){
+    return results.map(function(r){
+      var old = prev.filter(function(x){ return x.site === r.site; })[0];
+      if (!old || !old.ok) return r;
+      var snap = { tables: {}, notes: {}, heads: {}, gradeLabels: {} };
+      var src = r.ok ? r.snap : null;
+      ALL_TABLES.forEach(function(id){ snap.tables[id] = id === 'table1' ? old.snap.tables[id] : (src ? src.tables[id] : []); });
+      Object.keys(old.snap.notes).forEach(function(k){
+        snap.notes[k] = PANELS[1].notes.indexOf(k) >= 0 ? old.snap.notes[k] : (src ? src.notes[k] : '');
+      });
+      snap.planVersions = old.snap.planVersions;
+      snap.planFallback = old.snap.planFallback;
+      snap.heads = src ? src.heads : old.snap.heads;
+      snap.gradeLabels = src ? src.gradeLabels : old.snap.gradeLabels;
+      return { site: r.site, ok: true, snap: snap, ms: r.ms, error: r.error || '' };
+    });
   }
 
   // 詳細（収穫見込・収穫比率の手入力）は3拠点の画面では入力できない
@@ -5313,18 +5402,21 @@ window.ShipmentStockFaint = {
     if (typeof window.__setShipmentPlanMarks === 'function') window.__setShipmentPlanMarks(marks);
   }
 
-  function apply(results){
-    removeBreakdownRows();
+  // panels：出し直すパネル（省略で全部 [1, 2, 3]）。実績日を変えたときは [2, 3]（在庫・出荷予定はそのまま）
+  function apply(results, panels){
+    panels = panels || [1, 2, 3];
+    var ids = ALL_TABLES.filter(function(id){ return panels.indexOf(TABLE_PANEL[id]) >= 0; });
+    removeBreakdownRows(ids);
     var loadedByPanel = {};
     [1, 2, 3].forEach(function(p){
       loadedByPanel[p] = SITES.filter(function(site){ return panelLoaded(results.filter(function(r){ return r.site === site; })[0], p); });
     });
     var mode = viewMode();
-    ALL_TABLES.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]], mode); });
+    ids.forEach(function(id){ renderTable(id, results, loadedByPanel[TABLE_PANEL[id]], mode); });
     // 在庫・出荷予定の見出しの印（拠点ごとの画面で使った計画）
-    fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
+    if (panels.indexOf(1) >= 0) fitPlanMarks(planMarksOf(results, loadedByPanel[1]));
     // 見出しの注意：読めなかった拠点と、拠点の画面に出ていた注意（拠点名を付ける）
-    [1, 2, 3].forEach(function(p){
+    panels.forEach(function(p){
       var failed = SITES.filter(function(s){ return loadedByPanel[p].indexOf(s) < 0; });
       PANELS[p].notes.forEach(function(noteId, k){
         var parts = [];
@@ -5339,7 +5431,7 @@ window.ShipmentStockFaint = {
     });
     // 見出しの文字（収穫実績の期間・秀優の比率）は、読めた最初の拠点のものを使う（拠点によらない）
     var first = results.filter(function(r){ return r.ok; })[0];
-    if (first) {
+    if (first && (panels.indexOf(2) >= 0 || panels.indexOf(3) >= 0)) {
       Object.keys(first.snap.heads).forEach(function(a){
         var text = a === 'data-harvest-actual-days' ? daysLabel(results, loadedByPanel[2]) : first.snap.heads[a];
         document.querySelectorAll('[' + a + ']').forEach(function(el){ el.textContent = text; });
@@ -5362,27 +5454,37 @@ window.ShipmentStockFaint = {
     window.__threeSitesLastResult = results.map(function(r){ return { site: r.site, ok: r.ok, ms: r.ms, error: r.error || '' }; });
   }
 
-  async function run(myToken){
+  // harvestOnly：実績日を変えたとき。前に出した結果があれば、在庫・出荷予定は消さずに残し、収穫予測・在庫予測（と2つの詳細）
+  // だけを読み込み中にして、読み直した3拠点の画面の中身で出し直す。前の結果が無い（最初の読み込み中など）ときは全部出し直す
+  async function run(myToken, harvestOnly){
     var t0 = elapsedNow();
-    setLoading();
+    var prev = harvestOnly && rendered && lastResults ? lastResults : null;
+    if (prev) setLoadingHarvest(); else { harvestLoading = false; setLoading(); }
     window.__shipmentSheetCache = {};
     removeFrames();
     var results = await Promise.all(SITES.map(function(site){ return loadSite(site, myToken); }));
+    // 後から別の出し直しが始まっていたら（実績日を続けて変えたときなど）、この古い結果は出さない
     if (myToken !== token || !isActive()) return;
-    apply(results);
+    harvestLoading = false;
+    if (prev) apply(mergeHarvest(prev, results), [2, 3]); else apply(results);
     removeFrames(); // 写し取ったら枠は閉じる
+    window.__threeSitesLastRunMode = prev ? 'harvest' : 'full';
     window.__threeSitesLoadMs = elapsedNow() - t0;
   }
 
-  // 3拠点の数字を出し直す（同じ時に何度呼ばれても1回にまとめる）
-  function refresh(){
+  // 3拠点の数字を出し直す（同じ時に何度呼ばれても1回にまとめる）。opts.harvestOnly：実績日を変えたとき
+  // （まとめた中に全部の出し直しがあれば、全部出し直す）
+  function refresh(opts){
+    if (!(opts && opts.harvestOnly)) scheduledFull = true;
     if (scheduled) return scheduled;
     var myToken = ++token;
     scheduled = new Promise(function(resolve){
       setTimeout(function(){
         scheduled = null;
+        var full = scheduledFull;
+        scheduledFull = false;
         if (myToken !== token || !isActive()) { resolve(); return; }
-        run(myToken).then(resolve, function(err){ console.error('[3拠点] 表示でエラー:', err); resolve(); });
+        run(myToken, !full).then(resolve, function(err){ console.error('[3拠点] 表示でエラー:', err); resolve(); });
       }, 0);
     });
     return scheduled;
@@ -5393,6 +5495,8 @@ window.ShipmentStockFaint = {
     document.body.classList.remove('three-sites-view');
     token++;
     scheduled = null;
+    scheduledFull = false;
+    harvestLoading = false;
     removeFrames();
     showToggles(false);
     lastResults = null;
@@ -5449,7 +5553,10 @@ window.ShipmentStockFaint = {
     b.addEventListener('click', function(){
       if (b.classList.contains('active')) return;
       document.querySelectorAll('#threeViewToggle button').forEach(function(x){ x.classList.toggle('active', x === b); });
-      if (isActive() && lastResults) apply(lastResults);
+      if (isActive() && lastResults) {
+        // 実績日を変えて読み込み中のときは、在庫・出荷予定だけ選んだ並びで出し直す（収穫予測・在庫予測は読み終わったときに選んでいる並びで出る）
+        if (harvestLoading) apply(lastResults, [1]); else apply(lastResults);
+      }
     });
   });
 
