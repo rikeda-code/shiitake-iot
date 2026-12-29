@@ -3492,18 +3492,21 @@ window.ShipmentStockFaint = {
   }
   // 実績タブ（json）の colIdx 列（その日）の出荷の実績。{ M, L, 2L, sub2L, sub3L, 袋, 秀, 優, unknown }。
   // そのサイズに入る行が全部空欄なら null（「－」）。秀・優は今の秀・優の出荷予定と同じ決まり
-  // （等級が秀・優で、サイズに「L」を含む行。「L」だけなら全部、ほかのサイズと混ざっていれば半分）
+  // （等級が秀・優で、サイズに「L」を含む行。「L」だけなら全部、ほかのサイズと混ざっていれば半分）。
+  // 秀・優は、その日にほかの出荷（数字のある重量の行）があれば、秀・優の行に数字が無くても 0。出荷が全く無い日は null
   function computeShipActualDay(json, colIdx){
     var keys = ['M', 'L', '2L', 'sub2L', 'sub3L', '袋', '秀', '優'];
     var sum = {}, any = {};
     keys.forEach(function(k){ sum[k] = 0; any[k] = false; });
     var unknown = [];
+    var anyShipment = false; // その日に数字のある重量の行があるか
     var rows = (json && json.table && json.table.rows) || [];
     for (var i = 0; i < rows.length; i++) {
       var c = rows[i] && rows[i].c;
       if (!c || !c[1] || c[1].v !== '重量') continue;
       var v = readCellNumber(json, i, colIdx);
       if (v === null) continue;
+      anyShipment = true;
       var grade = c[4] && c[4].v;
       var sizeVal = c[5] && c[5].v;
       var parts = splitShipActualRow(grade, sizeVal);
@@ -3516,6 +3519,7 @@ window.ShipmentStockFaint = {
     }
     var out = { unknown: unknown };
     keys.forEach(function(k){ out[k] = any[k] ? round2(sum[k]) : null; });
+    ['秀', '優'].forEach(function(g){ if (out[g] === null && anyShipment) out[g] = 0; });
     return out;
   }
   // 実績の日（dates）ごとの出荷の実績。読めない日・列が無い日は null
@@ -3968,7 +3972,12 @@ window.ShipmentStockFaint = {
   // Promise.allが実際の収穫予測データ取得を待たずに完了してしまう
   // （在庫予測パネルが空のまま計算されるバグの原因）。setTimeoutで
   // 現在の同期実行がすべて終わった後まで遅延させることで回避する
-  setTimeout(function(){ render(); }, 0);
+  // さらに、ページの読み込み（すべての <script> の実行）が終わるまで待つ（DOMContentLoaded）。
+  // setTimeout だけでは、ページの後ろの方の <script>（収穫見込の詳細の updateHarvestStockDetail など）が
+  // まだ読み込まれていないうちに最初の描画が終わることがあり、そのときは詳細の計算が飛ばされていた
+  // （本体が未対応の拠点で、収穫見込の入力欄が使えない状態にならないまま残る、など。時間しだいで起きていた）
+  function firstRender(){ setTimeout(function(){ render(); }, 0); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', firstRender); else firstRender();
 
   // 拠点切り替えトグルから呼べるよう公開する（本体の描画一式：在庫・出荷予定・収穫予測・
   // 在庫予測・詳細を基準日のrenderと同じ流れでやり直す。各更新関数は自前の世代番号

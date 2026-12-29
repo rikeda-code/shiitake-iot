@@ -11,7 +11,7 @@
 //     日付を変えても開き閉じは変わらない。リロードしても開いたまま
 //  ② 実績の列（今日より前の日）の見出しに「実績」の印。今日からは印なし。予定の列・左の列は上のパネルと同じ
 //  ③ 出荷の実績：重量の行だけ。L・M は半分ずつ、2L・3L は 2L に全部（内訳は半分ずつ）、S は M、袋①②は袋、サイズの分からない行は入れない。
-//     秀・優は今の秀・優の出荷予定と同じ決まり。出荷の無い日（12/06）は「－」。合計の行＝M＋L＋2L＋袋
+//     秀・優は今の秀・優の出荷予定と同じ決まりで、その日にほかの出荷があれば秀・優の行が空欄でも 0（12/09）。出荷の無い日（12/06）は「－」。合計の行＝M＋L＋2L＋袋
 //  ④ 収穫の実績：日ごとのサイズ別の値。最後に数字が入っている日（12/08）より後は「－」、その前の 0 の日は 0。秀・優は「－」
 //  ⑤ 在庫の実績：その日の列の製品在庫＋生在庫（空欄は0）。秀・優は L×在庫予測の比率。
 //     今日からは、昨日の実績の合計を左の在庫比率で分けて、上のパネルの収穫予測を足し出荷予定を引く（「－」は0）
@@ -114,13 +114,16 @@ function buildSalesRawInabeOrderCsv() {
   [['秀', 10], ['優', 5]].forEach(([g, v]) => { const c = new Array(6).fill(''); c[1] = '重量'; c[4] = g; c[5] = 'L'; dates.forEach(() => c.push(v)); rows.push(c); });
   return toCsvText(rows);
 }
-// 販売抽出シート（商品別）の「〇〇_実績」タブ。blankDays の日はどの行も空欄（出荷の無い日）
-function buildActualTabCsv(site, blankDays) {
+// 販売抽出シート（商品別）の「〇〇_実績」タブ。blankDays の日はどの行も空欄（出荷の無い日）。
+// bagOnlyDays の日は「D袋」（袋②）の行だけに数字がある（秀・優の行は空欄）
+function buildActualTabCsv(site, blankDays, bagOnlyDays) {
+  bagOnlyDays = bagOnlyDays || [];
   const days = []; for (let d = 1; d <= 31; d++) days.push(d);
   const rows = [['拠点', '個数/重量(kg)', '区分', '商品', '秀・優・袋・袋２', 'サイズ'].concat(days.map(d => '2026/12/' + String(d).padStart(2, '0')))];
   function item(kind, name, grade, size, v) {
-    rows.push([site, '個数', kind, name, grade, size].concat(days.map(d => d >= 11 || blankDays.includes(d) ? '' : 99)));
-    rows.push([site, '重量', kind, name, grade, size].concat(days.map(d => d >= 11 || blankDays.includes(d) ? '' : v)));
+    const empty = d => d >= 11 || blankDays.includes(d) || (bagOnlyDays.includes(d) && name !== 'D袋');
+    rows.push([site, '個数', kind, name, grade, size].concat(days.map(d => empty(d) ? '' : 99)));
+    rows.push([site, '重量', kind, name, grade, size].concat(days.map(d => empty(d) ? '' : v)));
   }
   item('買取', '秀L 箱', '秀', 'L', 10);
   item('委託', '優 LM', '優', 'L・M', 8);
@@ -188,7 +191,7 @@ async function setupPage(browser, query, opts) {
     else if (url.includes(SALES_SHEET_ID) && url.includes('gid=' + SALES_INDEX_GID)) body = toCsvText([['年月', 'URL'], ['2026.12', 'https://docs.google.com/spreadsheets/d/' + SALES_SHEET_ID + '/edit#gid=' + SALES_MONTH_GID]]);
     else if (url.includes(SALES_SHEET_ID) && url.includes('gid=' + SALES_MONTH_GID)) body = buildSalesMonthCsv();
     else if (url.includes(SALES_RAW_SHEET_ID) && url.includes('gid=' + SALES_RAW_INABE_ORDER_GID)) body = buildSalesRawInabeOrderCsv();
-    else if (url.includes(SALES_RAW_SHEET_ID) && url.includes('gid=' + ACTUAL_GID['いなべ'])) body = buildActualTabCsv('いなべ', [6]);
+    else if (url.includes(SALES_RAW_SHEET_ID) && url.includes('gid=' + ACTUAL_GID['いなべ'])) body = buildActualTabCsv('いなべ', [6], [9]);
     else if (url.includes(SALES_RAW_SHEET_ID) && url.includes('gid=' + ACTUAL_GID['群馬'])) body = buildActualTabCsv('群馬', []);
     else if (url.includes(SALES_RAW_SHEET_ID) && url.includes('gid=' + ACTUAL_GID['南丹'])) body = buildActualTabCsv('南丹', []);
     else if (url.includes(TARGET_SHEET_ID) && url.includes('gid=' + TARGET_SHEET_GID)) body = buildHarvestTargetCsv();
@@ -305,12 +308,13 @@ async function main() {
       const day = 5 + o;
       Object.keys(SHIP_EXPECT).forEach(l => {
         const t = a1[l] ? a1[l][2 + o].text : '(行なし)';
-        const want = day === 6 ? '－' : SHIP_EXPECT[l];
+        // 12/09 は D袋（袋②）だけ：袋 1・合計 1、秀・優はほかの出荷があるので 0、ほかのサイズは「－」
+        const want = day === 6 ? '－' : day === 9 ? ({ '袋': 1, '合計': 1, '秀': 0, '優': 0 }[l] ?? '－') : SHIP_EXPECT[l];
         const ok = want === '－' ? t === '－' : num(t) === want;
         if (!ok) shipOk.push({ day, l, t, want });
       });
     }
-    check('③ 出荷の実績：重量の行だけ、L・M は半分ずつ、2L・3L は 2L（内訳は半分ずつ）、S は M、袋①②は袋、分からないサイズは入れない、秀・優は L の決まり。12/06（出荷なし）は「－」', shipOk.length === 0, shipOk.slice(0, 6));
+    check('③ 出荷の実績：重量の行だけ、L・M は半分ずつ、2L・3L は 2L（内訳は半分ずつ）、S は M、袋①②は袋、分からないサイズは入れない、秀・優は L の決まり。12/06（出荷なし）は「－」、12/09（秀・優の行は空欄で袋②だけ）は秀・優が 0', shipOk.length === 0, shipOk.slice(0, 6));
     // 収穫
     check('② 収穫：左の列と予定の列は上のパネルと同じ', sameCols(t2, a2, 2 + ACTUAL_N), null);
     const hv = [];
