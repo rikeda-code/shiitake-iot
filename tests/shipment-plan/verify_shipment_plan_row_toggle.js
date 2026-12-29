@@ -2,7 +2,7 @@
 // 実際のスプレッドシート・GASには触れず、page.route() でCSVとGASの応答を実際のシートの形でまねる
 // （モックは verify_shipment_plan_cell_copy.js と同じ形）。「今日」＝2026-11-02、基準日＝2026-11-02。
 // 確かめること：
-//  ① 秀優ボタンは5つの表（本体3つ・詳細2つ）の L の行の見出しにだけ、2L・3Lボタンは在庫・出荷予定の 2L の行にだけある。
+//  ① 秀優ボタンは5つの表（本体3つ・詳細2つ）と予定＋実績の3つの表の L の行の見出しにだけ、2L・3Lボタンは在庫・出荷予定と予定＋実績の出荷の 2L の行にだけある。
 //     見出しの文字は「L」「2L」のまま。表示中は「秀優▾」「2L・3L▾」、aria-pressed="true"、title「…を隠す」
 //  ② 秀優を押すと、すべての表の秀・優の行が隠れる／戻る（どの表のボタンでも）。2L・3Lを押すと在庫・出荷予定の2Lの内訳の行だけ。
 //     2つは別々に動く。L・2L・合計の行の数字は変わらない
@@ -369,8 +369,10 @@ async function main() {
   await page.waitForTimeout(300);
   let bs = await buttons(page);
   const g = bs.filter(b => b.kind === 'shuyu'), l = bs.filter(b => b.kind === 'l2');
-  check('秀優ボタンは5つの表の L の行に1つずつ', g.length === 5 && TABLES.every(id => g.filter(b => b.table === id).length === 1) && g.every(b => b.th === 'L'), g);
-  check('2L・3Lボタンは在庫・出荷予定の 2L の行（サイズ計）にだけ', l.length === 1 && l[0].table === 'table1' && l[0].th === '2L' && /size-row/.test(l[0].cls), l);
+  // 予定＋実績のパネル（table1actual・table2actual・table3actual）も上のパネルと同じ行なので、同じボタンがある
+  const TABLES_WITH_ACTUAL = TABLES.concat(['table1actual', 'table2actual', 'table3actual']);
+  check('秀優ボタンは5つの表と予定＋実績の3つの表の L の行に1つずつ', g.length === 8 && TABLES_WITH_ACTUAL.every(id => g.filter(b => b.table === id).length === 1) && g.every(b => b.th === 'L'), g);
+  check('2L・3Lボタンは在庫・出荷予定と予定＋実績の出荷の 2L の行（サイズ計）にだけ', l.length === 2 && ['table1', 'table1actual'].every(id => l.filter(b => b.table === id).length === 1) && l.every(b => b.th === '2L' && /size-row/.test(b.cls)), l);
   check('見出しの文字は「L」「2L」のまま（ボタンの文字は見出しの文字に入らない）', bs.every(b => b.th === 'L' || b.th === '2L'));
   check('表示中は「秀優▾」「2L・3L▾」・aria-pressed=true・title「…を隠す」', g.every(b => b.shown === '"秀優▾"' && b.pressed === 'true' && b.title === '秀・優の行を隠す') && l[0].shown === '"2L・3L▾"' && l[0].pressed === 'true' && l[0].title === '2L・3Lの行を隠す', bs);
 

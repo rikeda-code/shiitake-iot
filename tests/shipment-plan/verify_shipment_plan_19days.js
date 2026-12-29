@@ -209,7 +209,8 @@ function expectDateText(d) { return String(d.getMonth() + 1).padStart(2, '0') + 
 // 5つの表の横の位置・つまみの位置・左の列の位置をまとめて読む
 function readScroll(page) {
   return page.evaluate(() => {
-    const els = Array.from(document.querySelectorAll('.table-scroll'));
+    // 予定＋実績のパネル（.actual-panel。最初は閉じている）の表はここでは数えない（開いたときにそろえるのは verify_shipment_plan_actual_view.js で確かめる）
+    const els = Array.from(document.querySelectorAll('.table-scroll:not(.actual-panel .table-scroll)'));
     const thumb = document.getElementById('hscrollThumb');
     const row = document.querySelector('#table1 tbody tr');
     return {
@@ -352,7 +353,7 @@ const allSame = a => a.every(v => v === a[0]);
 
     const layout = await page.evaluate(() => {
       const r = el => el.getBoundingClientRect();
-      const scrollers = Array.from(document.querySelectorAll('.table-scroll'));
+      const scrollers = Array.from(document.querySelectorAll('.table-scroll:not(.actual-panel .table-scroll)'));
       const bar = document.getElementById('hscrollBar');
       return {
         scrollerCount: scrollers.length,
